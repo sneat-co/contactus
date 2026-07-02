@@ -90,9 +90,15 @@ export class ContactsSelectorInputComponent {
   protected selectContacts(event: Event): void {
     event.stopPropagation();
     event.preventDefault();
+    // Fable refactoring: the required space context comes from the `$space`
+    // input (ISpaceContext) — it is always present in both the embedded-host
+    // and the standalone/routed usage. The former guard blocked on the
+    // `$contactusSpace` signal which is never set in routed/standalone usage,
+    // making the Add action a silent no-op. We now source the space from the
+    // input and pass it to the modal via `componentProps.space` (which the
+    // ContactsSelectorComponent requires to watch the space's contacts).
     const space = this.$space();
-    const contactusSpace = this.$contactusSpace();
-    if (!contactusSpace || !space) {
+    if (!space) {
       return;
     }
     const options: IContactSelectorOptions = {
@@ -103,6 +109,7 @@ export class ContactsSelectorInputComponent {
       // 	),
       // ),
       max: this.$max(),
+      componentProps: { space },
     };
     this.contactsSelectorService
       .selectMultipleContacts(options)

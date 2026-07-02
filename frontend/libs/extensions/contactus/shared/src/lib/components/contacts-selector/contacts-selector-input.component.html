@@ -14,6 +14,13 @@
     </ion-buttons>
   </ion-item-divider>
 
+  <!--
+    TODO (Fable follow-up, issue #3): rows in <sneat-contacts-list> navigate
+    AWAY to the contact details page instead of selecting the contact in place
+    within this selector. Re-enable the selection wiring below (needs
+    ContactsListComponent to expose a selection mode / selectedMembers I/O)
+    so a tap toggles selection instead of routing away.
+  -->
   <sneat-contacts-list [$space]="$space()" [$contacts]="$contactsWithSpace()">
     <!--	[(selectedMembers)]="selectedContacts"-->
     <!--	(selectedMembersChange)="onSelectedMembersChanged($event)"-->
@@ -62,5 +69,29 @@
         </ion-buttons>
       </ion-item>
     }
+  } @else {
+    <!--
+      Fable refactoring (issue #1): an empty selection is exactly when the user
+      most needs to add the first contact, but previously the only Add button
+      lived inside the `$hasSelectedContacts()` branch above and was therefore
+      unreachable on an empty space. This empty-state CTA always exposes a
+      reachable Add / Select control.
+    -->
+    <ion-item>
+      <ion-icon name="person-outline" color="medium" slot="start" />
+      <ion-label color="medium">
+        @if ($contacts()) {
+          Nobody selected yet
+        } @else {
+          Loading...
+        }
+      </ion-label>
+      <ion-buttons slot="end">
+        <ion-button color="tertiary" (click)="selectContacts($event)">
+          <ion-icon name="person-add-outline" slot="start" />
+          <ion-label>Add</ion-label>
+        </ion-button>
+      </ion-buttons>
+    </ion-item>
   }
 </ion-item-group>

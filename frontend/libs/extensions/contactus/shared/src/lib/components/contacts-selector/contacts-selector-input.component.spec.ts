@@ -23,7 +23,7 @@ describe('ContactsSelectorInputComponent', () => {
         },
         {
           provide: ContactsSelectorService,
-          useValue: { selectMultipleContacts: vi.fn() },
+          useValue: { selectMultipleContacts: vi.fn().mockResolvedValue([]) },
         },
         {
           provide: ModalController,
@@ -86,14 +86,38 @@ describe('ContactsSelectorInputComponent', () => {
     expect(changed).toHaveBeenCalledWith([]);
   });
 
-  it('selectContacts is a no-op without a contactus space', () => {
+  const selectorService = () =>
+    TestBed.inject(ContactsSelectorService) as unknown as {
+      selectMultipleContacts: ReturnType<typeof vi.fn>;
+    };
+
+  it('selectContacts opens the selector on an empty space and passes the space context to the add handler', () => {
+    // Regression for the two empty-space bugs: on a space with no selected
+    // contacts the Add action must still open the selector (issue #1) and must
+    // forward the space context to the modal (issue #2). The space now comes
+    // from the `$space` input, not the never-set `$contactusSpace` signal.
+    expect(c().$hasSelectedContacts()).toBe(false); // empty selection
     c().selectContacts(stop());
-    expect(
-      (
-        TestBed.inject(ContactsSelectorService) as unknown as {
-          selectMultipleContacts: ReturnType<typeof vi.fn>;
-        }
-      ).selectMultipleContacts,
-    ).not.toHaveBeenCalled();
+    const svc = selectorService();
+    expect(svc.selectMultipleContacts).toHaveBeenCalledTimes(1);
+    const options = svc.selectMultipleContacts.mock.calls[0][0];
+    // The modal requires `componentProps.space` to watch the space's contacts.
+    expect(options.componentProps).toEqual({ space: { id: 'test-space' } });
+    expect(options.selectedItems).toEqual([]);
+  });
+
+  it('selectContacts also forwards the space context when a selection exists', () => {
+    fixture.componentRef.setInput('$selectedContacts', [
+      { id: 'c1', brief: {}, space: { id: 'test-space' } },
+    ]);
+    fixture.detectChanges();
+    c().selectContacts(stop());
+    const svc = selectorService();
+    expect(svc.selectMultipleContacts).toHaveBeenCalledTimes(1);
+    const options = svc.selectMultipleContacts.mock.calls[0][0];
+    expect(options.componentProps).toEqual({ space: { id: 'test-space' } });
+    expect(options.selectedItems).toEqual([
+      { id: 'c1', brief: {}, space: { id: 'test-space' } },
+    ]);
   });
 });
