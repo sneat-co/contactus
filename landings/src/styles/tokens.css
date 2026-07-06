@@ -1,0 +1,36 @@
+/*
+ * Contactius.app design tokens — "people & the ties between them".
+ * Teal primary (connection, trust, the relationship graph) with a warm rose
+ * "people" accent — deliberately distinct from Assetus's indigo, ReQuoter's
+ * teal-green CTAs, RSVP.express's warm coral, and GameBoard's dark scoreboard.
+ */
+:root {
+  /* Brand — teal → emerald, with a warm rose "people" accent */
+  --ct-teal: #0d9488;           /* primary — CTAs, accents */
+  --ct-teal-strong: #0f766e;    /* hover / shade */
+  --ct-teal-light: #5eead4;     /* light accent */
+  --ct-rose: #fb7185;           /* warm "people / connection" highlight, used sparingly */
+  --ct-ink: #10232a;            /* primary text + footer */
+  --ct-muted: #5b6b70;          /* muted text */
+
+  /* Chrome */
+  --ct-bg: #f7fbfb;             /* page background */
+  --ct-surface: #ffffff;        /* cards */
+  --ct-soft: #ecf7f6;           /* alt section */
+  --ct-hero-1: #e6f6f4;         /* hero gradient top */
+  --ct-hero-2: #d3efec;         /* hero gradient bottom */
+  --ct-border: #d7ebe8;
+  --ct-danger: #d64545;
+
+  /* Status pills */
+  --ct-live-bg: #ccfbf1;
+  --ct-live-ink: #0f766e;
+  --ct-soon-bg: #eef2f6;
+  --ct-soon-ink: #5b6b70;
+
+  /* Type & shape */
+  --ct-font-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ct-radius: 16px;
+  --ct-radius-pill: 999px;
+  --ct-shadow: 0 10px 26px rgba(16, 35, 42, 0.12);
+}
