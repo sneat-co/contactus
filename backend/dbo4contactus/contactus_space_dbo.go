@@ -1,7 +1,7 @@
 package dbo4contactus
 
 import (
-	"github.com/sneat-co/contactus-ext/backend/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
 )
 
 type ContactusSpaceDbo struct {

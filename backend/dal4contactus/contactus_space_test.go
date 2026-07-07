@@ -3,21 +3,25 @@ package dal4contactus
 import (
 	"testing"
 
-	"github.com/sneat-co/contactus-ext/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestNewContactusSpaceModuleKey(t *testing.T) {
-	t.Run("panic_on_empty_space_id", func(t *testing.T) {
-		assert.Panics(t, func() {
-			NewContactusSpaceKey("")
-		})
+	t.Run("empty_space_id_is_spaceless_ext_key", func(t *testing.T) {
+		key := NewContactusSpaceKey("")
+		if assert.NotNil(t, key) {
+			assert.Equal(t, "ext/"+string(const4contactus.ExtensionID), key.String())
+			assert.Equal(t, const4contactus.ExtensionID, key.ID)
+		}
 	})
 	t.Run("should_pass", func(t *testing.T) {
-		entry := NewContactusSpaceKey("space1")
-		assert.NotNil(t, entry)
-		assert.Equal(t, const4contactus.ExtensionID, entry.ID)
+		key := NewContactusSpaceKey("space1")
+		if assert.NotNil(t, key) {
+			assert.Equal(t, "spaces/space1/ext/"+string(const4contactus.ExtensionID), key.String())
+			assert.Equal(t, const4contactus.ExtensionID, key.ID)
+		}
 	})
 }
 
@@ -29,9 +33,11 @@ func TestNewContactusSpaceModuleEntry(t *testing.T) {
 		assert.Same(t, entry.Data, entry.Record.Data())
 	})
 	t.Run("with_empty_id", func(t *testing.T) {
-		assert.Panics(t, func() {
-			_ = NewContactusSpaceEntry("")
-		})
+		entry := NewContactusSpaceEntry("")
+		if assert.NotNil(t, entry.Data) {
+			assert.Equal(t, "ext/"+string(const4contactus.ExtensionID), entry.Record.Key().String())
+			assert.Equal(t, const4contactus.ExtensionID, entry.ID)
+		}
 	})
 }
 

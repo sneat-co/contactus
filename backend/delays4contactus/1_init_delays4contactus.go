@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/sneat-co/contactus-ext/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/strongo/delaying"
 )
 
