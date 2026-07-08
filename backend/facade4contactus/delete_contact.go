@@ -44,8 +44,10 @@ func deleteContactTxWorker(
 		return fmt.Errorf("failed to get related contacts: %w", err)
 	}
 
-	params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-		params.SpaceModuleEntry.Data.RemoveContact(contactID))
+	// AddSpaceModuleUpdates both records the update and marks the space module
+	// record as changed, which applySpaceModuleUpdates requires before it will
+	// persist the update (a raw append to SpaceModuleUpdates fails that guard).
+	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactID))
 
 	if err := params.Space.Data.Validate(); err != nil {
 		return err

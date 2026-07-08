@@ -6,7 +6,6 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/dalgo/update"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -51,6 +50,14 @@ func setContactStatusTxWorker(
 		return fmt.Errorf("failed to get contact record: %w", err)
 	}
 
+	// The space module record (contacts brief) must be retrieved from the
+	// database before we can query params.SpaceModuleEntry.Record.Exists() or
+	// apply updates to it; without this it panics ("check if record exists
+	// before it was retrieved").
+	if err = params.GetRecords(ctx, tx); err != nil {
+		return fmt.Errorf("failed to get space contacts brief record: %w", err)
+	}
+
 	var relatedContacts []dal4contactus.ContactEntry
 
 	relatedContacts, err = GetRelatedContacts(ctx, tx, params.Space.ID, "child", 0, -1, []dal4contactus.ContactEntry{contact})
@@ -58,12 +65,12 @@ func setContactStatusTxWorker(
 		return fmt.Errorf("failed to get descendant contacts: %w", err)
 	}
 	contactsToUpdate := append(relatedContacts, contact)
-	contactKeys := make([]*dal.Key, 0, len(relatedContacts)+1)
+	contactKeys := make([]*dal.Key, 0, len(contactsToUpdate))
 	for _, contactToUpdate := range contactsToUpdate {
 		if contactToUpdate.Data.Status != status {
 			contactToUpdate.Data.Status = status
 			contactKeys = append(contactKeys, contactToUpdate.Key)
-			if err := contact.Data.Validate(); err != nil {
+			if err := contactToUpdate.Data.Validate(); err != nil {
 				return err
 			}
 		}
@@ -75,39 +82,17 @@ func setContactStatusTxWorker(
 			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
 		}
 	}
-	if status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted {
-		contactIDs := make([]string, 0, len(contactsToUpdate))
+
+	// Keep the space contacts brief in sync with the new status. AddSpaceModuleUpdates
+	// records each update and marks the module record as changed so that
+	// applySpaceModuleUpdates persists it (insert/update/delete-field) after the worker.
+	switch status {
+	case dbmodels.StatusArchived, dbmodels.StatusDeleted:
 		for _, contactToUpdate := range contactsToUpdate {
-			contactIDs = append(contactIDs, contactToUpdate.ID)
+			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactToUpdate.ID))
 		}
-		for _, contactID := range contactIDs {
-			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-				params.SpaceModuleEntry.Data.RemoveContact(contactID))
-		}
-		if err := params.Space.Data.Validate(); err != nil {
-			return err
-		}
-		//params.SpaceUpdates = append(params.SpaceUpdates, updateSpaceDtoWithNumberOfContact(len(params.SpaceModuleEntry.Data.Contacts)))
-	}
-	if status == "active" {
-		params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief)
-	}
-	if params.SpaceModuleEntry.Record.Exists() {
-		if len(params.SpaceModuleEntry.Data.Contacts) == 0 {
-			if err := tx.Delete(ctx, params.SpaceModuleEntry.Key); err != nil {
-				return fmt.Errorf("failed to delete space contacts brief record: %w", err)
-			}
-		} else {
-			if err := tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{
-				update.ByFieldName(const4contactus.ContactsField, params.SpaceModuleEntry.Data.Contacts),
-			}); err != nil {
-				return fmt.Errorf("failed to put space contacts brief: %w", err)
-			}
-		}
-	} else if len(params.SpaceModuleEntry.Data.Contacts) > 0 {
-		if err := tx.Insert(ctx, params.SpaceModuleEntry.Record); err != nil {
-			return fmt.Errorf("failed to insert space contacts brief record: %w", err)
-		}
+	case dbmodels.StatusActive:
+		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
 	}
 	return nil
 }
