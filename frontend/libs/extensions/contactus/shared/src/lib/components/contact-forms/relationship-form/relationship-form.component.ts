@@ -148,6 +148,11 @@ export class RelationshipFormComponent extends SpaceRelatedFormComponent {
     if (!relatedToKey) {
       throw new Error('relatedToKey is not set');
     }
+    // At @sneat/dto >= 0.22 ISpaceModuleItemRef.spaceID is optional (spaceless
+    // system namespace), but IUpdateRelatedRequest requires a concrete spaceID.
+    if (!itemRef.spaceID) {
+      throw new Error('itemRef.spaceID is not set');
+    }
     const request: IUpdateRelatedRequest = {
       spaceID: itemRef.spaceID,
       moduleID: itemRef.module,
