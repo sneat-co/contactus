@@ -3,11 +3,11 @@ package facade4contactus
 import (
 	"fmt"
 
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/sneat-co/contactus/backend/checks4contactus"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
