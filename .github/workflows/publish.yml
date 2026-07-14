@@ -16,5 +16,5 @@ jobs:
     with:
       working-directory: frontend
       build-command: pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui
-      publish-command: pnpm exec nx release --yes && npm access set status=public @sneat/extension-contactus-ui && npm access set status=public @sneat/extension-contactus && git push --follow-tags
+      publish-command: pnpm exec nx release --yes && git push --follow-tags
     secrets: inherit
