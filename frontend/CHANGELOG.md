@@ -1,3 +1,13 @@
+## 0.13.2 (2026-07-14)
+
+### 🩹 Fixes
+
+- **contactus:** export runtime services ([25bb07c](https://github.com/sneat-co/contactus/commit/25bb07c))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.13.1 (2026-07-14)
 
 ### 🩹 Fixes
