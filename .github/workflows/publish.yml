@@ -1,19 +1,20 @@
-name: Publish
+name: Publish packages
 
 on:
-  workflow_dispatch:
-    inputs:
-      ref:
-        description: Git ref (branch or tag) to publish from (default - the default branch)
-        required: false
-        default: ""
+  push:
+    branches: [main]
+    paths:
+      - frontend/**
+      - .github/workflows/publish.yml
+
+permissions:
+  contents: write
 
 jobs:
   publish:
     uses: sneat-co/cicd/.github/workflows/npm-publish.yml@main
     with:
       working-directory: frontend
-      ref: ${{ inputs.ref }}
-      build-command: pnpm nx run-many -t build -p ext-contactus-internal ext-contactus-shared
-      publish-command: pnpm nx release publish
+      build-command: pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui
+      publish-command: pnpm exec nx release --yes && git push --follow-tags
     secrets: inherit
