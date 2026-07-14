@@ -37,45 +37,40 @@ npx nx run-many -t lint test
 
 ### Library structure (extension library-architecture convention)
 
-The contactus frontend follows the **extension library-architecture** convention —
-an extension is split into three libraries by *runtime weight* and *visibility*,
-so other repos can depend on a light **contract** instead of the full bundle, and
-cross-extension calls go through dependency-inverted `InjectionToken`s rather than
-direct implementation imports. The convention is defined in
+The Contactus frontend uses a contract, a reusable UI package, and a host-facing
+runtime. The UI package is justified here because sibling extensions reuse
+Contactus components. Cross-extension service calls go through contract
+`InjectionToken`s rather than concrete implementation imports. The convention is defined in
 [`sneat-co/sneat-libs` → `spec/features/extension-library-architecture`](https://github.com/sneat-co/sneat-libs/tree/main/spec/features/extension-library-architecture/README.md).
 
 | Lib | nx tags | Holds | May depend on |
 |-----|---------|-------|---------------|
-| [`@sneat/extension-contactus-contract`](frontend/libs/extensions/contactus/contract) | `type:contract` | Contact/Member DTOs/types/enums + the contactus `InjectionToken`s (`CONTACT_SERVICE`, …). Runtime-light — no components/services. | other contracts + foundational `@sneat/*` |
-| [`@sneat/extension-contactus-shared`](frontend/libs/extensions/contactus/shared) | `type:shared` | The app-facing UI: components, pipes, modals. Obtains services via the contract tokens. | `-contract` + foundational — **never `-internal`** |
-| [`@sneat/extension-contactus-internal`](frontend/libs/extensions/contactus/internal) | `type:internal` | The concrete services, pages and routes (`contactusRoutes`) + `provideContactusInternal()`. Private implementation. | `-contract` / `-shared` + foundational |
+| [`@sneat/extension-contactus-contract`](../ext-contactus/frontend) | `layer:contract` | Contact/Member DTOs, types, enums, service interfaces, and injection tokens. Sole source: `ext-contactus`. | contracts + foundational packages |
+| [`@sneat/extension-contactus-ui`](frontend/libs/extensions/contactus/ui) | `layer:ui` | Reusable components, pipes, and modals. Obtains services via contract tokens. | contract + foundational; never runtime |
+| [`@sneat/extension-contactus`](frontend/libs/extensions/contactus/runtime) | `layer:runtime` | Concrete services, pages, routes, and `provideContactus()`. Its public root API is deliberately narrow. | contract + UI + foundational |
 
 The boundary matrix is enforced by `@nx/enforce-module-boundaries` in
-`frontend/eslint.config.mjs` (a `type:shared → type:internal` import fails lint).
-`-internal` is consumed only by the composition-root **app**, which wires
-`provideContactusInternal()` at bootstrap (`frontend/apps/contactus-app/src/main.ts`)
+`frontend/eslint.config.mjs` (a `layer:ui → layer:runtime` import fails lint).
+The runtime is consumed by the composition-root app, which wires
+`provideContactus()` at bootstrap (`frontend/apps/contactus-app/src/main.ts`)
 to bind the contactus contract tokens to their concrete services, and mounts
-`contactusRoutes` from `-internal`.
+`contactusRoutes` from the runtime.
 
-### ⚠️ Cross-extension imports — do NOT import this implementation from another extension
+### Cross-extension imports
 
-**Another extension MUST NOT import `@sneat/extension-contactus-shared` or
-`@sneat/extension-contactus-internal`** (the implementation shipped from this
-repo). A sibling extension depends **only on the contract**,
-**[`@sneat/extension-contactus-contract`](frontend/libs/extensions/contactus/contract)**,
-and obtains contactus capabilities through its dependency-inverted
-`InjectionToken`s — e.g. `CONTACTUS_SPACE_SERVICE` (`watchContactBriefs`),
-`CONTACT_SERVICE`, `CONTACT_NAV_SERVICE` — which the **host app** (composition
-root) binds to the concrete services via `provideContactusInternal()`.
+Another extension may import `@sneat/extension-contactus-ui` when it reuses a
+published component, but it must not import `@sneat/extension-contactus`. For
+service capabilities a sibling depends on
+[`@sneat/extension-contactus-contract`](../ext-contactus/frontend) and injects
+tokens such as `CONTACTUS_SPACE_SERVICE`, `CONTACT_SERVICE`, and
+`CONTACT_NAV_SERVICE`. The host app binds them via `provideContactus()`.
 
-Only the composition-root **app** may import `-shared`/`-internal` (to compose
-contactus UI or wire providers). This keeps the cross-extension dependency graph
+Only the composition-root app may import the runtime. This keeps the graph
 acyclic and lets each extension build against a light, stable contract instead of
 the full implementation bundle. If a capability you need from contactus is only in
-`-shared`/`-internal`, the fix is to **expose it as a contract token/interface in
-`-contract`** (per the [`extension-contract-repo`](https://github.com/sneat-co/sneat-libs/tree/main/spec/features/extension-contract-repo/README.md)
+the runtime, expose it as a contract token/interface in the contract package (per the [`extension-contract-repo`](https://github.com/sneat-co/sneat-libs/tree/main/spec/features/extension-contract-repo/README.md)
 and [`extension-library-architecture`](https://github.com/sneat-co/sneat-libs/tree/main/spec/features/extension-library-architecture/README.md)
-conventions) — never to import the implementation.
+conventions).
 
 ## Standards
 

@@ -18,11 +18,11 @@
     "skipDefaultLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@sneat/extension-contactus-shared": [
-        "./libs/extensions/contactus/shared/src/index.ts"
+      "@sneat/extension-contactus-ui": [
+        "./libs/extensions/contactus/ui/src/index.ts"
       ],
-      "@sneat/extension-contactus-internal": [
-        "libs/extensions/contactus/internal/src/index.ts"
+      "@sneat/extension-contactus": [
+        "libs/extensions/contactus/runtime/src/index.ts"
       ]
     }
   },

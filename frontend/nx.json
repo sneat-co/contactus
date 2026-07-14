@@ -93,10 +93,10 @@
   },
   "release": {
     "projects": [
-      "ext-contactus-internal",
-      "ext-contactus-shared"
+      "ext-contactus-runtime",
+      "ext-contactus-ui"
     ],
-    "projectsRelationship": "independent",
+    "projectsRelationship": "fixed",
     "docker": {
       "skipVersionActions": true
     },

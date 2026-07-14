@@ -8,7 +8,7 @@ import {
 } from '@sneat/app';
 import { SneatApp } from '@sneat/core';
 import { authRoutes } from '@sneat/auth-ui';
-import { provideContactusInternal } from '@sneat/extension-contactus-internal';
+import { provideContactus } from '@sneat/extension-contactus';
 import { App } from './app/app';
 import { appRoutes } from './app/app.routes';
 import { contactusAppEnvironmentConfig } from './environments/environment';
@@ -18,8 +18,8 @@ bootstrapApplication(App, {
   providers: [
     ...getStandardSneatProviders(contactusAppEnvironmentConfig),
     // Bind the contactus contract tokens (CONTACT_SERVICE, …) to their concrete
-    // implementations. The app is the composition root and may wire -internal.
-    ...provideContactusInternal(),
+    // implementations. The app is the composition root and wires the runtime.
+    ...provideContactus(),
     // 'contactus' is not yet a member of the @sneat/core SneatApp union; cast
     // until it is registered upstream (tracked follow-up).
     provideAppInfo({ appId: 'contactus' as SneatApp, appTitle: 'Contactus.app' }),

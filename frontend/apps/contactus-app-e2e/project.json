@@ -6,5 +6,5 @@
   "implicitDependencies": ["contactus-app"],
   "// targets": "to see all targets run: nx show project contactus-app-e2e --web",
   "targets": {},
-  "tags": ["type:e2e", "scope:contactus"]
+  "tags": ["layer:e2e", "domain:contactus"]
 }

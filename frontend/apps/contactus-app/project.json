@@ -5,8 +5,8 @@
   "prefix": "contactus",
   "sourceRoot": "apps/contactus-app/src",
   "tags": [
-    "type:app",
-    "scope:contactus"
+    "layer:app",
+    "domain:contactus"
   ],
   "targets": {
     "build": {
