@@ -97,13 +97,11 @@
       "ext-contactus-ui"
     ],
     "projectsRelationship": "fixed",
-    "docker": {
-      "skipVersionActions": true
-    },
     "version": {
       "conventionalCommits": true,
       "fallbackCurrentVersionResolver": "disk",
-      "preVersionCommand": "pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui"
+      "preVersionCommand": "pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui",
+      "versionActions": "@nx/js/src/release/version-actions"
     },
     "releaseTagPattern": "v{version}",
     "changelog": {
