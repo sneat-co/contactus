@@ -9,7 +9,8 @@
       "manifestRootsToUpdate": [
         "dist/{projectRoot}"
       ],
-      "currentVersionResolver": "disk"
+      "currentVersionResolver": "git-tag",
+      "fallbackCurrentVersionResolver": "disk"
     }
   },
   "tags": [

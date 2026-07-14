@@ -101,7 +101,9 @@
       "skipVersionActions": true
     },
     "version": {
-      "preVersionCommand": "pnpm dlx nx run-many -t build"
+      "conventionalCommits": true,
+      "fallbackCurrentVersionResolver": "disk",
+      "preVersionCommand": "pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui"
     },
     "releaseTagPattern": "v{version}",
     "changelog": {
