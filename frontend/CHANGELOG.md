@@ -1,3 +1,13 @@
+## 0.13.3 (2026-07-14)
+
+### 🩹 Fixes
+
+- **contactus:** export service module from package entrypoint ([157d269](https://github.com/sneat-co/contactus/commit/157d269))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.13.2 (2026-07-14)
 
 ### 🩹 Fixes
