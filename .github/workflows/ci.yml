@@ -14,10 +14,19 @@ concurrency:
 
 jobs:
   # Backend and frontend run in parallel via shared reusable workflows.
+  # The backend uses strongo/go-ci-action (same as sneat-go) because it depends
+  # on private github.com/sneat-co modules and needs GH_TOKEN + GOPRIVATE support.
   backend:
-    uses: sneat-co/cicd/.github/workflows/go-ci.yml@main
+    uses: strongo/go-ci-action/.github/workflows/workflow.yml@main
+    permissions:
+      contents: write
+    secrets:
+      GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
     with:
-      working-directory: backend
+      working_directory: backend
+      GOPRIVATE: github.com/sneat-co
+      goprivate_git_host: github.com/sneat-co
+      disable-version-bumping: true
 
   frontend:
     uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main
