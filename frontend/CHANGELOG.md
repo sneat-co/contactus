@@ -1,3 +1,14 @@
+## 0.13.4 (2026-07-16)
+
+### 🩹 Fixes
+
+- **contactus:** allow @sneat core family ^0.23 in peer ranges ([83e11fc](https://github.com/sneat-co/contactus/commit/83e11fc))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Opus 4.8 (1M context)
+
 ## 0.13.3 (2026-07-14)
 
 ### 🩹 Fixes
