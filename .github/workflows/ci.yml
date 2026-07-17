@@ -14,10 +14,12 @@ concurrency:
 
 jobs:
   # Backend and frontend run in parallel via shared reusable workflows.
-  # The backend uses strongo/go-ci-action (same as sneat-go) because it depends
+  # The backend uses strongo/cicd (same as sneat-go) because it depends
   # on private github.com/sneat-co modules and needs GH_TOKEN + GOPRIVATE support.
+  # (strongo/go-ci-action was renamed to strongo/cicd; Actions doesn't follow
+  # reusable-workflow repo renames, so the old ref fails the run at startup.)
   backend:
-    uses: strongo/go-ci-action/.github/workflows/workflow.yml@main
+    uses: strongo/cicd/.github/workflows/workflow.yml@main
     permissions:
       contents: write
     secrets:
