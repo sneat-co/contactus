@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	github.com/dal-go/dalgo v0.63.0
-	github.com/sneat-co/ext-contactus/backend v0.1.2
+	github.com/sneat-co/ext-contactus/backend v0.1.4
 	github.com/sneat-co/sneat-core-modules v0.53.3
 	github.com/sneat-co/sneat-go-core v0.60.3
 	github.com/stretchr/testify v1.11.1
