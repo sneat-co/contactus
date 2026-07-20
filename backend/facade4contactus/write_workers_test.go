@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
@@ -18,6 +17,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/strongo/strongoapp/person"
 )
 
@@ -27,16 +27,15 @@ const (
 )
 
 // userCtx returns a ContextWithUser for the given user.
-func userCtx(userID string) facade.ContextWithUser {
-	return facade.NewContextWithUserID(context.Background(), userID)
+func userCtx(ctx context.Context, userID string) facade.ContextWithUser {
+	return facade.NewContextWithUserID(ctx, userID)
 }
 
 // newTestDBWithSpace builds an in-memory dalgo DB seeded with one active family
 // Space (members = userIDs) and wires facade.GetSneatDB to it.
-func newTestDBWithSpace(t *testing.T, userIDs ...string) dal.DB {
+func newTestDBWithSpace(t *testing.T, userIDs ...string) (context.Context, dal.DB) {
 	t.Helper()
 	db := sneatcoretesting.NewMemoryDB()
-	facade.GetSneatDB = func(context.Context) (dal.DB, error) { return db, nil }
 
 	now := time.Now()
 	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
@@ -55,7 +54,7 @@ func newTestDBWithSpace(t *testing.T, userIDs ...string) dal.DB {
 	}); err != nil {
 		t.Fatalf("failed to seed space: %v", err)
 	}
-	return db
+	return facade.WithSneatDB(context.Background(), db), db
 }
 
 // seedActiveContact inserts an active contact record and adds it to the
@@ -121,10 +120,10 @@ func readContactStatus(t *testing.T, db dal.DB, contactID string) string {
 // error and marks the contact deleted. It regresses the missing MarkAsChanged()
 // that made applySpaceModuleUpdates reject the update.
 func TestDeleteContact(t *testing.T) {
-	db := newTestDBWithSpace(t, testUserID)
+	ctx, db := newTestDBWithSpace(t, testUserID)
 	seedActiveContact(t, db, "c1")
 
-	err := DeleteContact(userCtx(testUserID), dto4contactus.ContactRequest{
+	err := DeleteContact(userCtx(ctx, testUserID), dto4contactus.ContactRequest{
 		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID},
 		ContactID:    "c1",
 	})
@@ -140,10 +139,10 @@ func TestDeleteContact(t *testing.T) {
 // panic and are persisted. It regresses the panic from calling
 // SpaceModuleEntry.Record.Exists() before the module record was retrieved.
 func TestSetContactsStatus_Archived(t *testing.T) {
-	db := newTestDBWithSpace(t, testUserID)
+	ctx, db := newTestDBWithSpace(t, testUserID)
 	seedActiveContact(t, db, "c1")
 
-	err := SetContactsStatus(userCtx(testUserID), dto4contactus.SetContactsStatusRequest{
+	err := SetContactsStatus(userCtx(ctx, testUserID), dto4contactus.SetContactsStatusRequest{
 		ContactsRequest: dto4contactus.ContactsRequest{
 			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID},
 			ContactIDs:   []string{"c1"},
