@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
@@ -35,7 +35,7 @@ func userCtx(userID string) facade.ContextWithUser {
 // Space (members = userIDs) and wires facade.GetSneatDB to it.
 func newTestDBWithSpace(t *testing.T, userIDs ...string) dal.DB {
 	t.Helper()
-	db := dalgo2memory.NewDB()
+	db := sneatcoretesting.NewMemoryDB()
 	facade.GetSneatDB = func(context.Context) (dal.DB, error) { return db, nil }
 
 	now := time.Now()
