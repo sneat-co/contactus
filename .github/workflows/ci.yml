@@ -13,12 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  contactus_convo_coverage:
+    name: Contactus conversation adapter coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: Enforce focused coverage floor
+        run: scripts/check-contactus-convo-coverage.sh
+
   # Backend and frontend run in parallel via shared reusable workflows.
   # The backend uses strongo/cicd (same as sneat-go) because it depends
   # on private github.com/sneat-co modules and needs GH_TOKEN + GOPRIVATE support.
   # (strongo/go-ci-action was renamed to strongo/cicd; Actions doesn't follow
   # reusable-workflow repo renames, so the old ref fails the run at startup.)
   backend:
+    needs: contactus_convo_coverage
     uses: strongo/cicd/.github/workflows/workflow.yml@main
     permissions:
       contents: write
