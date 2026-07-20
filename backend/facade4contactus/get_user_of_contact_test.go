@@ -47,10 +47,10 @@ func TestGetUserOfContact(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			db := mock_dal.NewMockDB(ctrl)
 			db.EXPECT().Get(gomock.Any(), gomock.Any()).Return(nil)
-			facade.GetSneatDB = func(ctx context.Context) (dal.DB, error) {
+			testCtx := facade.WithSneatDBProvider(tt.args.ctx, func(ctx context.Context) (dal.DB, error) {
 				return db, nil
-			}
-			gotUser, err := GetUserOfContact(tt.args.ctx, tt.args.contact, tt.args.platform, tt.args.app)
+			})
+			gotUser, err := GetUserOfContact(testCtx, tt.args.contact, tt.args.platform, tt.args.app)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("GetUserOfContact() error = %v, wantErr %v", err, tt.wantErr)
 				return
