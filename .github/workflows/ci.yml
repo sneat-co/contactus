@@ -16,11 +16,17 @@ jobs:
   contactus_convo_coverage:
     name: Contactus conversation adapter coverage
     runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/sneat-co
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
+      - name: Authenticate private Go modules
+        env:
+          GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
+        run: git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Enforce focused coverage floor
         run: scripts/check-contactus-convo-coverage.sh
 
