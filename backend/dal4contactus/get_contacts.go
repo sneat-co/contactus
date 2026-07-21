@@ -7,6 +7,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 
+	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -21,8 +22,8 @@ func NewContacts(spaceID coretypes.SpaceID, contactIDs ...string) (contacts []Co
 	return
 }
 
-func ContactRecords(contacts []ContactEntry) (records []dal.Record) {
-	records = make([]dal.Record, len(contacts))
+func ContactRecords(contacts []ContactEntry) (records []record.Record) {
+	records = make([]record.Record, len(contacts))
 	for i, contact := range contacts {
 		records[i] = contact.Record
 	}

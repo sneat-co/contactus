@@ -4,10 +4,11 @@ import (
 	"context"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/sneat-go-core/facade/db"
 )
 
-var txUpdate = func(ctx context.Context, tx dal.ReadwriteTransaction, key *dal.Key, data []update.Update, opts ...dal.Precondition) error {
+var txUpdate = func(ctx context.Context, tx dal.ReadwriteTransaction, key *record.Key, data []update.Update, opts ...dal.Precondition) error {
 	return db.TxUpdate(ctx, tx, key, data, opts...)
 }

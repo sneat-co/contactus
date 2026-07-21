@@ -5,7 +5,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -65,7 +66,7 @@ func setContactStatusTxWorker(
 		return fmt.Errorf("failed to get descendant contacts: %w", err)
 	}
 	contactsToUpdate := append(relatedContacts, contact)
-	contactKeys := make([]*dal.Key, 0, len(contactsToUpdate))
+	contactKeys := make([]*record.Key, 0, len(contactsToUpdate))
 	for _, contactToUpdate := range contactsToUpdate {
 		if contactToUpdate.Data.Status != status {
 			contactToUpdate.Data.Status = status

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
@@ -90,7 +91,7 @@ func seedActiveContact(t *testing.T, db dal.DB, contactID string) {
 		if err := tx.Insert(ctx, contact.Record); err != nil {
 			return err
 		}
-		return tx.Insert(ctx, dal.NewRecordWithData(moduleKey, moduleData))
+		return tx.Insert(ctx, record.NewRecordWithData(moduleKey, moduleData))
 	}); err != nil {
 		t.Fatalf("failed to seed contact: %v", err)
 	}

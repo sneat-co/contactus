@@ -3,15 +3,15 @@ module github.com/sneat-co/contactus/backend
 go 1.26
 
 require (
-	github.com/dal-go/dalgo v0.63.0
-	github.com/sneat-co/ext-contactus/backend v0.1.4
-	github.com/sneat-co/sneat-core-modules v0.53.3
-	github.com/sneat-co/sneat-go-core v0.60.3
+	github.com/dal-go/dalgo v0.63.1
+	github.com/sneat-co/ext-contactus/backend v0.1.6
+	github.com/sneat-co/sneat-core-modules v0.53.5
+	github.com/sneat-co/sneat-go-core v0.60.4
 	github.com/stretchr/testify v1.11.1
 	github.com/strongo/delaying v0.2.3
 	github.com/strongo/logus v0.4.1
 	github.com/strongo/slice v0.3.5
-	github.com/strongo/strongoapp v0.31.46
+	github.com/strongo/strongoapp v0.31.48
 	github.com/strongo/validation v0.0.10
 	go.uber.org/mock v0.6.0
 )
@@ -22,6 +22,7 @@ require (
 	github.com/bits-and-blooms/bitset v1.24.4 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.10.5 // indirect
 	github.com/crediterra/money v0.3.1 // indirect
+	github.com/dal-go/record v0.1.0
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/gosimple/slug v1.15.0 // indirect
 	github.com/gosimple/unidecode v1.0.1 // indirect

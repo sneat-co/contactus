@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/strongo/strongoapp/appuser"
@@ -38,10 +39,10 @@ func GetUserOfContact(ctx context.Context, contact UserAccountsProvider, platfor
 	}
 	usersCollection := dal.NewCollectionRef(dbo4userus.UsersCollection, "", nil)
 	qb := dal.From(usersCollection).NewQuery().WhereField("accounts", "array-contains", account.String())
-	q := qb.SelectIntoRecord(func() dal.Record {
-		return dal.NewRecordWithIncompleteKey(dbo4userus.UsersCollection, reflect.String, new(dbo4userus.UserDbo))
+	q := qb.SelectIntoRecord(func() record.Record {
+		return record.NewRecordWithIncompleteKey(dbo4userus.UsersCollection, reflect.String, new(dbo4userus.UserDbo))
 	})
-	var records []dal.Record
+	var records []record.Record
 	if records, err = dal.ExecuteQueryAndReadAllToRecords(ctx, q, db); err != nil {
 		return
 	}
