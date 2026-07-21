@@ -5,7 +5,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -55,7 +56,7 @@ func deleteContactTxWorker(
 
 	//params.SpaceUpdates = append(params.SpaceUpdates, updateSpaceDtoWithNumberOfContact(len(params.SpaceModuleEntry.Data.Contacts)))
 
-	contactKeysToDelete := make([]*dal.Key, 0, len(subContacts)+1)
+	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
 	contactKeysToDelete = append(contactKeysToDelete, contact.Key)
 	for _, subContact := range subContacts {
 		subContact.Data.Status = dbmodels.StatusDeleted

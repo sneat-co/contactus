@@ -8,6 +8,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 
+	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
@@ -44,7 +45,7 @@ func GetRelatedContacts(
 	}
 
 	if len(directlyRelated) > 0 {
-		records := make([]dal.Record, len(directlyRelated))
+		records := make([]record.Record, len(directlyRelated))
 		for i, c := range directlyRelated {
 			records[i] = c.Record
 		}

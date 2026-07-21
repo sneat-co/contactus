@@ -1,8 +1,7 @@
 package dal4contactus
 
 import (
-	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/record"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -10,9 +9,9 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 )
 
-type ContactusSpaceEntry = record.DataWithID[coretypes.ExtID, *dbo4contactus.ContactusSpaceDbo]
+type ContactusSpaceEntry = dalrecord.DataWithID[coretypes.ExtID, *dbo4contactus.ContactusSpaceDbo]
 
-func NewContactusSpaceKey(spaceID coretypes.SpaceID) *dal.Key {
+func NewContactusSpaceKey(spaceID coretypes.SpaceID) *dalrecord.Key {
 	return dbo4spaceus.NewSpaceModuleKey(spaceID, const4contactus.ExtensionID)
 }
 

@@ -5,7 +5,8 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
@@ -31,8 +32,8 @@ type memberContact struct {
 }
 
 func (m memberContact) ID() string                                 { return m.entry.ID }
-func (m memberContact) Key() *dal.Key                              { return m.entry.Key }
-func (m memberContact) Record() dal.Record                         { return m.entry.Record }
+func (m memberContact) Key() *record.Key                           { return m.entry.Key }
+func (m memberContact) Record() record.Record                      { return m.entry.Record }
 func (m memberContact) ContactBase() *briefs4contactus.ContactBase { return &m.entry.Data.ContactBase }
 func (m memberContact) Emails() map[string]*with.CommunicationChannelProps {
 	return m.entry.Data.Emails
@@ -74,7 +75,7 @@ func (s *spaceContactsSession) SpaceModuleRecordExists() bool {
 	return s.params.SpaceModuleEntry.Record.Exists()
 }
 
-func (s *spaceContactsSession) SpaceModuleKey() *dal.Key {
+func (s *spaceContactsSession) SpaceModuleKey() *record.Key {
 	return s.params.SpaceModuleEntry.Key
 }
 
@@ -90,7 +91,7 @@ func (s *spaceContactsSession) AppendSpaceUpdates(updates ...update.Update) {
 	s.params.SpaceUpdates = append(s.params.SpaceUpdates, updates...)
 }
 
-func (s *spaceContactsSession) GetRecords(ctx context.Context, tx dal.ReadSession, extraRecords ...dal.Record) error {
+func (s *spaceContactsSession) GetRecords(ctx context.Context, tx dal.ReadSession, extraRecords ...record.Record) error {
 	return s.params.GetRecords(ctx, tx, extraRecords...)
 }
 

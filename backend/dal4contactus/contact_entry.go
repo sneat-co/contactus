@@ -4,13 +4,13 @@ import (
 	"context"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/record"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
-type ContactEntry = record.DataWithID[string, *dbo4contactus.ContactDbo]
+type ContactEntry = dalrecord.DataWithID[string, *dbo4contactus.ContactDbo]
 
 func NewContactEntry(spaceID coretypes.SpaceID, contactID string) ContactEntry {
 	return NewContactEntryWithData(spaceID, contactID, new(dbo4contactus.ContactDbo))
@@ -22,7 +22,7 @@ func NewContactEntryWithData(spaceID coretypes.SpaceID, contactID string, data *
 	contact.FullID = string(spaceID) + ":" + contactID
 	contact.Key = key
 	contact.Data = data
-	contact.Record = dal.NewRecordWithData(key, data)
+	contact.Record = dalrecord.NewRecordWithData(key, data)
 	return
 }
 

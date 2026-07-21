@@ -8,7 +8,8 @@ import (
 	"slices"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
@@ -103,8 +104,8 @@ func CreateContactTx(
 	}
 	if len(request.Accounts) > 0 {
 		spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)
-		recordMaker := func() dal.Record {
-			return dal.NewRecordWithData(dal.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, spaceContactusModuleKey), new(dbo4contactus.ContactDbo))
+		recordMaker := func() record.Record {
+			return record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, spaceContactusModuleKey), new(dbo4contactus.ContactDbo))
 		}
 		query := dal.
 			From(dal.NewCollectionRef(const4contactus.ContactsCollection, "c", spaceContactusModuleKey)).
@@ -113,7 +114,7 @@ func CreateContactTx(
 			Limit(1).
 			SelectIntoRecord(recordMaker)
 
-		var contactRecords []dal.Record
+		var contactRecords []record.Record
 		if contactRecords, err = dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx); err != nil {
 			err = fmt.Errorf("failed to load contacts records by account ID: %w", err)
 			return

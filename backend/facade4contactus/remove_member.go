@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
@@ -12,6 +12,7 @@ import (
 
 	"slices"
 
+	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -59,7 +60,7 @@ func removeSpaceMemberTx(
 
 	if memberUserID != "" {
 		var (
-			userRef *dal.Key
+			userRef *record.Key
 		)
 		memberUser := dbo4userus.NewUserEntry(memberUserID)
 		if err = dal4userus.GetUser(ctx, tx, memberUser); err != nil {

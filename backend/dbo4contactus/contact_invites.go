@@ -3,7 +3,7 @@ package dbo4contactus
 import (
 	"time"
 
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/sneat-core-modules/invitus/dbo4invitus"
 	"github.com/strongo/validation"
 )

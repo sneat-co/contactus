@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
@@ -24,7 +24,7 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	creatorBrief briefs4contactus.ContactBrief,
 	createdAt time.Time,
 	byUserID string,
-) (records []dal.Record, err error) {
+) (records []record.Record, err error) {
 	contactusSpace := dal4contactus.NewContactusSpaceEntry(spaceID)
 	contactusSpace.Data.AddContact(userContactID, &creatorBrief)
 	if err = contactusSpace.Data.Validate(); err != nil {
@@ -37,7 +37,7 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create member's record: %w", err)
 	}
-	return []dal.Record{contactusSpace.Record, member.Record}, nil
+	return []record.Record{contactusSpace.Record, member.Record}, nil
 }
 
 // newMemberContactEntryFromContactBrief creates a member record from member's brief.

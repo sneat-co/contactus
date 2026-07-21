@@ -4,7 +4,8 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/dalgo/update"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -31,7 +32,7 @@ func (userusContactusContributor) UpdateUserContactCountryInSpace(
 			}
 
 			type recordToUpdate struct {
-				key     *dal.Key
+				key     *record.Key
 				updates []update.Update
 			}
 			var recordsToUpdate []recordToUpdate
