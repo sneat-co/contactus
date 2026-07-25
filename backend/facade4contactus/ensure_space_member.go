@@ -1,0 +1,217 @@
+package facade4contactus
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/dal-go/dalgo/dal"
+	dalrecord "github.com/dal-go/record"
+	"github.com/dal-go/record/update"
+	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-go-core/facade"
+)
+
+type selfJoinAccessContext struct{}
+
+func (selfJoinAccessContext) GetUserID() string { return "" }
+
+// EnsureSpaceMember idempotently promotes an existing contact to a generic
+// space member. When UserID is supplied it also binds that contact to the user
+// and updates the authoritative space/user membership indexes atomically.
+//
+// This is an internal facade, not an HTTP endpoint. Callers selecting
+// SpaceMembershipBySelfJoin must first enforce their extension's join policy.
+func EnsureSpaceMember(
+	ctx facade.ContextWithUser,
+	request dto4contactus.EnsureSpaceMemberRequest,
+) error {
+	if ctx == nil {
+		panic("ctx cannot be nil")
+	}
+	if err := request.Validate(); err != nil {
+		return err
+	}
+	actorUserID := ctx.User().GetUserID()
+	workerCtx := ctx
+	if request.Authorisation == dto4contactus.SpaceMembershipBySelfJoin {
+		if request.UserID != actorUserID {
+			return fmt.Errorf("%w: self-join userID must match the authenticated user", facade.ErrForbidden)
+		}
+		// A self-joining user is not in space.userIDs yet. The transaction below
+		// authorises the write using the trusted policy decision represented by
+		// SpaceMembershipBySelfJoin and still binds only the authenticated user.
+		workerCtx = facade.NewContextWithUser(ctx, selfJoinAccessContext{})
+	}
+	return dal4contactus.RunContactWorker(
+		workerCtx,
+		request.ContactRequest,
+		func(
+			txCtx facade.ContextWithUser,
+			tx dal.ReadwriteTransaction,
+			params *dal4contactus.ContactWorkerParams,
+		) error {
+			return ensureSpaceMemberTx(txCtx, tx, params, request, actorUserID)
+		},
+	)
+}
+
+func ensureSpaceMemberTx(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	params *dal4contactus.ContactWorkerParams,
+	request dto4contactus.EnsureSpaceMemberRequest,
+	actorUserID string,
+) error {
+	var targetUser dbo4userus.UserEntry
+	var additionalRecords []dalrecord.Record
+	if request.UserID != "" {
+		targetUser = dbo4userus.NewUserEntry(request.UserID)
+		additionalRecords = append(additionalRecords, targetUser.Record)
+	}
+	if err := params.GetRecords(ctx, tx, additionalRecords...); err != nil {
+		return fmt.Errorf("failed to load membership records: %w", err)
+	}
+	if !params.Contact.Record.Exists() {
+		return fmt.Errorf("%w: contact does not exist", facade.ErrBadRequest)
+	}
+	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)
+	if contactBrief == nil {
+		return fmt.Errorf("%w: contact brief does not exist", facade.ErrBadRequest)
+	}
+	if request.Authorisation == dto4contactus.SpaceMembershipByManager {
+		_, actorBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(actorUserID)
+		if !canManageMembership(actorBrief) {
+			return fmt.Errorf("%w: owner, admin, or contributor role is required", facade.ErrForbidden)
+		}
+	}
+
+	roles := []string{const4contactus.SpaceMemberRoleMember}
+	if request.Owner {
+		roles = append(
+			roles,
+			const4contactus.SpaceMemberRoleOwner,
+			const4contactus.SpaceMemberRoleContributor,
+		)
+	}
+	updateContactMembershipRoles(params, contactBrief, roles)
+
+	if request.UserID == "" {
+		return nil
+	}
+	if !targetUser.Record.Exists() {
+		return fmt.Errorf("%w: target user does not exist", facade.ErrBadRequest)
+	}
+	if params.Contact.Data.UserID != "" && params.Contact.Data.UserID != request.UserID {
+		return fmt.Errorf("%w: contact is already bound to another user", facade.ErrBadRequest)
+	}
+	if contactBrief.UserID != "" && contactBrief.UserID != request.UserID {
+		return fmt.Errorf("%w: contact brief is already bound to another user", facade.ErrBadRequest)
+	}
+	if existingContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(request.UserID); existingContactID != "" &&
+		existingContactID != request.ContactID {
+		return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
+	}
+
+	updateContactUserBinding(params, contactBrief, request.UserID)
+	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddUserID(request.UserID)...)
+	if updates := params.Space.Data.AddUserID(request.UserID); len(updates) > 0 {
+		params.SpaceUpdates = append(params.SpaceUpdates, updates...)
+		params.Space.Record.MarkAsChanged()
+	}
+
+	userRoles := mergeMembershipRoles(nil, roles)
+	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil {
+		if existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {
+			return fmt.Errorf("%w: user's space brief points to another contact", facade.ErrBadRequest)
+		}
+		userRoles = mergeMembershipRoles(existingBrief.Roles, roles)
+	}
+	userBrief := &dbo4userus.UserSpaceBrief{
+		SpaceBrief:    params.Space.Data.SpaceBrief,
+		UserContactID: request.ContactID,
+		Roles:         userRoles,
+	}
+	userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)
+	userUpdates = append(userUpdates, update.ByFieldName("timestamp", params.Started))
+	if err := targetUser.Data.Validate(); err != nil {
+		return fmt.Errorf("target user is invalid after adding space membership: %w", err)
+	}
+	params.RecordUpdates = append(params.RecordUpdates, dalrecord.Updates{
+		Record:  targetUser.Record,
+		Updates: userUpdates,
+	})
+	return nil
+}
+
+func canManageMembership(brief *briefs4contactus.ContactBrief) bool {
+	return brief != nil &&
+		(brief.HasRole(const4contactus.SpaceMemberRoleOwner) ||
+			brief.HasRole(const4contactus.SpaceMemberRoleAdmin) ||
+			brief.HasRole(const4contactus.SpaceMemberRoleContributor))
+}
+
+func updateContactMembershipRoles(
+	params *dal4contactus.ContactWorkerParams,
+	brief *briefs4contactus.ContactBrief,
+	roles []string,
+) {
+	var contactRolesChanged bool
+	var briefRolesChanged bool
+	for _, role := range roles {
+		contactRolesChanged = params.Contact.Data.AddRole(role) || contactRolesChanged
+		briefRolesChanged = brief.AddRole(role) || briefRolesChanged
+	}
+	if contactRolesChanged {
+		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
+	}
+	if briefRolesChanged {
+		params.AddSpaceModuleUpdates(
+			update.ByFieldPath([]string{"contacts", params.Contact.ID, "roles"}, brief.Roles),
+		)
+	}
+}
+
+func updateContactUserBinding(
+	params *dal4contactus.ContactWorkerParams,
+	brief *briefs4contactus.ContactBrief,
+	userID string,
+) {
+	if params.Contact.Data.UserID != userID {
+		params.Contact.Data.UserID = userID
+		params.Contact.Data.Joined = true
+		params.ContactUpdates = append(
+			params.ContactUpdates,
+			update.ByFieldName("userID", userID),
+			update.ByFieldName("joined", true),
+		)
+	}
+	if brief.UserID != userID || !brief.Joined {
+		brief.UserID = userID
+		brief.Joined = true
+		params.AddSpaceModuleUpdates(
+			update.ByFieldPath([]string{"contacts", params.Contact.ID, "userID"}, userID),
+			update.ByFieldPath([]string{"contacts", params.Contact.ID, "joined"}, true),
+		)
+	}
+}
+
+func mergeMembershipRoles(existing, additions []string) []string {
+	roles := append([]string(nil), existing...)
+	for _, addition := range additions {
+		found := false
+		for _, role := range roles {
+			if role == addition {
+				found = true
+				break
+			}
+		}
+		if !found {
+			roles = append(roles, addition)
+		}
+	}
+	return roles
+}
