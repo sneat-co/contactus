@@ -1,0 +1,201 @@
+package facade4contactus
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/person"
+	"github.com/strongo/strongoapp/with"
+)
+
+const (
+	membershipManagerID = "manager1"
+	membershipTargetID  = "target1"
+	membershipContactID = "targetcontact"
+)
+
+func TestEnsureSpaceMemberPromotesContactWithoutUser(t *testing.T) {
+	ctx, db := newMembershipFixture(t, true)
+	request := membershipRequest(dto4contactus.SpaceMembershipByManager, "")
+
+	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipManagerID), request))
+	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipManagerID), request))
+
+	contact := readMembershipContact(t, db)
+	require.Contains(t, contact.Data.Roles, const4contactus.SpaceMemberRoleMember)
+	require.Empty(t, contact.Data.UserID)
+	require.False(t, contact.Data.Joined)
+	space := readMembershipSpace(t, db)
+	require.Equal(t, []string{membershipManagerID}, space.Data.UserIDs)
+}
+
+func TestEnsureSpaceMemberSelfJoinBindsExactAuthenticatedUser(t *testing.T) {
+	ctx, db := newMembershipFixture(t, true)
+	request := membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)
+
+	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request))
+	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request))
+
+	contact := readMembershipContact(t, db)
+	require.Equal(t, membershipTargetID, contact.Data.UserID)
+	require.True(t, contact.Data.Joined)
+	require.Contains(t, contact.Data.Roles, const4contactus.SpaceMemberRoleMember)
+
+	space := readMembershipSpace(t, db)
+	require.ElementsMatch(t, []string{membershipManagerID, membershipTargetID}, space.Data.UserIDs)
+	require.Len(t, space.Data.UserIDs, 2, "replay must not duplicate userIDs")
+
+	user := dbo4userus.NewUserEntry(membershipTargetID)
+	require.NoError(t, db.Get(context.Background(), user.Record))
+	brief := user.Data.GetUserSpaceInfoByID(testSpaceID)
+	require.NotNil(t, brief)
+	require.Equal(t, membershipContactID, brief.UserContactID)
+	require.Contains(t, brief.Roles, const4contactus.SpaceMemberRoleMember)
+}
+
+func TestEnsureSpaceMemberRejectsNonManager(t *testing.T) {
+	ctx, db := newMembershipFixture(t, false)
+	err := EnsureSpaceMember(
+		userCtx(ctx, membershipManagerID),
+		membershipRequest(dto4contactus.SpaceMembershipByManager, ""),
+	)
+	require.Error(t, err)
+	require.True(t, errors.Is(err, facade.ErrForbidden), "expected forbidden, got %v", err)
+	require.NotContains(t, readMembershipContact(t, db).Data.Roles, const4contactus.SpaceMemberRoleMember)
+}
+
+func TestEnsureSpaceMemberRejectsSelfJoinForAnotherUser(t *testing.T) {
+	ctx, _ := newMembershipFixture(t, true)
+	err := EnsureSpaceMember(
+		userCtx(ctx, "differentuser"),
+		membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID),
+	)
+	require.Error(t, err)
+	require.True(t, errors.Is(err, facade.ErrForbidden), "expected forbidden, got %v", err)
+}
+
+func membershipRequest(
+	authorisation dto4contactus.SpaceMembershipAuthorisation,
+	userID string,
+) dto4contactus.EnsureSpaceMemberRequest {
+	return dto4contactus.EnsureSpaceMemberRequest{
+		ContactRequest: dto4contactus.ContactRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID},
+			ContactID:    membershipContactID,
+		},
+		RequestID:     "membership-operation-1",
+		UserID:        userID,
+		Authorisation: authorisation,
+	}
+}
+
+func newMembershipFixture(t *testing.T, managerCanManage bool) (context.Context, dal.DB) {
+	t.Helper()
+	db := sneatcoretesting.NewMemoryDB()
+	now := time.Now()
+
+	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
+	space.Data.Type = coretypes.SpaceTypeGroup
+	space.Data.Title = "A team"
+	space.Data.Status = dbmodels.StatusActive
+	space.Data.CreatedAt = now
+	space.Data.CreatedBy = membershipManagerID
+	space.Data.IncreaseVersion(now, membershipManagerID)
+	space.Data.UserIDs = []string{membershipManagerID}
+	require.NoError(t, space.Data.Validate())
+
+	managerRoles := []string{const4contactus.SpaceMemberRoleMember}
+	if managerCanManage {
+		managerRoles = append(managerRoles, const4contactus.SpaceMemberRoleOwner)
+	}
+	managerBrief := validMembershipBrief("Manager")
+	managerBrief.UserID = membershipManagerID
+	managerBrief.Joined = true
+	managerBrief.Roles = managerRoles
+	targetBrief := validMembershipBrief("Target")
+
+	module := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	module.Data.AddContact("managercontact", managerBrief)
+	module.Data.AddContact(membershipContactID, targetBrief)
+	module.Data.UserIDs = []string{membershipManagerID}
+	require.NoError(t, module.Data.Validate())
+
+	targetContact := dal4contactus.NewContactEntry(testSpaceID, membershipContactID)
+	targetContact.Data.ContactBrief = *targetBrief
+	targetContact.Data.Status = dbmodels.StatusActive
+	targetContact.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	targetContact.Data.CreatedAt = now
+	targetContact.Data.CreatedBy = membershipManagerID
+	require.NoError(t, targetContact.Data.Validate())
+
+	targetUserData := &dbo4userus.UserDbo{
+		ContactBase: briefs4contactus.ContactBase{
+			ContactBrief: briefs4contactus.ContactBrief{
+				Type:     briefs4contactus.ContactTypePerson,
+				Gender:   dbmodels.GenderUnknown,
+				AgeGroup: dbmodels.AgeGroupAdult,
+				Names:    &person.NameFields{FirstName: "Target"},
+			},
+			Status: dbmodels.StatusActive,
+		},
+		Created: dbmodels.CreatedInfo{
+			Client: dbmodels.RemoteClientInfo{HostOrApp: "unit-test", RemoteAddr: "127.0.0.1"},
+		},
+	}
+	targetUserData.CountryID = with.UnknownCountryID
+	targetUser := dbo4userus.NewUserEntryWithDbo(membershipTargetID, targetUserData)
+	require.NoError(t, targetUser.Data.Validate())
+
+	require.NoError(t, db.RunReadwriteTransaction(
+		context.Background(),
+		func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.InsertMulti(ctx, []record.Record{
+				space.Record,
+				module.Record,
+				targetContact.Record,
+				targetUser.Record,
+			})
+		},
+	))
+	return facade.WithSneatDB(context.Background(), db), db
+}
+
+func validMembershipBrief(firstName string) *briefs4contactus.ContactBrief {
+	return &briefs4contactus.ContactBrief{
+		Type:     briefs4contactus.ContactTypePerson,
+		Gender:   dbmodels.GenderUnknown,
+		AgeGroup: dbmodels.AgeGroupAdult,
+		Names:    &person.NameFields{FirstName: firstName},
+	}
+}
+
+func readMembershipContact(t *testing.T, db dal.DB) dal4contactus.ContactEntry {
+	t.Helper()
+	contact := dal4contactus.NewContactEntry(testSpaceID, membershipContactID)
+	require.NoError(t, db.Get(context.Background(), contact.Record))
+	return contact
+}
+
+func readMembershipSpace(t *testing.T, db dal.DB) dbo4spaceus.SpaceEntry {
+	t.Helper()
+	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
+	require.NoError(t, db.Get(context.Background(), space.Record))
+	return space
+}
