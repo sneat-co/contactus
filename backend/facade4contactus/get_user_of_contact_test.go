@@ -45,8 +45,9 @@ func TestGetUserOfContact(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
-			db := mock_dal.NewMockDB(ctrl)
-			db.EXPECT().Get(gomock.Any(), gomock.Any()).Return(nil)
+			backend := mock_dal.NewMockBackend(ctrl)
+			backend.EXPECT().Get(gomock.Any(), gomock.Any()).Return(nil)
+			db := dal.NewDB(backend)
 			testCtx := facade.WithSneatDBProvider(tt.args.ctx, func(ctx context.Context) (dal.DB, error) {
 				return db, nil
 			})
