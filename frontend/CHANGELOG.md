@@ -1,3 +1,22 @@
+## 0.13.5 (2026-08-06)
+
+### 🚀 Features
+
+- **contactus:** adapt conversations through the backend facade ([#30](https://github.com/sneat-co/contactus/pull/30))
+- **contactus:** add policy-authorised member promotion ([7d0774b](https://github.com/sneat-co/contactus/commit/7d0774b))
+
+### 🩹 Fixes
+
+- **ci:** authenticate private sneat-co modules via strongo/go-ci-action ([fd7992e](https://github.com/sneat-co/contactus/commit/fd7992e))
+- **ci:** point backend job at renamed strongo/cicd reusable workflow ([#38](https://github.com/sneat-co/contactus/issues/38))
+- **deps:** update dependency @angular/ssr to v21.2.9 [security] ([#18](https://github.com/sneat-co/contactus/pull/18))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5
+- Claude Opus 4.8
+
 ## 0.13.4 (2026-07-16)
 
 ### 🩹 Fixes
