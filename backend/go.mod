@@ -3,10 +3,10 @@ module github.com/sneat-co/contactus/backend
 go 1.26
 
 require (
-	github.com/dal-go/dalgo v0.64.5
+	github.com/dal-go/dalgo v0.64.6
 	github.com/sneat-co/ext-contactus/backend v0.1.7
 	github.com/sneat-co/sneat-core-modules v0.59.5
-	github.com/sneat-co/sneat-go-core v0.62.2
+	github.com/sneat-co/sneat-go-core v0.63.1
 	github.com/stretchr/testify v1.11.1
 	github.com/strongo/delaying v0.2.3
 	github.com/strongo/logus v0.4.1
