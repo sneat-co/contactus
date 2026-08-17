@@ -1,3 +1,16 @@
+## 0.13.6 (2026-08-17)
+
+### 🩹 Fixes
+
+- **deps:** bump Go dependencies to latest and adopt dalgo v0.64 ([#35](https://github.com/sneat-co/contactus/pull/35))
+- **deps:** update module github.com/sneat-co/sneat-go-core to v0.63.1 ([2b1dd7a](https://github.com/sneat-co/contactus/commit/2b1dd7a))
+- **deps:** reconcile Angular 21.2 security updates ([0701b33](https://github.com/sneat-co/contactus/commit/0701b33))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Opus 5 (1M context)
+
 ## 0.13.5 (2026-08-06)
 
 ### 🚀 Features
