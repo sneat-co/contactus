@@ -2,8 +2,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   EventEmitter,
-  Input,
   Output,
+  input,
 } from '@angular/core';
 import {
   IonButton,
@@ -13,7 +13,7 @@ import {
   IonItemGroup,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IContactWithBriefAndSpace } from '@sneat/extension-contactus-contract';
 import { WithSpaceInput } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
@@ -37,7 +37,9 @@ import { MemberGroup } from './member-group';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MembersByRoleComponent extends WithSpaceInput {
-  @Input({ required: true }) public memberGroups?: readonly MemberGroup[];
+  public readonly memberGroups = input.required<
+    readonly MemberGroup[] | undefined
+  >();
   @Output() public readonly addMember = new EventEmitter<MemberGroup>();
 
   public contactsByMember: Record<

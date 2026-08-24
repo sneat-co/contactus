@@ -10,6 +10,7 @@ import {
   signal,
   SimpleChanges,
   inject,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import {
   IonButton,
@@ -21,7 +22,7 @@ import {
   IonItemSliding,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { eq, IIdAndDbo, listItemAnimations } from '@sneat/core';
 import {
   CONTACT_NAV_SERVICE,
@@ -65,6 +66,7 @@ export interface IRoleContactCheckChangedArgs extends ICheckChangedArgs {
   providers: [{ provide: ClassName, useValue: 'ContactsByTypeComponent' }],
   selector: 'sneat-contacts-by-type',
   templateUrl: './contacts-by-type.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   animations: [listItemAnimations],
 })
 export class ContactsByTypeComponent
@@ -103,12 +105,16 @@ export class ContactsByTypeComponent
       event.stopPropagation();
     };
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() command?: Observable<ContactsComponentCommand>;
 
   @Output()
   public readonly contactSelectionChange =
     new EventEmitter<IRoleContactCheckChangedArgs>();
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() goToNewContactPage = true;
   @Output() readonly addContactClick = new EventEmitter<IContactAddEventArgs>();
 

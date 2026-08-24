@@ -3,10 +3,10 @@ import {
   computed,
   EventEmitter,
   inject,
-  Input,
   input,
   Output,
   signal,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import {
   FamilyMemberRelation,
@@ -37,6 +37,7 @@ const getRelOptions = (r: FamilyMemberRelation[]): ISelectItem[] => [
   selector: 'sneat-contact-relationship-form',
   templateUrl: './contact-relationship-form.component.html',
   imports: [RelationshipFormComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [
     { provide: ClassName, useValue: 'ContactRelationshipFormComponent' },
   ],
@@ -68,8 +69,8 @@ export class ContactRelationshipFormComponent extends WithSpaceInput {
     string | null | undefined
   >();
 
-  @Input() public isActive = false;
-  @Input() public disabled = false;
+  public readonly isActive = input(false);
+  public readonly disabled = input(false);
 
   @Output() readonly relatedAsChange = new EventEmitter<IRelationshipRoles>();
 

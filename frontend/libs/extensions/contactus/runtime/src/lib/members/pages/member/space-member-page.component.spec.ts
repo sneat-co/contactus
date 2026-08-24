@@ -4,7 +4,7 @@ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { SpaceMemberPageComponent } from './space-member-page.component';
 import { provideContactusMocks } from '../../../testing/test-utils';
 import { ContactService } from '../../../services';
-import { NavController } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
 import { of, throwError } from 'rxjs';
 
 interface ITestable {
@@ -58,13 +58,19 @@ describe('SpaceMemberPageComponent', () => {
 
   describe('removeMember', () => {
     it('aborts when the confirm dialog is declined', () => {
-      vi.stubGlobal('confirm', vi.fn(() => false));
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => false),
+      );
       testable.removeMember();
       expect(contactService.removeSpaceMember).not.toHaveBeenCalled();
     });
 
     it('removes the member and pops the nav stack when confirmed', () => {
-      vi.stubGlobal('confirm', vi.fn(() => true));
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
       testable.removeMember();
       expect(contactService.removeSpaceMember).toHaveBeenCalledWith({
         spaceID: 'space1',
@@ -75,7 +81,10 @@ describe('SpaceMemberPageComponent', () => {
 
     it('aborts when the member has no id', () => {
       testable.memberContext = { brief: { title: 'Bob' } };
-      vi.stubGlobal('confirm', vi.fn(() => true));
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
       testable.removeMember();
       expect(contactService.removeSpaceMember).not.toHaveBeenCalled();
     });
@@ -84,7 +93,10 @@ describe('SpaceMemberPageComponent', () => {
       contactService.removeSpaceMember.mockReturnValue(
         throwError(() => new Error('boom')),
       );
-      vi.stubGlobal('confirm', vi.fn(() => true));
+      vi.stubGlobal(
+        'confirm',
+        vi.fn(() => true),
+      );
       testable.removeMember();
       expect(navController.pop).not.toHaveBeenCalled();
     });

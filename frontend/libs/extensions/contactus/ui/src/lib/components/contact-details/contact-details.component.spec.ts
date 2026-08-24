@@ -3,7 +3,7 @@ import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
 import { SpaceNavService } from '@sneat/space-services';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { SneatUserService } from '@sneat/auth-core';
 import { of } from 'rxjs';
 
@@ -109,7 +109,9 @@ describe('ContactDetailsComponent', () => {
       const emit = vi.spyOn(component.contactChange, 'emit');
       c().onGenderChanged('male');
       expect(emit).toHaveBeenCalledWith(
-        expect.objectContaining({ dbo: expect.objectContaining({ gender: 'male' }) }),
+        expect.objectContaining({
+          dbo: expect.objectContaining({ gender: 'male' }),
+        }),
       );
     });
   });

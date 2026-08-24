@@ -1,6 +1,6 @@
 <ion-card>
-  @if (!hideHeader) {
-    <ion-item-divider [color]="isActiveInWizard ? 'primary' : 'light'">
+  @if (!hideHeader()) {
+    <ion-item-divider [color]="isActiveInWizard() ? 'primary' : 'light'">
       <ion-label>
         <ion-icon name="call" class="ion-margin-end" />
         Phone numbers
@@ -20,7 +20,7 @@
               (ionChange)="typeChanged($event, i)"
             >
               @for (t of types; track t.id) {
-                <ion-select-option [value]="t.id" [disabled]="disabled">
+                <ion-select-option [value]="t.id" [disabled]="disabled()">
                   {{ t.title }}
                 </ion-select-option>
               }
@@ -33,7 +33,7 @@
             <ion-input
               type="tel"
               placeholder="phone #"
-              [disabled]="disabled"
+              [disabled]="disabled()"
               [value]="phone.number"
               (ionChange)="numberChanged($event, i)"
               (ionBlur)="numberChanged($event, i)"

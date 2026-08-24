@@ -1,11 +1,11 @@
 <ion-card>
-  contactRole: {{ contactRole }} contactRoles: {{ contactRoles?.length }}
-  @if (!contactRole || !hideRole) {
+  contactRole: {{ contactRole }} contactRoles: {{ contactRoles()?.length }}
+  @if (!contactRole || !hideRole()) {
     aaa
     <sneat-select-from-list
       label="Role"
       [disabled]="isCreating"
-      [items]="contactRoles"
+      [items]="contactRoles()"
       [(ngModel)]="contactRole"
     />
   }
@@ -16,7 +16,7 @@
     contactType="company"
     label="Company details"
     [$space]="$contact().space"
-    [parentContact]="parentContact"
+    [parentContact]="parentContact()"
     [location]="contact"
     (locationChange)="onContactChanged($event)"
     [hideSubmitButton]="true"

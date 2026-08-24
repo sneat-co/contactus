@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ErrorLogger } from '@sneat/core';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 
 import { ContactsSelectorService } from './contacts-selector.service';
 import { IContactSelectorOptions } from './contacts-selector.interfaces';

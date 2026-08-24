@@ -1,4 +1,9 @@
-import { Component, computed, inject } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import {
@@ -10,7 +15,7 @@ import {
   IonSplitPane,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { BaseAppComponent } from '@sneat/app';
 import { AuthMenuItemComponent } from '@sneat/auth-ui';
 import { filter, map } from 'rxjs';
@@ -61,6 +66,7 @@ import { filter, map } from 'rxjs';
       }
     `,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     IonApp,
     IonSplitPane,

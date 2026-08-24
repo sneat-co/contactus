@@ -6,9 +6,12 @@ import {
   input,
   Output,
 } from '@angular/core';
-import { IonCheckbox, IonItem, IonSpinner } from '@ionic/angular/standalone';
+import { IonCheckbox, IonItem, IonSpinner } from '@ionic/angular';
 import { PersonNamesPipe } from '@sneat/auth-ui';
-import { IContactWithBrief, IContactWithCheck } from '@sneat/extension-contactus-contract';
+import {
+  IContactWithBrief,
+  IContactWithCheck,
+} from '@sneat/extension-contactus-contract';
 
 interface IItemWithEvent<T> {
   event: Event;

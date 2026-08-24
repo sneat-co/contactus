@@ -13,10 +13,10 @@
             @if (contact?.brief?.gender) {
               <span class="ion-margin-end">
                 @switch (contact?.brief?.gender) {
-                  @case ("male") {
+                  @case ('male') {
                     🧑
                   }
-                  @case ("female") {
+                  @case ('female') {
                     👩
                   }
                   @default {
@@ -28,8 +28,8 @@
                 (contact | contactTitle) ||
                   contact?.brief?.shortTitle ||
                   (contact?.brief?.userID === currentUserId
-                    ? "Me"
-                    : "(no title)")
+                    ? 'Me'
+                    : '(no title)')
               }}
             }
             @if ($relatedToUserAsBadgeText(); as text) {
@@ -59,7 +59,7 @@
           [hideSkipButton]="false"
           [$spaceID]="$spaceID()"
           [$contactID]="contact.id"
-          [$genderID]="contact.dbo?.gender"
+          [$genderID]="$safeNavigationMigration(contact.dbo?.gender)"
           (genderChange)="onGenderChanged($event)"
         />
       </ion-card>
@@ -70,7 +70,7 @@
           [$userSpaceContactID]="$userSpaceContactID()"
           [$space]="$space()"
           [$relatedTo]="$relatedTo()"
-          [$ageGroup]="contact?.brief?.ageGroup"
+          [$ageGroup]="$safeNavigationMigration(contact?.brief?.ageGroup)"
         />
       }
     </ion-col>
@@ -90,7 +90,7 @@
 <div class="ion-padding-horizontal">
   <ion-segment color="primary" [(ngModel)]="tab">
     <ion-segment-button value="peers"> Peers</ion-segment-button>
-    @if (hideForContactTypes(["pet"])) {
+    @if (hideForContactTypes(['pet'])) {
       <ion-segment-button value="communicationChannels">
         Email/Phone
       </ion-segment-button>
@@ -103,19 +103,19 @@
 </div>
 
 @switch (tab) {
-  @case ("communicationChannels") {
+  @case ('communicationChannels') {
     <sneat-contact-comm-channels [$contact]="$contact()" />
   }
-  @case ("peers") {
+  @case ('peers') {
     <sneat-related-contacts [$space]="$space()" [$relatedTo]="$relatedTo()" />
   }
-  @case ("locations") {
+  @case ('locations') {
     <sneat-contact-locations
       [$space]="$space()"
       [contact]="$contactWithBriefAndOptionalDbo()"
     />
   }
-  @case ("roles") {
+  @case ('roles') {
     <sneat-contact-roles-input
       [space]="$space()"
       [contact]="$contactWithBriefAndOptionalDbo()"

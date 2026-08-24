@@ -1,4 +1,11 @@
-import { Component, inject, Input, OnChanges, OnDestroy } from '@angular/core';
+import {
+  Component,
+  inject,
+  Input,
+  OnChanges,
+  OnDestroy,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   IonButton,
@@ -6,7 +13,7 @@ import {
   IonLabel,
   IonSkeletonText,
   NavController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IIdAndOptionalDbo } from '@sneat/core';
 import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import {
@@ -36,6 +43,7 @@ export const stringHash = (s: string): number => {
   selector: 'sneat-invite-links',
   templateUrl: './invite-links.component.html',
   styleUrls: ['./invite-links.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, IonSkeletonText, IonButton, IonIcon, IonLabel],
 })
 export class InviteLinksComponent implements OnChanges, OnDestroy {
@@ -44,6 +52,8 @@ export class InviteLinksComponent implements OnChanges, OnDestroy {
   private readonly navController = inject(NavController);
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() public contactusSpace?: IIdAndOptionalDbo<IContactusSpaceDbo>;
 
   public inviteUrlsFor?: {

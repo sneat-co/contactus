@@ -1,10 +1,11 @@
-import { Component, inject } from '@angular/core';
-import { NavController } from '@ionic/angular/standalone';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
+import { NavController } from '@ionic/angular';
 import { ContactService } from '../../../services';
 import { MemberBasePage } from '../member-base-page';
 
 @Component({
   selector: 'sneat-member-removal',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './member-removal-page.component.html',
 })
 export class MemberRemovalPageComponent extends MemberBasePage {

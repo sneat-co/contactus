@@ -5,6 +5,7 @@ import {
   OnChanges,
   Output,
   SimpleChanges,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { SpaceMemberTypeEnum } from '@sneat/auth-models';
 import {
@@ -36,12 +37,15 @@ import { zipMapBriefsWithIDs } from '@sneat/space-models';
     />
   `,
   imports: [MembersByRoleComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'FamilyMembersComponent' }],
 })
 export class FamilyMembersComponent
   extends WithSpaceInput
   implements OnChanges
 {
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true })
   public contactusSpaceDbo?: IContactusSpaceDbo | null;
 

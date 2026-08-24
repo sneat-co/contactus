@@ -1,4 +1,10 @@
-import { Component, computed, effect, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import {
   IonBackButton,
   IonButtons,
@@ -10,7 +16,7 @@ import {
   IonSegmentButton,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   ContactusServicesModule,
   ContactusSpaceContextService,
@@ -54,6 +60,7 @@ type InviteType = 'personal' | 'mass';
   ],
   providers: [{ provide: ClassName, useValue: 'NewMemberPageComponent' }],
   selector: 'sneat-new-member-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './new-member-page.component.html',
 })
 export class NewMemberPageComponent extends SpacePageBaseComponent {

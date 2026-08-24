@@ -1,5 +1,11 @@
-import { Component, Input, OnChanges, SimpleChanges } from '@angular/core';
-import { IonBadge } from '@ionic/angular/standalone';
+import {
+  Component,
+  OnChanges,
+  SimpleChanges,
+  ChangeDetectionStrategy,
+  input,
+} from '@angular/core';
+import { IonBadge } from '@ionic/angular';
 
 @Component({
   selector: 'sneat-contact-role-badges',
@@ -16,6 +22,7 @@ import { IonBadge } from '@ionic/angular/standalone';
       <ion-badge color="medium" class="ion-margin-start">{{ r }}</ion-badge>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IonBadge],
 })
 export class ContactRoleBadgesComponent implements OnChanges {
@@ -26,18 +33,18 @@ export class ContactRoleBadgesComponent implements OnChanges {
     'owner',
   ];
 
-  @Input({ required: true }) roles?: readonly string[];
-  @Input() hideRoles: readonly string[] = this.alwaysHide;
+  readonly roles = input.required<readonly string[] | undefined>();
+  readonly hideRoles = input<readonly string[]>(this.alwaysHide);
 
   private hiddenRoles = new Set<string>();
   protected _roles: readonly string[] = [];
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['hideRoles']) {
-      this.hiddenRoles = new Set([...this.hideRoles, ...this.alwaysHide]);
+      this.hiddenRoles = new Set([...this.hideRoles(), ...this.alwaysHide]);
     }
     if (changes['roles'] || changes['hideRoles']) {
-      this._roles = this.roles?.filter((r) => !this.hiddenRoles.has(r)) || [];
+      this._roles = this.roles()?.filter((r) => !this.hiddenRoles.has(r)) || [];
     }
   }
 }

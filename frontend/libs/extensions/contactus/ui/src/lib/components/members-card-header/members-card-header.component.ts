@@ -11,7 +11,7 @@ import {
   IonIcon,
   IonItem,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IContactusSpaceDbo } from '@sneat/extension-contactus-contract';
 import { IIdAndOptionalDbo } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';

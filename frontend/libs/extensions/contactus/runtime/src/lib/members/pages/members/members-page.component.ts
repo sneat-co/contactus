@@ -19,13 +19,16 @@ import {
   IonSegment,
   IonSegmentButton,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { SpaceMemberType } from '@sneat/auth-models';
 import {
   ContactusServicesModule,
   ContactusSpaceService,
 } from '../../../services';
-import { FamilyMembersComponent, MemberGroup } from '@sneat/extension-contactus-ui';
+import {
+  FamilyMembersComponent,
+  MemberGroup,
+} from '@sneat/extension-contactus-ui';
 import { IMemberGroupContext } from '@sneat/extension-contactus-contract';
 import { isSpaceSupportsMemberGroups } from '@sneat/dto';
 import {
@@ -35,7 +38,7 @@ import {
 import { SpaceServiceModule } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { MembersBasePage } from '../../members-base-page';
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   imports: [
@@ -68,6 +71,7 @@ import { Component, inject } from '@angular/core';
     SpaceComponentBaseParams,
   ],
   selector: 'sneat-members-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: 'members-page.component.html',
 })
 export class MembersPageComponent extends MembersBasePage {

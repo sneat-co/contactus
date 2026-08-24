@@ -18,7 +18,7 @@ import {
   IonMenuButton,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   ContactsComponent,
   ContactsComponentCommand,
@@ -34,10 +34,7 @@ import {
   SpacePageTitleComponent,
   SpaceItemsBaseComponent,
 } from '@sneat/space-components';
-import {
-  ContactusServicesModule,
-  ContactusSpaceService,
-} from '../../services';
+import { ContactusServicesModule, ContactusSpaceService } from '../../services';
 import { SpaceServiceModule } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { Subject } from 'rxjs';

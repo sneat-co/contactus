@@ -3,7 +3,13 @@
 @if (!membersToDisplay) {
   <ion-item>
     <ion-avatar slot="start" style="opacity: 0.3">
-      <ion-img title="avatar" src="//www.gravatar.com/avatar/gravatar" />
+      <img
+        alt=""
+        decoding="async"
+        loading="lazy"
+        title="avatar"
+        src="//www.gravatar.com/avatar/gravatar"
+      />
     </ion-avatar>
     <ion-skeleton-text style="width: 50%" animated="animated" />
   </ion-item>
@@ -23,15 +29,23 @@
       @if (member?.brief?.avatar; as avatar) {
         <ion-avatar>
           @if (member.brief.avatar?.external?.url) {
-            <ion-img
+            <img
+              alt=""
+              decoding="async"
+              loading="lazy"
               title="avatar"
-              [src]="member.brief.avatar?.external?.url"
+              [src]="
+                $safeNavigationMigration(member.brief.avatar?.external?.url)
+              "
             />
           }
           @if (
             member.brief.avatar?.gravatar && !member.brief.avatar?.external?.url
           ) {
-            <ion-img
+            <img
+              alt=""
+              decoding="async"
+              loading="lazy"
               title="avatar"
               src="//www.gravatar.com/avatar/{{
                 member.brief.avatar?.gravatar
@@ -52,7 +66,7 @@
         @if (!$role()) {
           <sneat-contact-role-badges
             [roles]="member.brief.roles"
-            [hideRoles]="hideRoles"
+            [hideRoles]="hideRoles()"
           />
         }
       </ion-label>

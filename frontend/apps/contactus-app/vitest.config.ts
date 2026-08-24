@@ -12,7 +12,7 @@ export default defineConfig({
     server: { deps: { inline: [/@ionic/, /ionicons/, /@sneat/] } },
     deps: {
       optimizer: {
-        web: { include: ['@ionic/angular', '@ionic/core', 'ionicons'] },
+        client: { include: ['@ionic/angular', '@ionic/core', 'ionicons'] },
       },
     },
   },

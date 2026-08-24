@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonBackButton,
   IonButtons,
@@ -6,13 +6,14 @@ import {
   IonHeader,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { MemberBasePage } from '../member-base-page';
 import { ContactService } from '../../../services';
 
 @Component({
   selector: 'sneat-member-budget',
   templateUrl: './member-budget-page.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     IonHeader,
     IonToolbar,

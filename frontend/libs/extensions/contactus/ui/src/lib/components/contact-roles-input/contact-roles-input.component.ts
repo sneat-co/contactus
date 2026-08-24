@@ -1,9 +1,10 @@
 import {
   Component,
-  Input,
   OnChanges,
   SimpleChanges,
   inject,
+  ChangeDetectionStrategy,
+  input,
 } from '@angular/core';
 import { CONTACT_ROLES_BY_TYPE, IContactRole } from '@sneat/app';
 import {
@@ -19,6 +20,7 @@ import { MultiSelectorComponent } from '@sneat/ui';
 @Component({
   selector: 'sneat-contact-roles-input',
   templateUrl: './contact-roles-input.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [MultiSelectorComponent],
 })
 export class ContactRolesInputComponent implements OnChanges {
@@ -28,8 +30,8 @@ export class ContactRolesInputComponent implements OnChanges {
     Record<ContactType, IContactRole[]>
   >(CONTACT_ROLES_BY_TYPE);
 
-  @Input({ required: true }) space?: ISpaceContext;
-  @Input() contact?: IContactWithBrief;
+  readonly space = input.required<ISpaceContext | undefined>();
+  readonly contact = input<IContactWithBrief>();
   // @Output() readonly rolesChange = new EventEmitter<ContactRole[]>();
 
   protected roles?: IContactRole[];
@@ -42,9 +44,10 @@ export class ContactRolesInputComponent implements OnChanges {
   }
 
   private setRoles(): void {
+    const contact = this.contact();
     this.roles =
-      this.contact?.brief?.type && this.contactRolesByType
-        ? this.contactRolesByType[this.contact.brief.type]
+      contact?.brief?.type && this.contactRolesByType
+        ? this.contactRolesByType[contact.brief.type]
         : undefined;
   }
 

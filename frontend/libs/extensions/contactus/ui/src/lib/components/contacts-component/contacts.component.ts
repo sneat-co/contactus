@@ -24,7 +24,7 @@ import {
   IonRow,
   IonSegment,
   IonSegmentButton,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { FilterItemComponent } from '@sneat/components';
 import {
   CONTACT_NAV_SERVICE,
@@ -81,6 +81,8 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
   public readonly $groupID = input<string | undefined>();
   protected readonly $role = signal<OptionalContactRoleIdAndBrief>(undefined);
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() command?: Observable<ContactsComponentCommand>;
 
   @Output() readonly roleChange = new EventEmitter<undefined | ContactRole>();
@@ -89,6 +91,8 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
     readonly IContactWithCheck[]
   >();
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() goToNewContactPage = true;
   @Output() readonly addContactEvent = new EventEmitter<IContactAddEventArgs>();
 

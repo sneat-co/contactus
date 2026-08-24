@@ -7,18 +7,18 @@
 </div>
 
 @switch ($tab()) {
-  @case ("person") {
+  @case ('person') {
     <sneat-new-person-form
       [$space]="$space()"
-      [isInModal]="isInModal"
+      [isInModal]="isInModal()"
       [$contact]="$contact()"
-      [command]="command"
-      [selectGroupAndRole$]="selectGroupAndRole$"
+      [command]="command()"
+      [selectGroupAndRole$]="selectGroupAndRole$()"
       (contactChange)="onContactChanged($event)"
       (creatingChange)="creatingChange.emit($event)"
     />
   }
-  @case ("pet") {
+  @case ('pet') {
     <sneat-new-pet-form
       [$space]="$space()"
       [$hideRole]="$hideRole()"
@@ -26,7 +26,7 @@
       (contactChange)="onContactChanged($event)"
     />
   }
-  @case ("company") {
+  @case ('company') {
     <sneat-new-company-form
       [$space]="$space()"
       [$contact]="$contact()"

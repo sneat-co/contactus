@@ -16,7 +16,7 @@
   <ion-item>
     @if ($spaceContacts()) {
       <ion-label color="medium">{{
-        noContactsMessage || "No contacts"
+        noContactsMessage() || 'No contacts'
       }}</ion-label>
     } @else {
       <ion-label>Loading...</ion-label>

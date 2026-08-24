@@ -1,11 +1,11 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonBackButton,
   IonContent,
   IonHeader,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { PersonTitle } from '@sneat/extension-contactus-ui';
 import { ContactService } from '../../services';
 import { LocationFormComponent } from '@sneat/extension-contactus-ui';
@@ -25,6 +25,7 @@ import { ContactBasePage } from '../contact-base-page';
     IonTitle,
     IonContent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'NewLocationPageComponent' }],
 })
 export class NewLocationPageComponent extends ContactBasePage {

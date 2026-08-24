@@ -3,11 +3,13 @@ import {
   OnChanges,
   SimpleChange,
   SimpleChanges,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { WithSpaceInput } from '@sneat/space-services';
 import { ISpaceContext } from '@sneat/space-models';
 
 @Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: '',
 })
 export abstract class SpaceRelatedFormComponent

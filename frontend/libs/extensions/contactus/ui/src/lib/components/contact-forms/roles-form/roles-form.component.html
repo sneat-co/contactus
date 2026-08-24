@@ -1,5 +1,5 @@
 <ion-card>
-  <ion-item-divider [color]="isActive ? 'primary' : 'light'">
+  <ion-item-divider [color]="isActive() ? 'primary' : 'light'">
     <ion-label>Roles</ion-label>
   </ion-item-divider>
   <ion-item>
@@ -11,7 +11,7 @@
         <ion-item>
           <ion-label>{{ role.title }}</ion-label>
           <ion-checkbox
-            [disabled]="disabled"
+            [disabled]="disabled()"
             [(ngModel)]="role.checked"
             (ionChange)="roleChecked($event)"
             >{{ role.title }}

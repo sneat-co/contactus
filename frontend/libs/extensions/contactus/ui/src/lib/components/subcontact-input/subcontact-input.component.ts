@@ -1,4 +1,12 @@
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  Output,
+  inject,
+  ChangeDetectionStrategy,
+  input,
+} from '@angular/core';
 import {
   IonButton,
   IonButtons,
@@ -6,7 +14,7 @@ import {
   IonInput,
   IonItem,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   ContactRole,
   ContactType,
@@ -20,27 +28,34 @@ import { IContactSelectorOptions } from '../contacts-selector/contacts-selector.
 @Component({
   selector: 'sneat-subcontact-input',
   templateUrl: './subcontact-input.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IonItem, IonLabel, IonInput, IonButtons, IonButton, IonIcon],
 })
 export class SubcontactInputComponent {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly contactSelectorService = inject(ContactsSelectorService);
 
-  @Input() canReset = false;
-  @Input() readonly = false;
+  readonly canReset = input(false);
+  readonly readonly = input(false);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
-  @Input() label?: string;
-  @Input() labelPosition?: 'fixed' | 'stacked' | 'floating';
+  readonly label = input<string>();
+  readonly labelPosition = input<'fixed' | 'stacked' | 'floating'>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() role?: ContactRole;
-  @Input() subLabel = 'by';
-  @Input() subType?: ContactType;
+  readonly subLabel = input('by');
+  readonly subType = input<ContactType>();
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contact?: IContactContext;
   @Output() contactChange = new EventEmitter<IContactContext>();
 
   get labelText(): string {
     return (
-      this.label ||
+      this.label() ||
       (this.role && `${this.role[0].toUpperCase()}${this.role.substr(1)}`) ||
       'Contact'
     );

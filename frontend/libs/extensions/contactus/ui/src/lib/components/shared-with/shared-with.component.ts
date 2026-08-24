@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, ChangeDetectionStrategy, input } from '@angular/core';
 import {
   IonCard,
   IonCardHeader,
@@ -10,11 +10,12 @@ import {
   IonSelect,
   IonSelectOption,
   IonToggle,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 
 @Component({
   selector: 'sneat-shared-with',
   templateUrl: './shared-with.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     IonCard,
     IonCardHeader,
@@ -29,5 +30,5 @@ import {
   ],
 })
 export class SharedWithComponent {
-  @Input() title?: string;
+  readonly title = input<string>();
 }

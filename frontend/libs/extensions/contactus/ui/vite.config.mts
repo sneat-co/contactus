@@ -17,7 +17,10 @@ export default defineConfig(() => ({
       'zone.js',
     ],
   },
-  plugins: [angular({ jit: true, tsconfig: './tsconfig.spec.json' }), nxViteTsPaths()],
+  plugins: [
+    angular({ jit: true, tsconfig: './tsconfig.spec.json' }),
+    nxViteTsPaths(),
+  ],
   test: {
     name: 'ext-contactus-ui',
     watch: false,
@@ -34,7 +37,6 @@ export default defineConfig(() => ({
       deps: {
         inline: [
           '@ionic/angular',
-          '@ionic/angular/standalone',
           '@angular/fire',
           /@angular\//,
           /@stencil\//,

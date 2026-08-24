@@ -3,13 +3,13 @@ import {
   Component,
   inject,
   effect,
-  Input,
   signal,
   OnInit,
   runInInjectionContext,
   Injector,
+  input,
 } from '@angular/core';
-import { IonSegment, IonSegmentButton } from '@ionic/angular/standalone';
+import { IonSegment, IonSegmentButton } from '@ionic/angular';
 import {
   ContactIdAndDboWithSpaceRef,
   ContactRolePet,
@@ -50,13 +50,14 @@ export class NewContactFormComponent
 {
   protected readonly $tab = signal<NewContactFormTab | undefined>(undefined);
 
-  @Input() command?: Observable<NewContactFormCommand>;
-  @Input() selectGroupAndRole$?: Observable<IContactAddEventArgs | undefined>;
+  readonly command = input<Observable<NewContactFormCommand>>();
+  readonly selectGroupAndRole$ =
+    input<Observable<IContactAddEventArgs | undefined>>();
   // When true (e.g. inside the contacts-selector modal) the person form hides
   // its own "Create contact" button and submission is driven via `command`.
   // On a full page (new-contact page) this stays false so the gated inline
   // Create button is shown.
-  @Input() isInModal = false;
+  readonly isInModal = input(false);
 
   private readonly injector = inject(Injector);
 

@@ -8,6 +8,7 @@ import {
   SimpleChanges,
   ViewChild,
   inject,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import {
   FormControl,
@@ -26,7 +27,7 @@ import {
   IonItemDivider,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { createSetFocusToInput } from '@sneat/ui';
 import {
   CONTACT_SERVICE,
@@ -50,6 +51,7 @@ import { AddressFormComponent } from '../../address-form';
 @Component({
   selector: 'sneat-location-form',
   templateUrl: './location-form.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
     AddressFormComponent,
@@ -72,12 +74,18 @@ export class LocationFormComponent implements OnChanges {
   public readonly $space = input.required<ISpaceContext>();
   protected readonly $spaceRef = computeSpaceRefFromSpaceContext(this.$space);
 
-  @Input() contactRole?: ContactRole;
+  readonly contactRole = input<ContactRole>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() countryID = '';
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() location?: IContactWithOptionalDbo;
-  @Input() parentContact?: IContactContext;
-  @Input() hideSubmitButton = false;
-  @Input() label = 'Location details';
+  readonly parentContact = input<IContactContext>();
+  readonly hideSubmitButton = input(false);
+  readonly label = input('Location details');
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contactType: ContactType = 'location';
 
   @Output() readonly locationChange =
@@ -163,8 +171,9 @@ export class LocationFormComponent implements OnChanges {
       }
     }
     if (changes['parentContact']) {
-      if (this.parentContact?.brief?.countryID && !this.countryID) {
-        this.countryID = this.parentContact.brief?.countryID || '';
+      const parentContact = this.parentContact();
+      if (parentContact?.brief?.countryID && !this.countryID) {
+        this.countryID = parentContact.brief?.countryID || '';
         this.setFocusToTitle();
       }
     }
@@ -216,7 +225,7 @@ export class LocationFormComponent implements OnChanges {
       status: 'active',
       spaceID: space.id,
       type: 'location',
-      parentContactID: this.parentContact?.id,
+      parentContactID: this.parentContact()?.id,
       location: {
         title,
         address,

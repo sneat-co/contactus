@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { INVITE_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
-import { ModalController, ToastController } from '@ionic/angular/standalone';
+import { ModalController, ToastController } from '@ionic/angular';
 
 import { InviteModalComponent } from './invite-modal.component';
 import { of } from 'rxjs';
@@ -113,7 +113,9 @@ describe('InviteModalComponent', () => {
       inviteSvc().createInviteForMember.mockReturnValue(of({ invite: {} }));
       component.space = { id: 's1' };
       component.member = { id: 'm1', space: { id: 's1' } } as never;
-      component.createInvite({ channel: 'email', address: 'a@b.com' }).subscribe();
+      component
+        .createInvite({ channel: 'email', address: 'a@b.com' })
+        .subscribe();
       expect(inviteSvc().createInviteForMember).toHaveBeenCalledWith(
         expect.objectContaining({ spaceID: 's1' }),
       );

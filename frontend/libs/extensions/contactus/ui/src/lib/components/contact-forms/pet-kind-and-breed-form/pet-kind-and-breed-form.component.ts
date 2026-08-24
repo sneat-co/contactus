@@ -1,13 +1,22 @@
-import { Component, EventEmitter, Output } from '@angular/core';
-import { IonCard, IonItemDivider, IonLabel } from '@ionic/angular/standalone';
+import {
+  Component,
+  EventEmitter,
+  Output,
+  ChangeDetectionStrategy,
+} from '@angular/core';
+import { IonCard, IonItemDivider, IonLabel } from '@ionic/angular';
 import { ClassName, ISelectItem, SelectFromListComponent } from '@sneat/ui';
-import { ContactTypeAnimal, PetKind } from '@sneat/extension-contactus-contract';
+import {
+  ContactTypeAnimal,
+  PetKind,
+} from '@sneat/extension-contactus-contract';
 import { EditContactFormBaseComponent } from '../contact-form-base.component';
 
 @Component({
   imports: [SelectFromListComponent, IonCard, IonItemDivider, IonLabel],
   selector: 'sneat-pet-kind-and-breed-form',
   templateUrl: './pet-kind-and-breed-form.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'PetKindAndBreedFormComponent' }],
 })
 export class PetKindAndBreedFormComponent extends EditContactFormBaseComponent {

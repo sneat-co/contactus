@@ -1,11 +1,18 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  Output,
+  ChangeDetectionStrategy,
+  input,
+} from '@angular/core';
 import {
   IonButton,
   IonButtons,
   IonIcon,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 
 export interface Option {
   readonly id: string;
@@ -20,12 +27,15 @@ export interface OptionEvent {
 @Component({
   selector: 'sneat-inlist-options',
   templateUrl: './inlist-options.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IonButtons, IonButton, IonSpinner, IonLabel, IonIcon],
 })
 export class InlistOptionsComponent {
-  @Input() public options?: readonly Option[];
+  public readonly options = input<readonly Option[]>();
   @Output() public readonly optionSelected = new EventEmitter<OptionEvent>();
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() public selectedOption?: Option;
 
   protected onOptionSelected($event: Event, selected: Option): void {

@@ -11,6 +11,7 @@ import {
   SimpleChanges,
   ViewChild,
   inject,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -20,7 +21,7 @@ import {
   IonLabel,
   IonSegment,
   IonSegmentButton,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { SneatUserService } from '@sneat/auth-core';
 import { IPersonNames, isNameEmpty } from '@sneat/auth-models';
 import {
@@ -126,6 +127,7 @@ export type IPersonFormWizardFields = {
   ],
   selector: 'sneat-person-wizard',
   templateUrl: './person-wizard.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'PersonWizardComponent' }],
 })
 export class PersonWizardComponent
@@ -134,13 +136,15 @@ export class PersonWizardComponent
 {
   private readonly userService = inject(SneatUserService);
 
-  @Input() requires: IPersonRequirements = {};
-  @Input() disabled = false;
-  @Input() hideRelationship = false;
-  @Input() hidePetOption = true;
+  readonly requires = input<IPersonRequirements>({});
+  readonly disabled = input(false);
+  readonly hideRelationship = input(false);
+  readonly hidePetOption = input(true);
 
-  @Input() displayAgeGroupValue = false;
+  readonly displayAgeGroupValue = input(false);
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() nameFields: INamesFormFields = {
     firstName: { hide: false },
     lastName: { hide: false },
@@ -311,7 +315,7 @@ export class PersonWizardComponent
 
   protected onAgeGroupChanged(ageGroup?: AgeGroupID): void {
     if (ageGroup) {
-      this.show = { ...this.show, ageGroup: this.displayAgeGroupValue };
+      this.show = { ...this.show, ageGroup: this.displayAgeGroupValue() };
     }
     if (this.$contact().dbo.type !== 'person') {
       this.setContactData(

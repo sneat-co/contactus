@@ -16,7 +16,7 @@ import {
   IonLabel,
   IonSelect,
   IonSelectOption,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   CONTACT_SERVICE,
   ContactCommChannelType,

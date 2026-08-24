@@ -6,6 +6,7 @@ import {
   Output,
   signal,
   inject,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import {
   IonButton,
@@ -17,7 +18,7 @@ import {
   IonLabel,
   IonSelect,
   IonSelectOption,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   addSpace,
   IContactusSpaceDboAndID,
@@ -35,6 +36,7 @@ import { ContactsSelectorService } from './contacts-selector.service';
 @Component({
   selector: 'sneat-contacts-selector-input',
   templateUrl: 'contacts-selector-input.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     ContactsListComponent,
     ContactTitlePipe,

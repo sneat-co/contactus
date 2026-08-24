@@ -13,5 +13,13 @@
     "src/**/*.test.ts",
     "src/test-setup.ts",
     "src/lib/testing/**/*"
-  ]
+  ],
+  "angularCompilerOptions": {
+    "extendedDiagnostics": {
+      "checks": {
+        "nullishCoalescingNotNullable": "suppress",
+        "optionalChainNotNullable": "suppress"
+      }
+    }
+  }
 }

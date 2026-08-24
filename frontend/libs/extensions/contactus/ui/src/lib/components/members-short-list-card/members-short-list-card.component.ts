@@ -1,12 +1,14 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  Input,
   input,
   computed,
 } from '@angular/core';
-import { IonCard } from '@ionic/angular/standalone';
-import { IContactusSpaceDbo, IContactWithBrief } from '@sneat/extension-contactus-contract';
+import { IonCard } from '@ionic/angular';
+import {
+  IContactusSpaceDbo,
+  IContactWithBrief,
+} from '@sneat/extension-contactus-contract';
 import { ISpaceContext, zipMapBriefsWithIDs } from '@sneat/space-models';
 import { MembersCardHeaderComponent } from '../members-card-header/members-card-header.component';
 import { MembersListComponent } from '../members-list';
@@ -42,13 +44,13 @@ export class MembersShortListCardComponent {
     zipMapBriefsWithIDs(this.$contactusSpaceDbo()?.contacts),
   );
 
-  @Input() public role?: string;
+  public readonly role = input<string>();
 
   private readonly filterMembers = (
     contacts?: readonly IContactWithBrief[],
   ): readonly IContactWithBrief[] | undefined => {
-    return !this.role
+    return !this.role()
       ? contacts
-      : contacts?.filter((m) => m.brief?.roles?.some((r) => r === this.role));
+      : contacts?.filter((m) => m.brief?.roles?.some((r) => r === this.role()));
   };
 }

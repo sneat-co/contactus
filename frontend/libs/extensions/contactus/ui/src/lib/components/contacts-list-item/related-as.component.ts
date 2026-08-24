@@ -4,7 +4,7 @@ import {
   computed,
   input,
 } from '@angular/core';
-import { IonText } from '@ionic/angular/standalone';
+import { IonText } from '@ionic/angular';
 import { ISpaceRef } from '@sneat/core';
 import { getRelatedItemByKey, IRelatedTo } from '@sneat/dto';
 

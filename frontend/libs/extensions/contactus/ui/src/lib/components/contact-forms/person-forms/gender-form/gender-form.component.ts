@@ -6,7 +6,6 @@ import {
   EventEmitter,
   inject,
   input,
-  Input,
   Output,
   signal,
 } from '@angular/core';
@@ -18,7 +17,7 @@ import {
   IonItemDivider,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { genderColor } from '@sneat/components';
 import {
   Gender,
@@ -89,11 +88,11 @@ export class GenderFormComponent extends SneatBaseComponent {
     }),
   );
 
-  @Input() lastItemLines?: 'none' | 'inset' | 'full';
+  readonly lastItemLines = input<'none' | 'inset' | 'full'>();
 
-  @Input() hideSkipButton = false;
+  readonly hideSkipButton = input(false);
 
-  @Input() disabled = false;
+  readonly disabled = input(false);
 
   public readonly $spaceID = input.required<string>();
   public readonly $contactID = input.required<string | undefined>();

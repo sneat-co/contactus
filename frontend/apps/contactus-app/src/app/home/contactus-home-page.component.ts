@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonButtons,
   IonContent,
@@ -6,7 +6,7 @@ import {
   IonMenuButton,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { UserRequiredFieldsService } from '@sneat/auth-ui';
 import { SpacesCardComponent } from '@sneat/space-components';
 import { SpaceService } from '@sneat/space-services';
@@ -29,6 +29,7 @@ import { SpaceService } from '@sneat/space-services';
   // providedIn:'root'). The embedded SpacesCard -> SpacesList chain needs both,
   // so this root-level landing page provides them.
   providers: [SpaceService, UserRequiredFieldsService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ion-header>
       <ion-toolbar>
