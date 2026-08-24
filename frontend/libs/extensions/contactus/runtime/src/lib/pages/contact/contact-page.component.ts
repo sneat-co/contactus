@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonBackButton,
   IonButton,
@@ -9,19 +9,19 @@ import {
   IonMenuButton,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { ISaveEvent } from '@sneat/components';
-import { ContactDetailsComponent, PersonTitle } from '@sneat/extension-contactus-ui';
+import {
+  ContactDetailsComponent,
+  PersonTitle,
+} from '@sneat/extension-contactus-ui';
 import { SneatNavService } from '@sneat/core';
 import {
   IAddress,
   IContactRequest,
   IUpdateContactRequest,
 } from '@sneat/extension-contactus-contract';
-import {
-  ContactService,
-  ContactusServicesModule,
-} from '../../services';
+import { ContactService, ContactusServicesModule } from '../../services';
 import { SpaceServiceModule } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { ContactBasePage } from '../contact-base-page';
@@ -44,6 +44,7 @@ import { ContactBasePage } from '../contact-base-page';
     IonMenuButton,
     IonContent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'ContactPageComponent' }],
 })
 export class ContactPageComponent extends ContactBasePage {

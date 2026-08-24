@@ -5,7 +5,7 @@
     </ion-label>
     @if (contact.isDeleting) {
       <ion-spinner name="lines-sharp-small" />
-    } @else if (showDelete) {
+    } @else if (showDelete()) {
       <ion-icon name="close-outline" (click)="delete($event, contact)" />
     }
   </ion-chip>

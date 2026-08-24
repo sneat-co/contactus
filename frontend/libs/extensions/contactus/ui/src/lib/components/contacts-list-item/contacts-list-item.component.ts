@@ -21,7 +21,7 @@ import {
   IonLabel,
   IonText,
   IonTextarea,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   CountryFlagPipe,
   CountryTitle,
@@ -82,26 +82,31 @@ export class ContactsListItemComponent extends SneatBaseComponent {
   public readonly $contactID = computed(() => this.$contact().id);
   public readonly $space = input.required<ISpaceContext>();
 
-  @Input() hideCheckbox = false;
+  readonly hideCheckbox = input(false);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() excludeRole?: ContactRole;
-  @Input() showAddress = false;
-  @Input() showBorder: undefined | 'full' | 'inset' | 'none' = undefined;
-  @Input() hideRoles: string[] = [
+  readonly showAddress = input(false);
+  readonly showBorder = input<'full' | 'inset' | 'none'>();
+  readonly hideRoles = input<string[]>([
     '--',
     'creator',
     'contributor',
     'owner',
     'space_member',
-  ];
+  ]);
 
   // The `relatedTo` input is not used at the moment
   // as in related contacts we set showRelatedAs=false
   // as we are already grouping by related.
   // TODO: We need to use this in the `/space/contacts` page to show relationship to the current user.
+  // TODO: Skipped for migration because:
+  //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
+  //  and migrating would break narrowing currently.
   @Input() relatedTo?: IRelatedTo;
-  @Input() showRelatedAs = true;
+  readonly showRelatedAs = input(true);
 
-  @Input() showRelatedItems?: boolean;
+  readonly showRelatedItems = input<boolean>();
   // protected get relatedContacts(): readonly IIdAndBrief<IRelatedItem>[] {
   // 	return []; // zipMapBriefsWithIDs(this.contact?.dto?.related);
   // }
@@ -122,7 +127,7 @@ export class ContactsListItemComponent extends SneatBaseComponent {
   }
 
   hideRole(role: string): boolean {
-    return this.hideRoles.includes(role) || role == this.excludeRole;
+    return this.hideRoles().includes(role) || role == this.excludeRole;
   }
 
   // @Input() clicked: (contactID: string, event: Event) => void = () => void 0;

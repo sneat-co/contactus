@@ -5,6 +5,8 @@ import {
   OnChanges,
   Output,
   SimpleChanges,
+  ChangeDetectionStrategy,
+  input,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -19,7 +21,7 @@ import {
   IonRow,
   IonSelect,
   IonSelectOption,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IPhone } from '@sneat/extension-contactus-contract';
 
 type PhoneType = 'personal' | 'mobile' | 'work' | 'fax' | 'landline';
@@ -40,6 +42,7 @@ const emptyPhones: IPhone[] = [
 @Component({
   selector: 'sneat-phones-form',
   templateUrl: './phones-form.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     FormsModule,
     IonCard,
@@ -56,13 +59,15 @@ const emptyPhones: IPhone[] = [
   ],
 })
 export class PhonesFormComponent implements OnChanges {
-  @Input() disabled = false;
+  readonly disabled = input(false);
 
-  @Input() hideHeader = false;
-  @Input() isActiveInWizard = false;
+  readonly hideHeader = input(false);
+  readonly isActiveInWizard = input(false);
 
   readonly types = phoneTypes;
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() phones?: IPhone[] = emptyPhones;
   @Output() readonly phonesChange = new EventEmitter<IPhone[]>();
 

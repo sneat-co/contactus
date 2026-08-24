@@ -12,6 +12,7 @@ import {
   signal,
   SimpleChanges,
   inject,
+  input,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -32,7 +33,7 @@ import {
   IonText,
   IonToolbar,
   ModalController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { CONTACT_ROLES_BY_TYPE, ContactRolesByType } from '@sneat/app';
 import { getFullName } from '@sneat/auth-models';
 import { countryFlagEmoji } from '@sneat/components';
@@ -128,6 +129,15 @@ export class ContactsSelectorComponent
 
   protected readonly $contactTab = signal<'existing' | 'new'>('existing');
 
+  // Supports both the pre-Angular-22 Sneat UI field and its signal-input
+  // replacement during the coordinated provider release wave.
+  protected readonly $selectMode = computed(() => {
+    const selectMode = this.selectMode as unknown;
+    return typeof selectMode === 'function'
+      ? (selectMode as () => 'single' | 'multiple')()
+      : selectMode;
+  });
+
   protected onContactTabChanged = (event: CustomEvent) => {
     this.$contactTab.set(event.detail.value);
     if (this.$contactTab() === 'existing') {
@@ -138,9 +148,11 @@ export class ContactsSelectorComponent
 
   private spaceIDChangesCount = 0;
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
 
-  @Input() okButtonLabel = 'OK';
+  readonly okButtonLabel = input('OK');
 
   private effects?: readonly EffectRef[];
 
@@ -175,16 +187,24 @@ export class ContactsSelectorComponent
   // We use it to cancel request to ContactusSpace if space ID changed.
   protected readonly spaceID$ = new Subject<string>();
 
-  @Input() parentIcon = 'business-outline';
-  @Input() contactIcon = 'business-outline';
+  readonly parentIcon = input('business-outline');
+  readonly contactIcon = input('business-outline');
 
+  // TODO: Skipped for migration because:
+  //  This input overrides a field from a superclass, while the superclass field
+  //  is not migrated.
   @Input() title = 'Contacts selector';
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contactRoleID?: ContactRole;
-  @Input() parentType?: ContactType;
+  readonly parentType = input<ContactType>();
+  // TODO: Skipped for migration because:
+  //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
+  //  and migrating would break narrowing currently.
   @Input() parentRole?: ContactRole;
-  @Input() contactType?: ContactType;
-  @Input() excludeContactIDs?: string[];
-  @Input() excludeParentIDs?: string[];
+  readonly contactType = input<ContactType>();
+  readonly excludeContactIDs = input<string[]>();
+  readonly excludeParentIDs = input<string[]>();
 
   protected readonly $contact = signal<IContactContext>({} as IContactContext);
   protected readonly $contactWithDbo = computed<ContactIdAndDboWithSpaceRef>(
@@ -203,6 +223,8 @@ export class ContactsSelectorComponent
     },
   );
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() onSelected?: (
     items?: readonly IContactWithBriefAndSpace[],
   ) => Promise<void>;
@@ -270,11 +292,12 @@ export class ContactsSelectorComponent
       // we need to call this as effects would not be set without something consumers
       // this.onSpaceIDChanged();
     }
-    if (this.contactType) {
+    const contactType = this.contactType();
+    if (contactType) {
       this.$contact.set({
         id: '',
         space: this.$spaceRef(),
-        dbo: { type: this.contactType },
+        dbo: { type: contactType },
       });
     }
   }
@@ -340,17 +363,18 @@ export class ContactsSelectorComponent
         );
       };
     const allContactBriefs = this.allContacts;
+    const parentType = this.parentType();
     const parentContacts =
-      this.parentType || this.parentRole
+      parentType || this.parentRole
         ? allContactBriefs?.filter(
-            filterByTypeRoleAndParentID(this.parentType, this.parentRole),
+            filterByTypeRoleAndParentID(parentType, this.parentRole),
           ) || []
         : undefined;
     this.parentContacts.set(parentContacts);
     this.$contacts.set(
       allContactBriefs?.filter(
         filterByTypeRoleAndParentID(
-          this.contactType,
+          this.contactType(),
           this.contactRoleID,
           this.parentContactID(),
         ),
@@ -360,15 +384,15 @@ export class ContactsSelectorComponent
     const removeExcluded = (ids?: string[]) => (c: IContactWithBrief) =>
       !ids?.includes(c.id);
     this.contactItems = this.$contacts()
-      ?.filter(removeExcluded(this.excludeContactIDs))
+      ?.filter(removeExcluded(this.excludeContactIDs()))
       .map(this.getChildItem);
     this.parentItems.set(
       parentContacts
-        ?.filter(removeExcluded(this.excludeParentIDs))
+        ?.filter(removeExcluded(this.excludeParentIDs()))
         .map(this.getChildItem),
     );
 
-    if (this.parentType || this.parentRole) {
+    if (this.parentType() || this.parentRole) {
       if (!this.parentContactID() && parentContacts && !parentContacts.length) {
         this.$parentTab.set('new');
       }
@@ -391,7 +415,7 @@ export class ContactsSelectorComponent
     id: c.id,
     emoji: countryFlagEmoji(c.brief?.countryID),
     title: `${c.brief?.title || c.id}`,
-    iconName: this.parentIcon,
+    iconName: this.parentIcon(),
   });
 
   private readonly getChildItem = (c: IContactWithBrief): ISelectItem => {
@@ -404,7 +428,7 @@ export class ContactsSelectorComponent
       id: c.id,
       title: title || c.id,
       emoji: countryFlagEmoji(brief.countryID),
-      iconName: this.contactIcon,
+      iconName: this.contactIcon(),
     };
   };
 
@@ -478,7 +502,6 @@ export class ContactsSelectorComponent
   protected readonly $isSubmitting = signal(false);
 
   protected async submitSelected(event: Event): Promise<void> {
-
     event.stopPropagation();
     event.preventDefault();
     const selectedContacts = this.$selectedContacts();

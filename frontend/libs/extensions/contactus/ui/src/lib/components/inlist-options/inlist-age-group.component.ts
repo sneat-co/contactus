@@ -1,4 +1,9 @@
-import { Component, Input, inject } from '@angular/core';
+import {
+  Component,
+  Input,
+  inject,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import {
   CONTACT_SERVICE,
   IUpdateContactRequest,
@@ -17,6 +22,7 @@ import {
   template:
     '<sneat-inlist-options [options]="ageOptions" [selectedOption]="selectedOption" (optionSelected)="onAgeGroupSelected($event)"/>',
   imports: [InlistOptionsComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'InlistAgeGroupComponent' }],
 })
 export class InlistAgeGroupComponent extends WithSpaceInput {
@@ -24,6 +30,8 @@ export class InlistAgeGroupComponent extends WithSpaceInput {
 
   protected selectedOption?: Option;
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) public contactID = '';
 
   protected readonly ageOptions: readonly Option[] = [

@@ -1,5 +1,8 @@
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
-import { CONTACT_SERVICE, CONTACTUS_NAV_SERVICE } from '@sneat/extension-contactus-contract';
+import {
+  CONTACT_SERVICE,
+  CONTACTUS_NAV_SERVICE,
+} from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { RouterTestingModule } from '@angular/router/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
@@ -8,7 +11,7 @@ import {
   NavController,
   ModalController,
   IonRouterOutlet,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { of } from 'rxjs';
 import { SpaceNavService } from '@sneat/space-services';
 import { SneatUserService } from '@sneat/auth-core';
@@ -22,7 +25,11 @@ describe('MembersListComponent', () => {
 
   beforeEach(waitForAsync(async () => {
     await TestBed.configureTestingModule({
-      imports: [MembersListComponent, RouterTestingModule, NoopAnimationsModule],
+      imports: [
+        MembersListComponent,
+        RouterTestingModule,
+        NoopAnimationsModule,
+      ],
       providers: [
         { provide: SpaceNavService, useValue: { navigateToSpaces: vi.fn() } },
         { provide: NavController, useValue: {} },
@@ -37,10 +44,16 @@ describe('MembersListComponent', () => {
             removeSpaceMember: vi.fn(() => of({ id: 'test-space' })),
           },
         },
-        { provide: SCHEDULE_NAV_SERVICE, useValue: { goCalendar: vi.fn(() => Promise.resolve()) } },
+        {
+          provide: SCHEDULE_NAV_SERVICE,
+          useValue: { goCalendar: vi.fn(() => Promise.resolve()) },
+        },
         { provide: ModalController, useValue: {} },
         { provide: IonRouterOutlet, useValue: {} },
-        { provide: CONTACTUS_NAV_SERVICE, useValue: { navigateToMember: vi.fn() } },
+        {
+          provide: CONTACTUS_NAV_SERVICE,
+          useValue: { navigateToMember: vi.fn() },
+        },
         {
           provide: ErrorLogger,
           useValue: {
@@ -79,9 +92,11 @@ describe('MembersListComponent', () => {
     ]);
     fixture.componentRef.setInput('$role', 'parent');
     fixture.detectChanges();
-    expect(c().$membersToDisplay().map((m: { id: string }) => m.id)).toEqual([
-      'a',
-    ]);
+    expect(
+      c()
+        .$membersToDisplay()
+        .map((m: { id: string }) => m.id),
+    ).toEqual(['a']);
   });
 
   it('genderIcon maps gender to an icon', () => {
@@ -95,9 +110,7 @@ describe('MembersListComponent', () => {
   });
 
   it('isInviteButtonVisible is true only for persons without a userID', () => {
-    expect(
-      c().isInviteButtonVisible({ brief: { type: 'person' } }),
-    ).toBe(true);
+    expect(c().isInviteButtonVisible({ brief: { type: 'person' } })).toBe(true);
     expect(
       c().isInviteButtonVisible({ brief: { type: 'person', userID: 'u' } }),
     ).toBe(false);
@@ -109,9 +122,7 @@ describe('MembersListComponent', () => {
   it('isAgeOptionsVisible requires a family space and unknown age group', () => {
     fixture.componentRef.setInput('$space', { id: 's1', type: 'family' });
     fixture.detectChanges();
-    expect(
-      c().isAgeOptionsVisible({ brief: { type: 'person' } }),
-    ).toBe(true);
+    expect(c().isAgeOptionsVisible({ brief: { type: 'person' } })).toBe(true);
     expect(
       c().isAgeOptionsVisible({ brief: { type: 'person', ageGroup: 'adult' } }),
     ).toBe(false);
@@ -120,27 +131,33 @@ describe('MembersListComponent', () => {
   it('goMember navigates to the member', () => {
     component.goMember({ id: 'm1', brief: {} } as never);
     expect(
-      (TestBed.inject(CONTACTUS_NAV_SERVICE) as unknown as {
-        navigateToMember: ReturnType<typeof vi.fn>;
-      }).navigateToMember,
+      (
+        TestBed.inject(CONTACTUS_NAV_SERVICE) as unknown as {
+          navigateToMember: ReturnType<typeof vi.fn>;
+        }
+      ).navigateToMember,
     ).toHaveBeenCalled();
   });
 
   it('goSchedule navigates to the member calendar', () => {
     component.goSchedule(stop(), { id: 'm1' } as never);
     expect(
-      (TestBed.inject(SCHEDULE_NAV_SERVICE) as unknown as {
-        goCalendar: ReturnType<typeof vi.fn>;
-      }).goCalendar,
+      (
+        TestBed.inject(SCHEDULE_NAV_SERVICE) as unknown as {
+          goCalendar: ReturnType<typeof vi.fn>;
+        }
+      ).goCalendar,
     ).toHaveBeenCalledWith(expect.anything(), { member: 'm1' });
   });
 
   it('removeMember calls the service to remove the member', () => {
     component.removeMember(stop(), { id: 'm1', brief: {} } as never);
     expect(
-      (TestBed.inject(CONTACT_SERVICE) as unknown as {
-        removeSpaceMember: ReturnType<typeof vi.fn>;
-      }).removeSpaceMember,
+      (
+        TestBed.inject(CONTACT_SERVICE) as unknown as {
+          removeSpaceMember: ReturnType<typeof vi.fn>;
+        }
+      ).removeSpaceMember,
     ).toHaveBeenCalledWith({ spaceID: 'test-space', contactID: 'm1' });
   });
 });

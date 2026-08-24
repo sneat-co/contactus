@@ -8,7 +8,7 @@ import {
   signal,
   inject,
 } from '@angular/core';
-import { IonCard, IonItemDivider, IonLabel } from '@ionic/angular/standalone';
+import { IonCard, IonItemDivider, IonLabel } from '@ionic/angular';
 import { ClassName, SelectFromListComponent } from '@sneat/ui';
 import { IIdAndDbo } from '@sneat/core';
 import {

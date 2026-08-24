@@ -9,6 +9,7 @@ import {
   Output,
   SimpleChanges,
   ViewChild,
+  input,
 } from '@angular/core';
 import {
   AbstractControl,
@@ -27,7 +28,7 @@ import {
   IonItem,
   IonItemDivider,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { createSetFocusToInput } from '@sneat/ui';
 import { excludeEmpty } from '@sneat/core';
 import { IPersonNames, isNameEmpty } from '@sneat/auth-models';
@@ -60,12 +61,18 @@ const maxNameLenValidator = Validators.maxLength(50);
   templateUrl: './names-form.component.html',
 })
 export class NamesFormComponent implements OnChanges, AfterViewInit {
-  @Input() showHeader = true;
+  readonly showHeader = input(true);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) name?: IPersonNames = {};
-  @Input() isActive = true;
+  readonly isActive = input(true);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() disabled = false;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() fields?: INamesFormFields;
-  @Input() showNextButton = false;
+  readonly showNextButton = input(false);
 
   @ViewChild('firstNameInput', { static: true }) firstNameInput?: IonInput;
   @ViewChild('lastNameInput', { static: true }) lastNameInput?: IonInput;

@@ -15,7 +15,7 @@ import {
   IonLabel,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IPersonNames } from '@sneat/auth-models';
 import {
   CONTACT_SERVICE,
@@ -48,8 +48,14 @@ import { ClassName, SneatBaseModalComponent } from '@sneat/ui';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ContactNamesModalComponent extends SneatBaseModalComponent {
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) spaceID?: string;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) contactID?: string;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) public names: IPersonNames = {};
 
   private readonly contactService = inject(CONTACT_SERVICE);

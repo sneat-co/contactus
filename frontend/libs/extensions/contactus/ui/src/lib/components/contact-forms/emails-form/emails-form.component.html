@@ -1,6 +1,6 @@
 <ion-card>
-  @if (!hideHeader) {
-    <ion-item-divider [color]="isActiveInWizard ? 'primary' : 'light'">
+  @if (!hideHeader()) {
+    <ion-item-divider [color]="isActiveInWizard() ? 'primary' : 'light'">
       <ion-label>
         <ion-icon name="at" class="ion-margin-end" />
         Emails
@@ -23,7 +23,7 @@
               (ionChange)="typeChanged($event)"
             >
               @for (t of types; track t.id) {
-                <ion-select-option [value]="t.id" [disabled]="disabled">
+                <ion-select-option [value]="t.id" [disabled]="disabled()">
                   {{ t.title }}
                 </ion-select-option>
               }
@@ -38,7 +38,7 @@
               email="true"
               placeholder="email"
               [(ngModel)]="email.address"
-              [disabled]="disabled"
+              [disabled]="disabled()"
               (ionBlur)="addressChanged($event)"
             />
           </ion-item>

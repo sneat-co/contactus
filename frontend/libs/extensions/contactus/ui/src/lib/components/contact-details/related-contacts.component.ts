@@ -6,6 +6,7 @@ import {
   input,
   signal,
   inject,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import {
   IonButton,
@@ -17,7 +18,7 @@ import {
   IonItemSliding,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   CONTACTUS_SPACE_SERVICE,
   IContactWithCheck,
@@ -87,6 +88,7 @@ const emptyRelatedGroupRoles = emptyRelatedGroups
     LowerCasePipe,
     IonSpinner,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'RelatedContactsComponent' }],
 })
 export class RelatedContactsComponent extends WithSpaceInput {

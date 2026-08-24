@@ -5,14 +5,14 @@
   <!--	<p>$relationshipOptions: {{ $relationshipOptions()|json }}</p>-->
 
   <ion-item-divider
-    [color]="isActive ? 'primary' : 'light'"
+    [color]="isActive() ? 'primary' : 'light'"
     class="sneat-tiny-end-padding"
   >
     <ion-label>
       <b>{{ label }}</b>
     </ion-label>
     @if (
-      $hasRelationships() && $relationshipsCount() < maxNumberOfRelationships
+      $hasRelationships() && $relationshipsCount() < maxNumberOfRelationships()
     ) {
       <ion-buttons slot="end">
         <ion-button (click)="openAddRelationship($event)" color="medium">

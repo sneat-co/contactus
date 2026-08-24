@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   IonBackButton,
@@ -10,12 +10,9 @@ import {
   IonMenuButton,
   IonTitle,
   IonToolbar,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { PersonTitle } from '@sneat/extension-contactus-ui';
-import {
-  ContactService,
-  ContactusServicesModule,
-} from '../../../services';
+import { ContactService, ContactusServicesModule } from '../../../services';
 import { ContactDetailsComponent } from '@sneat/extension-contactus-ui';
 import { MemberRelationship } from '@sneat/extension-contactus-contract';
 import { SpaceServiceModule } from '@sneat/space-services';
@@ -41,6 +38,7 @@ import { MemberBasePage } from '../member-base-page';
     IonContent,
     IonButton,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'SpaceMemberPageComponent' }],
 })
 export class SpaceMemberPageComponent extends MemberBasePage {
@@ -100,7 +98,7 @@ export class SpaceMemberPageComponent extends MemberBasePage {
         next: () => {
           this.navController
             .pop()
-            .catch((err) =>
+            .catch((err: unknown) =>
               this.errorLogger.logError(err, 'Failed to pop navigator state'),
             );
         },

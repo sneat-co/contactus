@@ -9,6 +9,8 @@ import {
   SimpleChanges,
   ViewChild,
   inject,
+  ChangeDetectionStrategy,
+  input,
 } from '@angular/core';
 import {
   FormControl,
@@ -28,7 +30,7 @@ import {
   IonLabel,
   IonSpinner,
   IonTextarea,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { CountrySelectorComponent, ISaveEvent } from '@sneat/components';
 import { excludeUndefined } from '@sneat/core';
 import { IAddress } from '@sneat/extension-contactus-contract';
@@ -55,6 +57,7 @@ export interface AddressRequiredFields {
 @Component({
   selector: 'sneat-address-form',
   templateUrl: './address-form.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     ReactiveFormsModule,
     FormsModule,
@@ -74,9 +77,13 @@ export interface AddressRequiredFields {
 export class AddressFormComponent implements OnChanges, OnInit {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
 
-  @Input() mode?: 'new' | 'edit';
-  @Input() title = 'Address';
+  readonly mode = input<'new' | 'edit'>();
+  readonly title = input('Address');
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() address?: IAddress;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() requiredFields?: AddressRequiredFields;
   @Output() readonly save = new EventEmitter<ISaveEvent<IAddress>>();
   @Output() readonly addressChange = new EventEmitter<IAddress>();

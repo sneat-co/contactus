@@ -1,12 +1,12 @@
 <ion-card>
   <ion-item-divider color="light">
     <ion-label color="medium">
-      {{ title }}
+      {{ title() }}
       @if (!countryID.value) {
         <span>&mdash; please select country</span>
       }
     </ion-label>
-    @if (mode === "edit" && form.dirty) {
+    @if (mode() === 'edit' && form.dirty) {
       <ion-buttons slot="end">
         @if (countryID.value) {
           <ion-button

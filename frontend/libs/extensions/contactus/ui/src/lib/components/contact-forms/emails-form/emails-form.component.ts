@@ -5,6 +5,8 @@ import {
   OnChanges,
   Output,
   SimpleChanges,
+  ChangeDetectionStrategy,
+  input,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -19,7 +21,7 @@ import {
   IonRow,
   IonSelect,
   IonSelectOption,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IEmail } from '@sneat/extension-contactus-contract';
 
 type EmailType = 'personal' | 'work';
@@ -55,17 +57,20 @@ const emptyEmails: emailInput[] = [
     IonInput,
   ],
   selector: 'sneat-emails-form',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './emails-form.component.html',
 })
 export class EmailsFormComponent implements OnChanges {
   readonly types = emailTypes;
 
-  @Input() hideHeader = false;
-  @Input() isActiveInWizard = false;
-  @Input() disabled = false;
+  readonly hideHeader = input(false);
+  readonly isActiveInWizard = input(false);
+  readonly disabled = input(false);
 
   emailInputs: readonly emailInput[] = emptyEmails;
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() emails?: readonly IEmail[];
   @Output() readonly emailsChange = new EventEmitter<readonly IEmail[]>();
 

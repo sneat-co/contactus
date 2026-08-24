@@ -6,6 +6,8 @@ import {
   Output,
   SimpleChanges,
   inject,
+  ChangeDetectionStrategy,
+  input,
 } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import {
@@ -16,7 +18,7 @@ import {
   IonItem,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { countryFlagEmoji } from '@sneat/components';
 import { IIdAndOptionalBriefAndOptionalDbo } from '@sneat/core';
 import {
@@ -35,6 +37,7 @@ import { ContactsSelectorService } from '../contacts-selector/contacts-selector.
 @Component({
   selector: 'sneat-contact-input',
   templateUrl: './contact-input.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterModule,
     ContactsSelectorModule,
@@ -51,20 +54,32 @@ export class ContactInputComponent implements OnChanges {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly contactSelectorService = inject(ContactsSelectorService);
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
-  @Input() disabled?: boolean;
+  readonly disabled = input<boolean>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() canChangeContact = true;
-  @Input() canReset = false;
-  @Input() readonly = false;
+  readonly canReset = input(false);
+  readonly readonly = input(false);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() label?: string;
-  @Input() labelPosition?: 'fixed' | 'stacked' | 'floating';
+  readonly labelPosition = input<'fixed' | 'stacked' | 'floating'>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contactRole?: ContactRole;
-  @Input() contactType?: ContactType;
-  @Input() subLabel = 'by';
-  @Input() parentType?: ContactType;
-  @Input() parentRole?: ContactRole;
+  readonly contactType = input<ContactType>();
+  readonly subLabel = input('by');
+  readonly parentType = input<ContactType>();
+  readonly parentRole = input<ContactRole>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() parentContact?: IContactContext;
-  @Input() deleting = false;
+  readonly deleting = input(false);
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contact?: IContactContext;
 
   @Output() readonly contactChange = new EventEmitter<
@@ -83,7 +98,7 @@ export class ContactInputComponent implements OnChanges {
 
   protected get showParentFlag(): boolean {
     return (
-      (!!this.parentRole || !!this.parentType) &&
+      (!!this.parentRole() || !!this.parentType()) &&
       !!(
         this.parentContact?.brief?.countryID ||
         this.parentContact?.dbo?.countryID
@@ -144,7 +159,7 @@ export class ContactInputComponent implements OnChanges {
   openContactSelector(event: Event): void {
     event.stopPropagation();
     event.preventDefault();
-    if (!this.canChangeContact || this.readonly) {
+    if (!this.canChangeContact || this.readonly()) {
       return;
     }
     if (!this.space) {
@@ -157,10 +172,10 @@ export class ContactInputComponent implements OnChanges {
     const selectorOptions: IContactSelectorOptions = {
       componentProps: {
         space: this.space, // TODO: switch to this.$space
-        parentType: this.parentType,
-        parentRole: this.parentRole,
+        parentType: this.parentType(),
+        parentRole: this.parentRole(),
         contactRole: this.contactRole,
-        contactType: this.contactType,
+        contactType: this.contactType(),
       },
     };
     this.contactSelectorService

@@ -4,14 +4,13 @@ import {
   Component,
   EventEmitter,
   input,
-  Input,
   Output,
   signal,
   computed,
   effect,
   inject,
 } from '@angular/core';
-import { IonItem, IonLabel } from '@ionic/angular/standalone';
+import { IonItem, IonLabel } from '@ionic/angular';
 import {
   CONTACTUS_SPACE_SERVICE,
   IContactWithBrief,
@@ -75,9 +74,9 @@ export class ContactsChecklistComponent extends SneatBaseComponent {
   protected readonly $spaceID = computeSpaceIdFromSpaceRef(this.$spaceRef);
 
   space?: ISpaceContext;
-  @Input() roles: string[] = ['member'];
+  readonly roles = input<string[]>(['member']);
 
-  @Input() noContactsMessage = 'No members found';
+  readonly noContactsMessage = input('No members found');
 
   @Output() readonly checkedChange = new EventEmitter<ICheckChangedArgs>();
 

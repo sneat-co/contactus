@@ -4,9 +4,9 @@ import {
   EventEmitter,
   inject,
   input,
-  Input,
   Output,
   signal,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import {
@@ -14,7 +14,6 @@ import {
   IonButton,
   IonButtons,
   IonIcon,
-  IonImg,
   IonItem,
   IonItemOption,
   IonItemOptions,
@@ -24,7 +23,7 @@ import {
   IonRouterOutlet,
   ModalController,
   NavController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { listAddRemoveAnimation, SpaceTypeFamily } from '@sneat/core';
 import {
   IScheduleNavService,
@@ -55,7 +54,6 @@ import { InlistAgeGroupComponent } from '../inlist-options/inlist-age-group.comp
     InlistAgeGroupComponent,
     IonItem,
     IonAvatar,
-    IonImg,
     IonSkeletonText,
     IonItemSliding,
     IonLabel,
@@ -66,6 +64,7 @@ import { InlistAgeGroupComponent } from '../inlist-options/inlist-age-group.comp
     IonItemOption,
     ContactTitlePipe,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'MembersListComponent' }],
 })
 // TODO: Is it deprecated and should we migrated to Contacts list? Document reason if not.
@@ -88,12 +87,11 @@ export class MembersListComponent extends WithSpaceInput {
   @Output() readonly selfRemoved = new EventEmitter<void>();
 
   // TODO: document what is contactsByMember.
-  @Input() public contactsByMember: Record<
-    string,
-    readonly IContactWithBriefAndSpace[]
-  > = {};
+  public readonly contactsByMember = input<
+    Record<string, readonly IContactWithBriefAndSpace[]>
+  >({});
 
-  @Input() public hideRoles: readonly string[] = ['member'];
+  public readonly hideRoles = input<readonly string[]>(['member']);
 
   // Holds filtered entries, use `allMembers` to pass input
   public readonly $membersToDisplay = computed<readonly IContactWithBrief[]>(

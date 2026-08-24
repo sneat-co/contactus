@@ -5,10 +5,10 @@
 <!--$updatingToGender={{ $updatingToGender() }}-->
 
 @if (genderID) {
-  @if (genderID === "unknown" && !$updatingToGender()) {
+  @if (genderID === 'unknown' && !$updatingToGender()) {
     <ion-item-divider [color]="!genderID ? 'primary' : 'light'">
       <ion-label><b>Gender</b></ion-label>
-      @if (!hideSkipButton) {
+      @if (!hideSkipButton()) {
         <ion-buttons slot="end">
           <ion-button color="light" (click)="skip()">
             <ion-label>Skip</ion-label>
@@ -21,7 +21,7 @@
   <sneat-select-from-list
     label="Gender"
     labelPlacement="end"
-    [lastItemLines]="lastItemLines"
+    [lastItemLines]="lastItemLines()"
     [$isProcessing]="!!$updatingToGender()"
     [value]="$updatingToGender() || (genderID === 'unknown' ? '' : genderID)"
     (valueChange)="onGenderIDChanged($event)"

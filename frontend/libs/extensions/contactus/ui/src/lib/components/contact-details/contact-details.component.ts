@@ -5,6 +5,7 @@ import {
   inject,
   input,
   Output,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -23,7 +24,7 @@ import {
   IonSegmentButton,
   IonText,
   ModalController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { SneatUserService } from '@sneat/auth-core';
 import { Gender, IIdAndBriefAndOptionalDbo } from '@sneat/core';
 import {
@@ -82,6 +83,7 @@ import { RelatedContactsComponent } from './related-contacts.component';
   ],
   selector: 'sneat-contact-details',
   templateUrl: './contact-details.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [
     { provide: ClassName, useValue: 'ContactDetailsComponent' },
     ModalController,

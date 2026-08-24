@@ -18,7 +18,7 @@ import {
   IonSelect,
   IonSelectOption,
   IonTextarea,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   CONTACT_SERVICE,
   ContactCommChannelType,

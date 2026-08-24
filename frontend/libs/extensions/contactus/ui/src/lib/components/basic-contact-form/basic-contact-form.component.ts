@@ -1,4 +1,12 @@
-import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  Output,
+  inject,
+  ChangeDetectionStrategy,
+  input,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   IonButton,
@@ -6,7 +14,7 @@ import {
   IonItem,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   CONTACT_SERVICE,
   ContactRole,
@@ -20,18 +28,23 @@ import { ISpaceContext } from '@sneat/space-models';
 @Component({
   selector: 'sneat-basic-contact-form',
   templateUrl: './basic-contact-form.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [IonItem, IonInput, FormsModule, IonButton, IonLabel, IonSpinner],
 })
 export class BasicContactFormComponent {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly contactService = inject(CONTACT_SERVICE);
 
-  @Input() parentContact?: IContactWithBrief;
+  readonly parentContact = input<IContactWithBrief>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contactType?: ContactType;
 
   // @Input() contactRole?: ContactRole; // use contactRoles to support multiple roles
-  @Input() contactRoles?: ContactRole[];
+  readonly contactRoles = input<ContactRole[]>();
 
   @Output() readonly contactChange = new EventEmitter<IContactWithBrief>();
   @Output() readonly contactCreated = new EventEmitter<IContactWithBrief>();
@@ -55,8 +68,8 @@ export class BasicContactFormComponent {
       spaceID: this.space.id,
       type: this.contactType,
       // type: this.contactType,
-      roles: this.contactRoles,
-      parentContactID: this.parentContact?.id,
+      roles: this.contactRoles(),
+      parentContactID: this.parentContact()?.id,
       status: 'active',
       basic: {
         title: this.title,

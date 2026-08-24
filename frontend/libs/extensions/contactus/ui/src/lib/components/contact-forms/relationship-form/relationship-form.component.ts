@@ -5,7 +5,6 @@ import {
   EventEmitter,
   inject,
   input,
-  Input,
   Output,
 } from '@angular/core';
 import { FormControl, FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -18,7 +17,7 @@ import {
   IonItemDivider,
   IonLabel,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { SneatUserService } from '@sneat/auth-core';
 import { formNexInAnimation } from '@sneat/core';
 import {
@@ -112,8 +111,8 @@ export class RelationshipFormComponent extends SpaceRelatedFormComponent {
 
   @Output() readonly relatedAsChange = new EventEmitter<IRelatedChange>();
 
-  @Input() public isActive = false;
-  @Input() public disabled = false;
+  public readonly isActive = input(false);
+  public readonly disabled = input(false);
 
   protected readonly relatedAsSingle = new FormControl<string>('');
 
@@ -128,7 +127,7 @@ export class RelationshipFormComponent extends SpaceRelatedFormComponent {
     this.relatedAsChange.emit({ add: { rolesToItem: [value] } });
   }
 
-  @Input() maxNumberOfRelationships = 2;
+  readonly maxNumberOfRelationships = input(2);
 
   protected openAddRelationship(event: Event): void {
     event.preventDefault();

@@ -1,4 +1,10 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Output,
+  ChangeDetectionStrategy,
+  input,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   IonCard,
@@ -7,7 +13,7 @@ import {
   IonItemDivider,
   IonItemGroup,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { formNexInAnimation } from '@sneat/core';
 import { ISpaceContext } from '@sneat/space-models';
 import { ClassName } from '@sneat/ui';
@@ -33,11 +39,12 @@ interface Role {
     IonItemGroup,
     IonCheckbox,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'RolesFormComponent' }],
 })
 export class RolesFormComponent extends SpaceRelatedFormComponent {
-  @Input() isActive = false;
-  @Input() disabled = false;
+  readonly isActive = input(false);
+  readonly disabled = input(false);
   roles?: Role[];
 
   @Output() readonly rolesChange = new EventEmitter<string[]>();

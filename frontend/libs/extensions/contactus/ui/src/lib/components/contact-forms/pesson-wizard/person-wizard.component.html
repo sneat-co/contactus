@@ -9,8 +9,8 @@
 @if (show.ageGroup) {
   <sneat-age-group-form
     [spaceType]="$contact().space.type"
-    [hidePetOption]="hidePetOption"
-    [disabled]="disabled"
+    [hidePetOption]="hidePetOption()"
+    [disabled]="disabled()"
     [$ageGroup]="$contact().dbo.ageGroup"
     (ageGroupChange)="onAgeGroupChanged($event)"
   />
@@ -19,7 +19,7 @@
 @if (show.gender) {
   <ion-card>
     <sneat-gender-form
-      [disabled]="disabled"
+      [disabled]="disabled()"
       [$spaceID]="$spaceID()"
       [$contactID]="undefined"
       [$genderID]="$contact().dbo.gender"
@@ -28,12 +28,12 @@
   </ion-card>
 }
 
-@if (!requires.relatedAs?.hide && show.relatedAs && $contact().space.id) {
+@if (!requires().relatedAs?.hide && show.relatedAs && $contact().space.id) {
   <sneat-contact-relationship-form
     [$contactID]="''"
     [$userSpaceContactID]="null"
     [isActive]="$wizardStep() === 'relatedAs'"
-    [disabled]="disabled"
+    [disabled]="disabled()"
     [$space]="$contact().space"
     [$relatedTo]="$relatedTo()"
     [$ageGroup]="$contact().dbo.ageGroup"
@@ -50,17 +50,17 @@
       [showNextButton]="false"
       [fields]="nameFields"
       (namesChanged)="onNameChanged($event)"
-      [disabled]="disabled"
+      [disabled]="disabled()"
       (next)="nextFromName($event)"
     />
   </ion-card>
 }
 
-@if (!requires.roles?.hide && show.roles) {
+@if (!requires().roles?.hide && show.roles) {
   <sneat-roles-form
     [$space]="$contact().space"
     [isActive]="$wizardStep() === 'roles'"
-    [disabled]="disabled"
+    [disabled]="disabled()"
   />
 }
 
@@ -70,14 +70,14 @@
     <ion-segment-button value="phones">Phones</ion-segment-button>
   </ion-segment>
   @switch (tab) {
-    @case ("emails") {
+    @case ('emails') {
       <sneat-emails-form
         [hideHeader]="true"
         [emails]="$emails()"
         (emailsChange)="onEmailsChanged($event)"
       />
     }
-    @case ("phones") {
+    @case ('phones') {
       <sneat-phones-form
         [hideHeader]="true"
         [phones]="$phones()"
@@ -87,7 +87,7 @@
   }
 }
 
-@if ($wizardStep() === "communicationChannels") {
+@if ($wizardStep() === 'communicationChannels') {
   <ion-button
     class="ion-margin"
     size="medium"

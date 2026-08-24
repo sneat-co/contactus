@@ -33,7 +33,7 @@ import {
   IonToolbar,
   ModalController,
   ToastController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   IContactWithBriefAndSpace,
   ICreatePersonalInviteRequest,
@@ -88,7 +88,11 @@ export class InviteModalComponent {
   private readonly toastController = inject(ToastController);
   private readonly inviteService = inject(INVITE_SERVICE);
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() member?: IContactWithBriefAndSpace;
 
   readonly tab = signal<InviteChannel>('email');
@@ -214,7 +218,8 @@ export class InviteModalComponent {
       this.error.set('Phone number is required');
       return;
     }
-    const address = this.tab() === 'email' ? this.email.value : this.phone.value;
+    const address =
+      this.tab() === 'email' ? this.email.value : this.phone.value;
 
     this.createInvite({
       channel: this.tab(),
@@ -320,7 +325,9 @@ export class InviteModalComponent {
         const protocol = location.host.startsWith('localhost:')
           ? 'http'
           : 'https';
-        this.link.set(`${protocol}://${host}/join/${this.space?.brief?.type}?id=${id}#pin=${pin}`);
+        this.link.set(
+          `${protocol}://${host}/join/${this.space?.brief?.type}?id=${id}#pin=${pin}`,
+        );
       },
       error: this.errorLogger.logErrorHandler(
         'failed to generate an invite link',

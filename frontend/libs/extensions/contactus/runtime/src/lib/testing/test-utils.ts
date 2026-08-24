@@ -1,8 +1,5 @@
 import { Provider } from '@angular/core';
-import {
-  ContactService,
-  ContactusSpaceService,
-} from '../services';
+import { ContactService, ContactusSpaceService } from '../services';
 import { SneatAuthStateService, SneatUserService } from '@sneat/auth-core';
 import { of } from 'rxjs';
 import { ActivatedRoute } from '@angular/router';
@@ -18,7 +15,7 @@ import { ErrorLogger } from '@sneat/core';
 import { SpaceNavService, SpaceService } from '@sneat/space-services';
 import { Firestore } from '@angular/fire/firestore';
 import { SneatApiService } from '@sneat/api';
-import { NavController } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
 
 export const mockContactService = {
   watchContactById: vi.fn(() => of({})),

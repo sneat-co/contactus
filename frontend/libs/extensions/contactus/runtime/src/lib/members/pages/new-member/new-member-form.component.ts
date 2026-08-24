@@ -26,7 +26,7 @@ import {
   IonRow,
   IonSpinner,
   NavController,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { namesToUrlParams } from '@sneat/auth-models';
 import { MemberService } from '../../../services';
 import { PersonWizardComponent } from '@sneat/extension-contactus-ui';

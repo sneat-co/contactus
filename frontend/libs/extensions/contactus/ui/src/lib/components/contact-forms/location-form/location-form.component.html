@@ -1,7 +1,7 @@
 <ng-container>
   <ion-card>
     <ion-item-divider color="light">
-      {{ label }}
+      {{ label() }}
     </ion-item-divider>
     <ion-item>
       <ion-label color="medium">Title</ion-label>
@@ -26,7 +26,7 @@
 
   @if (title.value) {
     <sneat-address-form
-      [address]="location?.dbo?.address"
+      [address]="$safeNavigationMigration(location?.dbo?.address)"
       (addressChange)="onAddressChanged($event)"
     />
   }
@@ -34,7 +34,7 @@
 
   <!--	contact: {{contact|json}}-->
 
-  @if (!hideSubmitButton) {
+  @if (!hideSubmitButton()) {
     <ion-card>
       <ion-card-content>
         <ion-button size="large" [disabled]="isCreating" (click)="submit()">

@@ -4,16 +4,10 @@ import {
   computed,
   EventEmitter,
   input,
-  Input,
   Output,
   signal,
 } from '@angular/core';
-import {
-  IonChip,
-  IonIcon,
-  IonLabel,
-  IonSpinner,
-} from '@ionic/angular/standalone';
+import { IonChip, IonIcon, IonLabel, IonSpinner } from '@ionic/angular';
 import {
   IContactWithBrief,
   IContactWithBriefAndSpace,
@@ -52,15 +46,11 @@ export class ContactsAsBadgesComponent {
     return result;
   });
 
-  @Input() color:
-    | 'primary'
-    | 'light'
-    | 'dark'
-    | 'medium'
-    | 'secondary'
-    | 'tertiary' = 'light';
+  readonly color = input<
+    'primary' | 'light' | 'dark' | 'medium' | 'secondary' | 'tertiary'
+  >('light');
 
-  @Input() showDelete = false;
+  readonly showDelete = input(false);
 
   @Output() readonly deleteContact = new EventEmitter<IContactWithBrief>();
 

@@ -4,13 +4,13 @@ import {
   effect,
   EventEmitter,
   inject,
-  Input,
   input,
   OnInit,
   Output,
   signal,
+  ChangeDetectionStrategy,
 } from '@angular/core';
-import { IonButton, IonItemDivider, IonLabel } from '@ionic/angular/standalone';
+import { IonButton, IonItemDivider, IonLabel } from '@ionic/angular';
 import {
   CONTACT_GROUP_SERVICE,
   CONTACT_ROLE_SERVICE,
@@ -60,16 +60,18 @@ export type NewContactFormCommand = 'create' | 'reset';
     { provide: ClassName, useValue: 'NewContactFormComponent' },
   ],
   selector: 'sneat-new-person-form',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './new-person-form.component.html',
 })
 export class NewPersonFormComponent
   extends NewContactFormBaseComponent
   implements OnInit
 {
-  @Input() public isInModal = false;
+  public readonly isInModal = input(false);
 
-  @Input() command?: Observable<NewContactFormCommand>;
-  @Input() selectGroupAndRole$?: Observable<IContactAddEventArgs | undefined>;
+  readonly command = input<Observable<NewContactFormCommand>>();
+  readonly selectGroupAndRole$ =
+    input<Observable<IContactAddEventArgs | undefined>>();
 
   // If set user can't change this.
   public readonly $fixedGroupID = input<string>();
@@ -132,8 +134,8 @@ export class NewPersonFormComponent
   }
 
   public ngOnInit(): void {
-    this.command?.pipe(this.takeUntilDestroyed()).subscribe(this.onCommand);
-    this.selectGroupAndRole$
+    this.command()?.pipe(this.takeUntilDestroyed()).subscribe(this.onCommand);
+    this.selectGroupAndRole$()
       ?.pipe(this.takeUntilDestroyed())
       .subscribe(this.onSelectGroupAndRole);
   }

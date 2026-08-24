@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
-import { ModalController } from '@ionic/angular/standalone';
+import { ModalController } from '@ionic/angular';
 import { CONTACT_ROLES_BY_TYPE } from '@sneat/app';
 import { ClassName, OverlayController } from '@sneat/ui';
 import { of } from 'rxjs';
@@ -85,9 +85,11 @@ describe('ContactsSelectorComponent', () => {
       { id: 'a', isChecked: true },
       { id: 'b', isChecked: false },
     ]);
-    expect(c().$selectedContacts().map((x: { id: string }) => x.id)).toEqual([
-      'a',
-    ]);
+    expect(
+      c()
+        .$selectedContacts()
+        .map((x: { id: string }) => x.id),
+    ).toEqual(['a']);
     expect(c().$selectedContactsCount()).toBe(1);
   });
 

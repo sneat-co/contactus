@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
 
 import { NewLocationPageComponent } from './new-location-page.component';
 import { provideContactusMocks } from '../../testing/test-utils';
-import { NavController } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
 
 interface ITestable {
   onLocationChanged(c: unknown): void;

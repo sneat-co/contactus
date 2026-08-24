@@ -7,7 +7,7 @@ import {
   IonInput,
   IonItem,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import {
   ContactCommChannelType,
   IContactCommChannelProps,

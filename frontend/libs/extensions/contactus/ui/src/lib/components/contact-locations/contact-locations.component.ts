@@ -15,7 +15,7 @@ import {
   IonIcon,
   IonItemDivider,
   IonLabel,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { IIdAndBriefAndOptionalDbo } from '@sneat/core';
 import {
   IContactBrief,
@@ -44,6 +44,8 @@ import { ContactsListComponent } from '../contacts-list';
 export class ContactLocationsComponent implements OnChanges {
   public readonly $space = input.required<ISpaceContext>();
 
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) public contact?: IIdAndBriefAndOptionalDbo<
     IContactBrief,
     IContactDbo

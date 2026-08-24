@@ -1,4 +1,4 @@
-@for (group of memberGroups; track group.id) {
+@for (group of memberGroups(); track group.id) {
   <ion-item-group>
     @if (group.addLabel || group.contacts?.length) {
       <ion-item color="light" class="sneat-tiny-end-padding" lines="full">

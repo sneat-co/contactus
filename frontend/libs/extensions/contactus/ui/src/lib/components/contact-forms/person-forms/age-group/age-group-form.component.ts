@@ -3,10 +3,10 @@ import {
   computed,
   EventEmitter,
   input,
-  Input,
   Output,
+  ChangeDetectionStrategy,
 } from '@angular/core';
-import { IonCard, IonItemDivider } from '@ionic/angular/standalone';
+import { IonCard, IonItemDivider } from '@ionic/angular';
 import { AgeGroupID, formNexInAnimation, SpaceType } from '@sneat/core';
 import { ISelectItem, SelectFromListComponent } from '@sneat/ui';
 
@@ -14,17 +14,18 @@ import { ISelectItem, SelectFromListComponent } from '@sneat/ui';
   selector: 'sneat-age-group-form',
   templateUrl: 'age-group-form.component.html',
   animations: [formNexInAnimation],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [SelectFromListComponent, IonCard, IonItemDivider],
 })
 export class AgeGroupFormComponent {
-  @Input({ required: true }) spaceType?: SpaceType;
+  readonly spaceType = input.required<SpaceType | undefined>();
 
   public readonly $ageGroup = input.required<AgeGroupID | undefined>();
 
   @Output() readonly ageGroupChange = new EventEmitter<
     AgeGroupID | undefined
   >();
-  @Input() disabled = false;
+  readonly disabled = input(false);
 
   public readonly hidePetOption = input<boolean>();
   public readonly hideUndisclosedOption = input<boolean>();

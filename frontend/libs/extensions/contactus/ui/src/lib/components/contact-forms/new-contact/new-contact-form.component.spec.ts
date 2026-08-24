@@ -59,7 +59,7 @@ describe('NewContactFormComponent', () => {
   });
 
   it('isInModal defaults to false (full-page shows the inline Create button)', () => {
-    expect(component.isInModal).toBe(false);
+    expect(component.isInModal()).toBe(false);
   });
 
   it('onTabChange sets the tab signal', () => {

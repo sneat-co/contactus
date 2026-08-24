@@ -5,6 +5,8 @@ import {
   OnChanges,
   SimpleChanges,
   inject,
+  ChangeDetectionStrategy,
+  input,
 } from '@angular/core';
 import {
   FormControl,
@@ -21,7 +23,7 @@ import {
   IonLabel,
   IonList,
   IonSpinner,
-} from '@ionic/angular/standalone';
+} from '@ionic/angular';
 import { ClassName, ISelectItem, SelectFromListComponent } from '@sneat/ui';
 import { excludeEmpty } from '@sneat/core';
 import {
@@ -53,6 +55,7 @@ import { NewContactFormBaseComponent } from './new-contact-form-base.component';
   ],
   selector: 'sneat-new-company-form',
   templateUrl: './new-company-form.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [{ provide: ClassName, useValue: 'NewCompanyFormComponent' }],
 })
 export class NewCompanyFormComponent
@@ -61,10 +64,12 @@ export class NewCompanyFormComponent
 {
   private readonly contactService = inject(CONTACT_SERVICE);
 
-  @Input() contactRoles?: ISelectItem[];
+  readonly contactRoles = input<ISelectItem[]>();
+  // TODO: Skipped for migration because:
+  //  Your application code writes to the input. This prevents migration.
   @Input() contactRole?: ContactRole = undefined;
-  @Input() hideRole = false;
-  @Input() parentContact?: IContactContext;
+  readonly hideRole = input(false);
+  readonly parentContact = input<IContactContext>();
 
   protected readonly Object = Object;
 

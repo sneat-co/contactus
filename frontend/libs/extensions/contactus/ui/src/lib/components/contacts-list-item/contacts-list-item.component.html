@@ -3,7 +3,7 @@
 <ion-item
   button
   class="with-buttons"
-  [lines]="showBorder"
+  [lines]="showBorder()"
   (click)="contactClicked($event, contact)"
 >
   <ion-icon
@@ -24,7 +24,7 @@
       }
     }
 
-    @if (showRelatedAs && relatedTo) {
+    @if (showRelatedAs() && relatedTo) {
       <sneat-related-as
         [$moduleID]="'contactus'"
         [$collectionID]="'contacts'"
@@ -33,7 +33,7 @@
         [$relatedTo]="relatedTo"
       />
     }
-    @if (showRelatedItems) {
+    @if (showRelatedItems()) {
       <!--		@for (relatedContact of relatedContacts; track relatedContact.id) {-->
       <!--			@if (firstRelated(relatedContact.brief.rolesOfItem)) {-->
       <!--				<ion-badge>-->
@@ -45,7 +45,7 @@
       <!--		}-->
     }
 
-    @if (contact.brief.countryID && contact.brief.countryID !== "--") {
+    @if (contact.brief.countryID && contact.brief.countryID !== '--') {
       <span
         style="margin: 0 1em"
         title="{{ contact.brief.countryID | countryTitle }}"
@@ -60,7 +60,7 @@
       <ion-button
         href="mailto:{{ contact.dbo?.email }}"
         color="primary"
-        [title]="contact.dbo?.email"
+        [title]="$safeNavigationMigration(contact.dbo?.email)"
         (click)="$event.stopPropagation()"
         >&#64;
       </ion-button>
@@ -70,7 +70,7 @@
       <ion-button
         href="tel:{{ contact.dbo?.phone }}"
         color="primary"
-        [title]="contact.dbo?.phone"
+        [title]="$safeNavigationMigration(contact.dbo?.phone)"
         (click)="$event.stopPropagation()"
       >
         <ion-icon name="call" />
@@ -85,7 +85,7 @@
       </ion-button>
     }
   </ion-buttons>
-  @if (!hideCheckbox) {
+  @if (!hideCheckbox()) {
     <ion-checkbox
       slot="end"
       [checked]="$contact().isChecked"
@@ -95,10 +95,13 @@
   }
 </ion-item>
 
-@if (showAddress && contact.dbo?.address) {
+@if (showAddress() && contact.dbo?.address) {
   <ion-item>
     <ion-label>Address</ion-label>
-    <ion-textarea readonly="readonly" [value]="contact.dbo?.address" />
+    <ion-textarea
+      readonly="readonly"
+      [value]="$safeNavigationMigration(contact.dbo?.address)"
+    />
   </ion-item>
 }
 

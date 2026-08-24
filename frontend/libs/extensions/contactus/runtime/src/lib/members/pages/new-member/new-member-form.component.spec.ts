@@ -1,6 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
-import { NavController } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
 import { of, throwError } from 'rxjs';
 
 import { NewMemberFormComponent } from './new-member-form.component';
@@ -8,7 +8,7 @@ import { provideContactusMocks } from '../../../testing/test-utils';
 import { MemberService } from '../../../services';
 import { SpaceNavService } from '@sneat/space-services';
 import { RoutingState } from '@sneat/core';
-import { NavController } from '@ionic/angular/standalone';
+import { NavController } from '@ionic/angular';
 
 interface ITestable {
   submit(): void;

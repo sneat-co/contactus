@@ -63,7 +63,7 @@
       }
 
       @switch ($parentTab()) {
-        @case ("existing") {
+        @case ('existing') {
           <sneat-select-from-list
             [label]="(selectedParent() ? parentRole : '') | titlecase"
             [items]="parentItems()"
@@ -75,7 +75,7 @@
             labelPlacement="start"
           />
         }
-        @case ("new") {
+        @case ('new') {
           <sneat-new-company-form
             [$space]="$space()"
             [$contact]="$contactWithDbo()"
@@ -110,7 +110,7 @@
     }
 
     @switch ($contactTab()) {
-      @case ("existing") {
+      @case ('existing') {
         @if ($contacts(); as contacts) {
           @if (selectedParent() && !contacts.length) {
             <ion-text color="medium" class="ion-padding">
@@ -136,11 +136,11 @@
         <!--						[isFilterable]="true"-->
         <!--					/>-->
       }
-      @case ("new") {
+      @case ('new') {
         @if (contactRoleID) {
           <!-- TODO: Not clear what it is for - needs a comment or removal or move to sneat-new-contact-form -->
           <ion-item-divider>
-            <ion-label>{{ contactRoleID || "" | titlecase }}</ion-label>
+            <ion-label>{{ contactRoleID || '' | titlecase }}</ion-label>
           </ion-item-divider>
         }
 
@@ -157,7 +157,7 @@
   }
 </ion-content>
 
-@if (selectMode === "multiple") {
+@if ($selectMode() === 'multiple') {
   <ion-footer>
     <ion-toolbar color="light">
       @if ($selectedContactsCount(); as selectedContactsCount) {
@@ -180,7 +180,7 @@
       }
       <ion-buttons slot="end">
         @switch ($contactTab()) {
-          @case ("existing") {
+          @case ('existing') {
             <ion-button
               fill="solid"
               (click)="submitSelected($event)"
@@ -188,10 +188,10 @@
               [disabled]="!$selectedContactsCount() || $isSubmitting()"
             >
               <ion-icon name="save-outline" slot="start"></ion-icon>
-              <ion-label>{{ okButtonLabel }}</ion-label>
+              <ion-label>{{ okButtonLabel() }}</ion-label>
             </ion-button>
           }
-          @case ("new") {
+          @case ('new') {
             <ion-button
               fill="solid"
               color="primary"
