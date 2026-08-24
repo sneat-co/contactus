@@ -72,7 +72,7 @@
           <sneat-contacts-list-item
             [$space]="$space()"
             [$contact]="contact"
-            [contactClicked]="contactClicked"
+            [contactClicked]="contactClicked()"
             [showBorder]="lastContact ? 'full' : 'inset'"
             (checkChange)="checkChanged($event, role.id)"
           />
@@ -92,7 +92,7 @@
         <sneat-contacts-list-item
           [$space]="$space()"
           [$contact]="contact"
-          [contactClicked]="contactClicked"
+          [contactClicked]="contactClicked()"
         />
       </ion-item-sliding>
     }

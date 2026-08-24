@@ -121,7 +121,7 @@ describe('ContactsComponent', () => {
   });
 
   it('contactClicked navigates to the contact page', () => {
-    component.contactClicked(stopEvent(), { id: 'c1' } as never);
+    component.contactClicked()(stopEvent(), { id: 'c1' } as never);
     expect(spaceNav().navigateForwardToSpacePage).toHaveBeenCalledWith(
       expect.anything(),
       'contact/c1',

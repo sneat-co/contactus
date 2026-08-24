@@ -215,7 +215,7 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
     );
   });
 
-  @Input() public contactClicked = (
+  public readonly contactClicked = input((
     event: Event,
     contact: IContactWithBrief,
   ): void => {
@@ -232,7 +232,7 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
       .catch(
         this.errorLogger.logErrorHandler('failed to navigate to contact page'),
       );
-  };
+  });
 
   @Output() readonly addContactClick = new EventEmitter<IContactAddEventArgs>();
 

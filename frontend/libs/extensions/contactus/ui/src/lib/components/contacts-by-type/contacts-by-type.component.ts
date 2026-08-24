@@ -96,14 +96,15 @@ export class ContactsByTypeComponent
   //
   public readonly $filter = input.required<string>();
   // @Input() contacts?: readonly IContactWithSpace[];
-  @Input() contactClicked: (event: Event, contact: IContactWithBrief) => void =
-    (event: Event, contact: IContactWithBrief) => {
+  readonly contactClicked = input(
+    (event: Event, contact: IContactWithBrief): void => {
       this.console.log(
         `ContactsByTypeComponent.contactClicked(contact{id=${contact.id}})`,
       );
       event.preventDefault();
       event.stopPropagation();
-    };
+    },
+  );
 
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
