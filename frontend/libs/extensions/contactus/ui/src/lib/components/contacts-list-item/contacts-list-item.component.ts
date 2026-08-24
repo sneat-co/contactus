@@ -132,7 +132,7 @@ export class ContactsListItemComponent extends SneatBaseComponent {
 
   // @Input() clicked: (contactID: string, event: Event) => void = () => void 0;
 
-  @Input() contactClicked = (
+  readonly contactClicked = input((
     event: Event,
     contact: IContactWithBrief,
   ): void => {
@@ -148,7 +148,7 @@ export class ContactsListItemComponent extends SneatBaseComponent {
       .catch(
         this.errorLogger.logErrorHandler('failed to navigate to contact page'),
       );
-  };
+  });
 
   archiveContact(): void {
     const space = this.$space();

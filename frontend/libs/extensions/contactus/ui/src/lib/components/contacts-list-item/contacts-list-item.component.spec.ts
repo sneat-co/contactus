@@ -81,7 +81,7 @@ describe('ContactListItemComponent', () => {
   });
 
   it('contactClicked navigates to the contact page', () => {
-    component.contactClicked(stop(), { id: 'c1' } as never);
+    component.contactClicked()(stop(), { id: 'c1' } as never);
     expect(
       (TestBed.inject(SpaceNavService) as unknown as {
         navigateForwardToSpacePage: ReturnType<typeof vi.fn>;
