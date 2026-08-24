@@ -12,7 +12,6 @@ import (
 
 	"slices"
 
-	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -59,18 +58,14 @@ func removeSpaceMemberTx(
 	removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount)
 
 	if memberUserID != "" {
-		var (
-			userRef *record.Key
-		)
 		memberUser := dbo4userus.NewUserEntry(memberUserID)
 		if err = dal4userus.GetUser(ctx, tx, memberUser); err != nil {
 			return
 		}
 
-		if u := updateUserRecordOnSpaceMemberRemoved(memberUser.Data, request.SpaceID); u != nil {
-			if err = txUpdate(ctx, tx, userRef, []update.Update{u}); err != nil {
-				return err
-			}
+		u := updateUserRecordOnSpaceMemberRemoved(memberUser.Data, request.SpaceID)
+		if err = txUpdate(ctx, tx, memberUser.Record.Key(), []update.Update{u}); err != nil {
+			return err
 		}
 	}
 	return
