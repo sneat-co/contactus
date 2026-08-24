@@ -1,3 +1,13 @@
+## 0.13.7 (2026-08-24)
+
+### 🚀 Features
+
+- **frontend:** migrate to Ionic Framework 9 and Angular 22 ([6026a16](https://github.com/sneat-co/contactus/commit/6026a16))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.13.6 (2026-08-17)
 
 ### 🩹 Fixes
