@@ -1,3 +1,14 @@
+## 0.13.8 (2026-08-24)
+
+### 🩹 Fixes
+
+- align Contactus peers with Sneat 0.26.1 ([0ca0330](https://github.com/sneat-co/contactus/commit/0ca0330))
+- update removed member by user record key ([1262300](https://github.com/sneat-co/contactus/commit/1262300))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.13.7 (2026-08-24)
 
 ### 🚀 Features
