@@ -13,13 +13,12 @@
     "lib": ["es2020", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
-    "baseUrl": ".",
     "paths": {
       "@sneat/extension-contactus-ui": [
         "./libs/extensions/contactus/ui/src/index.ts"
       ],
       "@sneat/extension-contactus": [
-        "libs/extensions/contactus/runtime/src/index.ts"
+        "./libs/extensions/contactus/runtime/src/index.ts"
       ]
     },
     "strict": false,
