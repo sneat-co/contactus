@@ -1,3 +1,14 @@
+## 0.13.9 (2026-08-25)
+
+### 🩹 Fixes
+
+- **frontend:** stabilize app tests and bump @sneat packages to 0.26.4 ([32dc330](https://github.com/sneat-co/contactus/commit/32dc330))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+- Claude Fable 5
+
 ## 0.13.8 (2026-08-24)
 
 ### 🩹 Fixes
