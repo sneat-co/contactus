@@ -1,6 +1,5 @@
 import { Route } from '@angular/router';
-import { AuthGuard } from '@angular/fire/auth-guard';
-import { redirectToLoginIfNotSignedIn } from '@sneat/auth-core';
+import { sneatAuthGuard } from '@sneat/auth-core';
 
 export const appRoutes: Route[] = [
   {
@@ -13,8 +12,7 @@ export const appRoutes: Route[] = [
       import('./home/contactus-home-page.component').then(
         (m) => m.ContactusHomePageComponent,
       ),
-    canActivate: [AuthGuard],
-    data: { authGuardPipe: () => redirectToLoginIfNotSignedIn },
+    canActivate: [sneatAuthGuard],
   },
   {
     // Space-scoped routes host the contactus pages, mirroring sneat-app's
@@ -40,10 +38,9 @@ export const appRoutes: Route[] = [
       import('./my/my-profile-page.component').then(
         (m) => m.MyProfilePageComponent,
       ),
-    canActivate: [AuthGuard],
+    canActivate: [sneatAuthGuard],
     data: {
       title: 'My profile',
-      authGuardPipe: () => redirectToLoginIfNotSignedIn,
     },
   },
 ];

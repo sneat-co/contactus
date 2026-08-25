@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Firestore } from '@angular/fire/firestore';
+import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { SneatUserService } from '@sneat/auth-core';
 import { of } from 'rxjs';
@@ -7,8 +7,8 @@ import { firstValueFrom } from 'rxjs';
 import { ContactService } from './contact-service';
 import { ContactusSpaceService } from './contactus-space.service';
 
-vi.mock('@angular/fire/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@angular/fire/firestore')>();
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
   return {
     ...actual,
     collection: vi.fn().mockReturnValue({}),

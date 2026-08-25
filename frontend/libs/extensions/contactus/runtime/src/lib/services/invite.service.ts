@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Auth, createUserWithEmailAndPassword } from '@angular/fire/auth';
+import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { SneatApiService } from '@sneat/api';
 import { SneatAuthStateService } from '@sneat/auth-core';
 import {
@@ -9,7 +9,7 @@ import {
   IJoinSpaceInfoResponse,
 } from '@sneat/extension-contactus-contract';
 import { excludeEmpty } from '@sneat/core';
-import { ErrorLogger, IErrorLogger } from '@sneat/core';
+import { ErrorLogger, IErrorLogger, SNEAT_FIREBASE_AUTH } from '@sneat/core';
 import { RandomIdService } from '@sneat/random';
 import {
   IAcceptInviteResponse,
@@ -23,7 +23,7 @@ export class InviteService {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly sneatAuthService = inject(SneatAuthStateService);
   private readonly sneatApiService = inject(SneatApiService);
-  private readonly afAuth = inject(Auth);
+  private readonly afAuth = inject(SNEAT_FIREBASE_AUTH);
   private readonly randomService = inject(RandomIdService);
 
   public createInviteForMember(

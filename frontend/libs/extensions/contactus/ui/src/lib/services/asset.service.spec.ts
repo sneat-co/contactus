@@ -1,14 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { Firestore } from '@angular/fire/firestore';
+import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { ISpaceContext } from '@sneat/space-models';
 import { of } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
 import { AssetService } from './asset.service';
 
-vi.mock('@angular/fire/firestore', async (importOriginal) => {
+vi.mock('firebase/firestore', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@angular/fire/firestore')>();
+    await importOriginal<typeof import('firebase/firestore')>();
   return {
     ...actual,
     collection: vi.fn().mockReturnValue({ id: 'space1' }),
