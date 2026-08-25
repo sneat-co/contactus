@@ -1,11 +1,13 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { getStandardSneatProviders } from '@sneat/app';
+import { afterEach, beforeEach, vi } from 'vitest';
 import { contactusAppEnvironmentConfig } from '../environments/environment';
 import { App } from './app';
 
 describe('App', () => {
-  beforeEach(() =>
+  beforeEach(() => {
+    vi.useFakeTimers();
     TestBed.configureTestingModule({
       imports: [App],
       // App extends BaseAppComponent, which injects auth/analytics/etc., so the
@@ -14,8 +16,13 @@ describe('App', () => {
         ...getStandardSneatProviders(contactusAppEnvironmentConfig),
         provideRouter([]),
       ],
-    }),
-  );
+    });
+  });
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
 
   it('creates the root component', () => {
     const fixture = TestBed.createComponent(App);
