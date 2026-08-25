@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
 import { ModalController } from '@ionic/angular';
@@ -10,7 +10,7 @@ describe('SubcontactInputComponent', () => {
   let component: SubcontactInputComponent;
   let fixture: ComponentFixture<SubcontactInputComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [SubcontactInputComponent],
       providers: [
@@ -36,12 +36,13 @@ describe('SubcontactInputComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(SubcontactInputComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

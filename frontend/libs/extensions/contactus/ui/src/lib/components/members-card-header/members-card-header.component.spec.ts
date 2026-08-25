@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { SpaceNavService } from '@sneat/space-services';
 
@@ -8,7 +8,7 @@ describe('MembersCardHeaderComponent', () => {
   let component: MembersCardHeaderComponent;
   let fixture: ComponentFixture<MembersCardHeaderComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MembersCardHeaderComponent],
       providers: [
@@ -23,9 +23,9 @@ describe('MembersCardHeaderComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(MembersCardHeaderComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
@@ -34,6 +34,7 @@ describe('MembersCardHeaderComponent', () => {
       dbo: null,
     });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -11,7 +11,7 @@ describe('ContactsChecklistComponent', () => {
   let component: ContactsChecklistComponent;
   let fixture: ComponentFixture<ContactsChecklistComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ContactsChecklistComponent],
       providers: [
@@ -34,14 +34,15 @@ describe('ContactsChecklistComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactsChecklistComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.componentRef.setInput('$checkedContactIDs', []);
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
@@ -10,7 +10,7 @@ describe('FamilyMembersComponent', () => {
   let component: FamilyMembersComponent;
   let fixture: ComponentFixture<FamilyMembersComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [FamilyMembersComponent],
       providers: [
@@ -30,13 +30,14 @@ describe('FamilyMembersComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(FamilyMembersComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

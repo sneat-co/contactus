@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -10,7 +10,7 @@ describe('ContactEmailsComponent', () => {
   let component: ContactEmailsComponent;
   let fixture: ComponentFixture<ContactEmailsComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ContactEmailsComponent],
       providers: [
@@ -33,9 +33,9 @@ describe('ContactEmailsComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactEmailsComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$contact', {
@@ -44,6 +44,7 @@ describe('ContactEmailsComponent', () => {
       dbo: {},
     });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

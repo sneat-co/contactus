@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
 import { ClassName } from '@sneat/ui';
@@ -10,7 +10,7 @@ describe('NewPetFormComponent', () => {
   let component: NewPetFormComponent;
   let fixture: ComponentFixture<NewPetFormComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [NewPetFormComponent],
       providers: [
@@ -30,9 +30,9 @@ describe('NewPetFormComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(NewPetFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
@@ -42,6 +42,7 @@ describe('NewPetFormComponent', () => {
       dbo: { type: 'animal' },
     });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { SpaceMemberPageComponent } from './space-member-page.component';
 import { provideContactusMocks } from '../../../testing/test-utils';
@@ -20,7 +20,7 @@ describe('SpaceMemberPageComponent', () => {
   let contactService: { removeSpaceMember: ReturnType<typeof vi.fn> };
   let navController: { pop: ReturnType<typeof vi.fn> };
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     contactService = { removeSpaceMember: vi.fn(() => of(undefined)) };
     navController = { pop: vi.fn(() => Promise.resolve(true)) };
     await TestBed.configureTestingModule({
@@ -42,14 +42,22 @@ describe('SpaceMemberPageComponent', () => {
         },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(SpaceMemberPageComponent);
     component = fixture.componentInstance;
     testable = component as unknown as ITestable;
+    // Let the component's own ngOnInit (route-param tracking) settle first —
+    // it resets $spaceRef from the (route-less) mocked ActivatedRoute. Only
+    // then apply the test's explicit space/member context so it's the value
+    // that sticks.
+    fixture.detectChanges();
+    await fixture.whenStable();
     testable.$spaceRef.set({ id: 'space1' });
     testable.memberContext = { id: 'm1', brief: { title: 'Bob' } };
+    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

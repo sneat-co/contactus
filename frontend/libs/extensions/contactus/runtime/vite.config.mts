@@ -14,7 +14,6 @@ export default defineConfig(() => ({
       '@angular/router',
       '@angular/fire',
       'rxjs',
-      'zone.js',
     ],
   },
   plugins: [

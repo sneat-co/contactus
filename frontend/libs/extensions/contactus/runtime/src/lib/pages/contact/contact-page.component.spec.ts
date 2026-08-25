@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ContactPageComponent } from './contact-page.component';
 import { provideContactusMocks } from '../../testing/test-utils';
@@ -34,7 +34,7 @@ describe('CommuneContactPage', () => {
   const setSpace = (id: string) => testable.$spaceRef.set({ id });
   const setContact = (v: unknown) => testable.$item.set(v);
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     contactService = {
       updateContact: vi.fn(() => of(undefined)),
       deleteContact: vi.fn(() => of(undefined)),
@@ -62,13 +62,21 @@ describe('CommuneContactPage', () => {
         },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactPageComponent);
     component = fixture.componentInstance;
     testable = component as unknown as ITestable;
+    // Let the component's own ngOnInit (route-param tracking) settle first —
+    // it resets $spaceRef from the (route-less) mocked ActivatedRoute. Only
+    // then apply the test's explicit space context so it's the value that
+    // sticks.
+    fixture.detectChanges();
+    await fixture.whenStable();
     setSpace('space1');
+    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

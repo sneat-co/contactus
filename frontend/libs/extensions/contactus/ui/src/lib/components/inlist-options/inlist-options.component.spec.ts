@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 
 import { InlistOptionsComponent, Option } from './inlist-options.component';
@@ -7,7 +7,7 @@ describe('InlistOptionsComponent', () => {
   let component: InlistOptionsComponent;
   let fixture: ComponentFixture<InlistOptionsComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [InlistOptionsComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -16,12 +16,13 @@ describe('InlistOptionsComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(InlistOptionsComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

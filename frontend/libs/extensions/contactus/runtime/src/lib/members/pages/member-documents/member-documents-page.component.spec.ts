@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { MemberDocumentsPageComponent } from './member-documents-page.component';
 import { provideContactusMocks } from '../../../testing/test-utils';
@@ -8,7 +8,7 @@ describe('MemberDocumentsPage', () => {
   let component: MemberDocumentsPageComponent;
   let fixture: ComponentFixture<MemberDocumentsPageComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MemberDocumentsPageComponent],
       providers: [provideContactusMocks()],
@@ -18,11 +18,13 @@ describe('MemberDocumentsPage', () => {
         set: { imports: [], providers: [] },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(MemberDocumentsPageComponent);
     component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

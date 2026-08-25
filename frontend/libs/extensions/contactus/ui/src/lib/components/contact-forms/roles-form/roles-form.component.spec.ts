@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ErrorLogger } from '@sneat/core';
@@ -11,7 +11,7 @@ describe('RolesFormComponent', () => {
   let component: RolesFormComponent;
   let fixture: ComponentFixture<RolesFormComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [RolesFormComponent, NoopAnimationsModule],
       providers: [
@@ -31,13 +31,14 @@ describe('RolesFormComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(RolesFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {
