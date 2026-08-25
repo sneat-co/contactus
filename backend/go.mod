@@ -1,6 +1,8 @@
 module github.com/sneat-co/contactus/backend
 
-go 1.27.0
+go 1.26
+
+toolchain go1.27.0
 
 require (
 	github.com/dal-go/dalgo v0.64.6
