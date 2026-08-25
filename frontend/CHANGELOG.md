@@ -1,3 +1,31 @@
+## 0.14.0 (2026-08-25)
+
+### 🚀 Features
+
+- ⚠️  remove @angular/fire, migrate to sneat-libs 0.27.0 ([3ee4c6d](https://github.com/sneat-co/contactus/commit/3ee4c6d))
+
+### ⚠️  Breaking Changes
+
+- remove @angular/fire, migrate to sneat-libs 0.27.0  ([3ee4c6d](https://github.com/sneat-co/contactus/commit/3ee4c6d))
+  @sneat/extension-contactus and @sneat/extension-contactus-ui
+  drop the @angular/fire peer entirely, add a `firebase` peer, and raise every
+  internal @sneat/* peer floor to ^0.27.0 (^0.26.3 -> excluded by sneat-libs
+  0.27.0's own peer widening). Consumers must be on sneat-libs ^0.27.0 and
+  @angular/fire-free before upgrading past this release; contactus-ui's
+  previously published 0.13.x builds silently NullInjectorError against
+  sneat-libs 0.27.0's Firestore token (different DI identity), which is why
+  this repo publishes first in the fleet wave.
+  Validation: `pnpm why -r @angular/fire` empty; lint/test/build green across
+  ext-contactus-runtime, ext-contactus-ui and contactus-app (453/453 tests,
+  0 skipped, same it() counts as before per touched spec file); dist bundles
+  grepped clean of `@angular/fire` import statements; dist peerDependencies
+  confirmed floor-raised.
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+- Claude Fable 5
+
 ## 0.13.9 (2026-08-25)
 
 ### 🩹 Fixes
