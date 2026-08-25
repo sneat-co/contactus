@@ -1,5 +1,5 @@
 import { Injectable, Injector, inject } from '@angular/core';
-import { Firestore as AngularFirestore } from '@angular/fire/firestore';
+import { Firestore as AngularFirestore } from 'firebase/firestore';
 import { IFilter, SneatApiService } from '@sneat/api';
 import { SneatUserService } from '@sneat/auth-core';
 import { IIdAndBriefAndOptionalDbo, ISpaceRef } from '@sneat/core';

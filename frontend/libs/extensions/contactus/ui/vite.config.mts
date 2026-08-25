@@ -12,7 +12,7 @@ export default defineConfig(() => ({
       '@angular/platform-browser',
       '@angular/platform-browser-dynamic',
       '@angular/router',
-      '@angular/fire',
+      'firebase',
       'rxjs',
     ],
   },
@@ -36,7 +36,7 @@ export default defineConfig(() => ({
       deps: {
         inline: [
           '@ionic/angular',
-          '@angular/fire',
+          'firebase',
           /@angular\//,
           /@stencil\//,
           /@ionic/,

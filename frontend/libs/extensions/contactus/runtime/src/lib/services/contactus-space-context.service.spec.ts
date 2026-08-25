@@ -4,10 +4,10 @@ import { SneatUserService } from '@sneat/auth-core';
 import { of, Subject } from 'rxjs';
 import { ContactusSpaceContextService } from './contactus-space-context.service';
 import { ContactusSpaceService } from './contactus-space.service';
-import { Firestore } from '@angular/fire/firestore';
+import { Firestore } from 'firebase/firestore';
 
-vi.mock('@angular/fire/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@angular/fire/firestore')>();
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
   return {
     ...actual,
     collection: vi.fn().mockReturnValue({}),

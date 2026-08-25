@@ -1,8 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { Auth } from '@angular/fire/auth';
 import { SneatApiService } from '@sneat/api';
 import { SneatAuthStateService } from '@sneat/auth-core';
-import { ErrorLogger } from '@sneat/core';
+import { ErrorLogger, SNEAT_FIREBASE_AUTH } from '@sneat/core';
 import { RandomIdService } from '@sneat/random';
 import { of } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
@@ -38,7 +37,7 @@ describe('InviteService', () => {
           },
         },
         {
-          provide: Auth,
+          provide: SNEAT_FIREBASE_AUTH,
           useValue: {},
         },
         {
