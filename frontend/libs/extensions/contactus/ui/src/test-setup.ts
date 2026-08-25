@@ -4,16 +4,17 @@
 // `@sneat/core/testing` harness. That subpath is not part of the published
 // `@sneat/core` package, so on extraction we inline the parts the specs need:
 //  1. initialise the Angular testing environment (TestBed) via Analog's
-//     setup-testbed (zone-based, matching the libs' zone.js runtime), and
+//     setup-testbed (zoneless, no zone.js runtime), and
 //  2. install the jsdom shims that stop Ionic/Stencil from throwing on asset
 //     loading (`URL`, `matchMedia`, `CSSStyleSheet`, `document.baseURI`).
 // The specs supply their own service mocks via `TestBed.configureTestingModule`,
 // so no global Sneat provider mocks are required here.
+// No `waitForAsync`, no `fakeAsync`, no `tick()` — specs use plain `async` and
+// `await fixture.whenStable()` to settle change detection.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import '@analogjs/vitest-angular/setup-zone';
 import { setupTestBed } from '@analogjs/vitest-angular/setup-testbed';
 
-setupTestBed({ zoneless: false });
+setupTestBed({ zoneless: true });
 
 if (typeof window !== 'undefined') {
   const OriginalURL = (window as any).URL;

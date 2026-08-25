@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NavController } from '@ionic/angular';
 import { of, throwError } from 'rxjs';
 
@@ -16,6 +16,7 @@ interface ITestable {
   contactusSpace?: unknown;
   personFormComponent?: unknown;
   personRequirements: Record<string, unknown>;
+  $isSubmitting(): boolean;
 }
 
 describe('NewMemberFormComponent', () => {
@@ -41,7 +42,7 @@ describe('NewMemberFormComponent', () => {
     testable.personFormComponent = {};
   };
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     memberService = { createMember: vi.fn(() => of({ id: 'm1' })) };
     navController = { pop: vi.fn(() => Promise.resolve(true)) };
     spaceNav = {
@@ -74,7 +75,9 @@ describe('NewMemberFormComponent', () => {
       { id: 'test-space', type: 'family' },
       { type: 'person', gender: 'unknown' },
     );
-  }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
 
   it('should create', () => {
     expect(component).toBeTruthy();
@@ -185,6 +188,27 @@ describe('NewMemberFormComponent', () => {
         (component as unknown as { addMemberForm: { enabled: boolean } })
           .addMemberForm.enabled,
       ).toBe(true);
+    });
+
+    it('clears the submitting flag 1s after a create error', async () => {
+      vi.useFakeTimers();
+      try {
+        memberService.createMember.mockReturnValue(
+          throwError(() => new Error('boom')),
+        );
+        setInputs(
+          { id: 'fam1', type: 'family' },
+          { type: 'person', ageGroup: 'adult', gender: 'male', names: {} },
+        );
+        testable.personRequirements = {};
+        testable.contactusSpace = { dbo: { contacts: {} } };
+        testable.submit();
+        expect(testable.$isSubmitting()).toBe(true);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(testable.$isSubmitting()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('pops the nav stack on success when there is nav history', async () => {

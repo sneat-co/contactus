@@ -1,6 +1,6 @@
 import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ErrorLogger } from '@sneat/core';
 
 import { ContactsListItemComponent } from './contacts-list-item.component';
@@ -23,7 +23,7 @@ describe('ContactListItemComponent', () => {
     space = { id: 'test-space' };
   }
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [MockComponent],
       providers: [
@@ -44,12 +44,13 @@ describe('ContactListItemComponent', () => {
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     }).compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(MockComponent);
     component = fixture.debugElement.children[0].componentInstance;
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

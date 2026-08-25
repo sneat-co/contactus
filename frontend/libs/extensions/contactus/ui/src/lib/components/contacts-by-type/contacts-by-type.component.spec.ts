@@ -1,6 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { CONTACT_NAV_SERVICE } from '@sneat/extension-contactus-contract';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
 import { Subject } from 'rxjs';
@@ -25,7 +25,7 @@ describe('ContactsFamilyComponent', () => {
     { id: 'c1', brief: { title: 'Bob', roles: ['parent'] }, isChecked: false },
   ];
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     contactNav = { goNewContactPage: vi.fn() };
     await TestBed.configureTestingModule({
       imports: [ContactsByTypeComponent, NoopAnimationsModule],
@@ -45,9 +45,9 @@ describe('ContactsFamilyComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactsByTypeComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
@@ -55,6 +55,7 @@ describe('ContactsFamilyComponent', () => {
     fixture.componentRef.setInput('$contacts', contacts);
     fixture.componentRef.setInput('$filter', '');
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

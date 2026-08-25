@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -12,7 +12,7 @@ describe('NewCompanyFormComponent', () => {
   let component: NewCompanyFormComponent;
   let fixture: ComponentFixture<NewCompanyFormComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [NewCompanyFormComponent],
       providers: [
@@ -33,9 +33,9 @@ describe('NewCompanyFormComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(NewCompanyFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
@@ -45,6 +45,7 @@ describe('NewCompanyFormComponent', () => {
       dbo: { type: 'company' },
     });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

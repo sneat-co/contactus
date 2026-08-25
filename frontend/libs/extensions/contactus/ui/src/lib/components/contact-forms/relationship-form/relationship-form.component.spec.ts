@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ErrorLogger } from '@sneat/core';
@@ -13,7 +13,7 @@ describe('RelationshipFormComponent', () => {
   let component: RelationshipFormComponent;
   let fixture: ComponentFixture<RelationshipFormComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [RelationshipFormComponent, NoopAnimationsModule],
       providers: [
@@ -38,9 +38,9 @@ describe('RelationshipFormComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(RelationshipFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
@@ -48,6 +48,7 @@ describe('RelationshipFormComponent', () => {
     fixture.componentRef.setInput('$relatedTo', undefined);
     fixture.componentRef.setInput('$relationshipOptions', []);
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

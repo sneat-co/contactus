@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -12,7 +12,7 @@ describe('InlistAgeGroupComponent', () => {
   let component: InlistAgeGroupComponent;
   let fixture: ComponentFixture<InlistAgeGroupComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [InlistAgeGroupComponent],
       providers: [
@@ -33,13 +33,14 @@ describe('InlistAgeGroupComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(InlistAgeGroupComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

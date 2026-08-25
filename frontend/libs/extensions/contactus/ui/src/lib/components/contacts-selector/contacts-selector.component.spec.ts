@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACTUS_SPACE_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -13,7 +13,7 @@ describe('ContactsSelectorComponent', () => {
   let component: ContactsSelectorComponent;
   let fixture: ComponentFixture<ContactsSelectorComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ContactsSelectorComponent],
       providers: [
@@ -51,13 +51,14 @@ describe('ContactsSelectorComponent', () => {
         set: { imports: [], template: '', providers: [] },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactsSelectorComponent);
     component = fixture.componentInstance;
     component.space = { id: 'test-space' };
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

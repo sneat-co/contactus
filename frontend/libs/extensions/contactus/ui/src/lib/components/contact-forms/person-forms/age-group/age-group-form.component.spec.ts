@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 
@@ -8,7 +8,7 @@ describe('AgeGroupFormComponent', () => {
   let component: AgeGroupFormComponent;
   let fixture: ComponentFixture<AgeGroupFormComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [AgeGroupFormComponent, NoopAnimationsModule],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -17,13 +17,14 @@ describe('AgeGroupFormComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(AgeGroupFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$ageGroup', undefined);
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

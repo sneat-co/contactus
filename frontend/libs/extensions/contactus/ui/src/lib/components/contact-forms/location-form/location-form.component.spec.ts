@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -11,7 +11,7 @@ describe('LocationFormComponent', () => {
   let fixture: ComponentFixture<LocationFormComponent>;
   let contactService: { createContact: ReturnType<typeof vi.fn> };
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     contactService = { createContact: vi.fn(() => of({ id: 'c1' })) };
     await TestBed.configureTestingModule({
       imports: [LocationFormComponent],
@@ -31,13 +31,14 @@ describe('LocationFormComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(LocationFormComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

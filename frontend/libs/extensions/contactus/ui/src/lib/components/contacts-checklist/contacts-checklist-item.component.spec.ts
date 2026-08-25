@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 
 import { ContactsChecklistItemComponent } from './contacts-checklist-item.component';
@@ -7,7 +7,7 @@ describe('ContactsChecklistItemComponent', () => {
   let component: ContactsChecklistItemComponent;
   let fixture: ComponentFixture<ContactsChecklistItemComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ContactsChecklistItemComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -16,9 +16,9 @@ describe('ContactsChecklistItemComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactsChecklistItemComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$contact', { id: 'test', brief: {} });
@@ -26,6 +26,7 @@ describe('ContactsChecklistItemComponent', () => {
     fixture.componentRef.setInput('$checkedInProgress', []);
     fixture.componentRef.setInput('$uncheckedInProgress', []);
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

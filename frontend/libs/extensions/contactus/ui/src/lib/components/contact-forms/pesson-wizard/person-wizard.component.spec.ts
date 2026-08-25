@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ErrorLogger } from '@sneat/core';
@@ -13,7 +13,7 @@ describe('PersonWizardComponent', () => {
   let component: PersonWizardComponent;
   let fixture: ComponentFixture<PersonWizardComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [PersonWizardComponent, NoopAnimationsModule],
       providers: [
@@ -37,9 +37,9 @@ describe('PersonWizardComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(PersonWizardComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
@@ -50,6 +50,7 @@ describe('PersonWizardComponent', () => {
     });
     fixture.componentRef.setInput('$fields', {});
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

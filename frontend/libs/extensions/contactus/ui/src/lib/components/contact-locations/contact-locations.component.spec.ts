@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA, SimpleChange } from '@angular/core';
 
 import { ContactLocationsComponent } from './contact-locations.component';
@@ -7,7 +7,7 @@ describe('ContactLocationsComponent', () => {
   let component: ContactLocationsComponent;
   let fixture: ComponentFixture<ContactLocationsComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ContactLocationsComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -16,13 +16,14 @@ describe('ContactLocationsComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactLocationsComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { IRelatedItem } from '@sneat/dto';
 
@@ -8,7 +8,7 @@ describe('RelatedAsComponent', () => {
   let component: RelatedAsComponent;
   let fixture: ComponentFixture<RelatedAsComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [RelatedAsComponent],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -17,9 +17,9 @@ describe('RelatedAsComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(RelatedAsComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$spaceRef', { id: 'test-space' });
@@ -28,6 +28,7 @@ describe('RelatedAsComponent', () => {
     fixture.componentRef.setInput('$collectionID', 'contacts');
     fixture.componentRef.setInput('$relatedTo', { title: 'Test', related: {} });
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

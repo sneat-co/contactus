@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   CONTACT_SERVICE,
   CONTACTUS_NAV_SERVICE,
@@ -23,7 +23,7 @@ describe('MembersListComponent', () => {
   let component: MembersListComponent;
   let fixture: ComponentFixture<MembersListComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [
         MembersListComponent,
@@ -74,7 +74,8 @@ describe('MembersListComponent', () => {
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.componentRef.setInput('$members', []);
     fixture.detectChanges();
-  }));
+    await fixture.whenStable();
+  });
 
   it('should create', () => {
     expect(component).toBeTruthy();

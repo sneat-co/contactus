@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
 import { ModalController } from '@ionic/angular';
@@ -10,7 +10,7 @@ describe('ContactsSelectorInputComponent', () => {
   let component: ContactsSelectorInputComponent;
   let fixture: ComponentFixture<ContactsSelectorInputComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [ContactsSelectorInputComponent],
       providers: [
@@ -36,15 +36,16 @@ describe('ContactsSelectorInputComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(ContactsSelectorInputComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$space', { id: 'test-space' });
     fixture.componentRef.setInput('$contacts', []);
     fixture.componentRef.setInput('$selectedContacts', []);
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

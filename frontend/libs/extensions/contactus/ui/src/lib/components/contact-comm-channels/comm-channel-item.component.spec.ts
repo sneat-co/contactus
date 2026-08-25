@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ErrorLogger } from '@sneat/core';
@@ -11,7 +11,7 @@ describe('CommChannelItemComponent', () => {
   let component: CommChannelItemComponent;
   let fixture: ComponentFixture<CommChannelItemComponent>;
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [CommChannelItemComponent],
       providers: [
@@ -37,9 +37,9 @@ describe('CommChannelItemComponent', () => {
         set: { imports: [], template: '' },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(CommChannelItemComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('$channelType', 'email');
@@ -48,6 +48,7 @@ describe('CommChannelItemComponent', () => {
     fixture.componentRef.setInput('$spaceID', 'test-space');
     fixture.componentRef.setInput('$lines', 'full');
     fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {

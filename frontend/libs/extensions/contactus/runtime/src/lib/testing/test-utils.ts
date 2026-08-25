@@ -27,6 +27,15 @@ export const mockContactusSpaceService = {
   watchContactBriefs: vi.fn(() => of([])),
 };
 
+// Zoneless TestBed runs each fixture's ngOnInit (and the $spaceID effect it
+// wires up) as soon as the fixture settles, which schedules
+// SpaceBaseComponent's subscribeForSpaceChanges() a tick later. Under the old
+// zone.js setup that path never ran in these specs (nothing forced an initial
+// CD pass), so the mock never needed a watchSpace(); now it does.
+export const mockSpaceService = {
+  watchSpace: vi.fn(() => of({})),
+};
+
 export const mockSneatUserService = {
   user$: of({}),
   userState: of({}),
@@ -76,7 +85,7 @@ export function provideContactusMocks(): Provider[] {
       useValue: { navigateForwardToSpacePage: vi.fn() },
     },
     { provide: NgModulePreloaderService, useValue: { preload: vi.fn() } },
-    { provide: SpaceService, useValue: {} },
+    { provide: SpaceService, useValue: mockSpaceService },
     {
       provide: SneatAuthStateService,
       useValue: {

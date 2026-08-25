@@ -1,5 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { NewLocationPageComponent } from './new-location-page.component';
 import { provideContactusMocks } from '../../testing/test-utils';
@@ -19,7 +19,7 @@ describe('NewLocationPageComponent', () => {
   let fixture: ComponentFixture<NewLocationPageComponent>;
   let navController: { navigateBack: ReturnType<typeof vi.fn> };
 
-  beforeEach(waitForAsync(async () => {
+  beforeEach(async () => {
     navController = { navigateBack: vi.fn(() => Promise.resolve(true)) };
     await TestBed.configureTestingModule({
       imports: [NewLocationPageComponent],
@@ -34,12 +34,14 @@ describe('NewLocationPageComponent', () => {
         },
       })
       .compileComponents();
-  }));
+  });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     fixture = TestBed.createComponent(NewLocationPageComponent);
     component = fixture.componentInstance;
     testable = component as unknown as ITestable;
+    fixture.detectChanges();
+    await fixture.whenStable();
   });
 
   it('should create', () => {
