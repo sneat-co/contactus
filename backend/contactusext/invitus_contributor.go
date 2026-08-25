@@ -84,10 +84,20 @@ func (s *spaceContactsSession) SpaceModuleRecordError() error {
 }
 
 func (s *spaceContactsSession) AppendSpaceModuleUpdates(updates ...update.Update) {
+	if len(updates) > 0 {
+		s.params.SpaceModuleEntry.Record.MarkAsChanged()
+	}
 	s.params.SpaceModuleUpdates = append(s.params.SpaceModuleUpdates, updates...)
 }
 
 func (s *spaceContactsSession) AppendSpaceUpdates(updates ...update.Update) {
+	// The space worker refuses to apply queued updates to a record that is not
+	// marked as changed — claiming an invite died on exactly this when adding
+	// the invitee's userID to the space ("space record should be marked as
+	// changed before applying updates").
+	if len(updates) > 0 {
+		s.params.Space.Record.MarkAsChanged()
+	}
 	s.params.SpaceUpdates = append(s.params.SpaceUpdates, updates...)
 }
 
