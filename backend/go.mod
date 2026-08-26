@@ -1,13 +1,13 @@
 module github.com/sneat-co/contactus/backend
 
-go 1.26
+go 1.26.0
 
 toolchain go1.27.0
 
 require (
 	github.com/dal-go/dalgo v0.66.0
-	github.com/sneat-co/ext-contactus/backend v0.1.7
-	github.com/sneat-co/sneat-core-modules v0.65.10
+	github.com/sneat-co/sneat-core-modules v0.65.13
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3
 	github.com/sneat-co/sneat-go-core v0.66.3
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.3

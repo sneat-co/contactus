@@ -3,7 +3,7 @@ package dal4contactus
 import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"

@@ -1,7 +1,7 @@
 package dto4contactus
 
 import (
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/strongo/strongoapp/with"
 	"github.com/strongo/validation"
 )

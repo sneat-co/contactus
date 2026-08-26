@@ -3,7 +3,7 @@ package checks4contactus
 import (
 	"slices"
 
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 )
 
 func IsSpaceMember(roles []string) bool {

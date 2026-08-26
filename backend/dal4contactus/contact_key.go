@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 
 	"github.com/dal-go/record"
