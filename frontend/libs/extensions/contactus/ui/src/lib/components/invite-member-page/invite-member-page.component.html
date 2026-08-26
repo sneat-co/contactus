@@ -1,0 +1,117 @@
+<ion-header>
+  <ion-toolbar color="light">
+    <ion-buttons slot="start">
+      <ion-back-button [text]="null" [defaultHref]="$defaultBackUrl()" />
+    </ion-buttons>
+    <ion-title
+      >✉️ Invite {{ $role() }}
+      @if ($space().brief?.title) {
+        &#64; {{ $space().brief?.title }}
+      }
+    </ion-title>
+    <ion-buttons slot="end">
+      <ion-menu-button menu="mainMenu" />
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content>
+  @if ($link(); as link) {
+    <ion-card class="last-child-no-border">
+      <ion-item color="divider" lines="full">
+        <ion-label color="medium">Invite link is ready</ion-label>
+      </ion-item>
+      @if ($emailedTo(); as emailedTo) {
+        <ion-item lines="full">
+          <ion-text color="success"
+            >The invite has been emailed to {{ emailedTo }}. You can also share
+            the link directly:</ion-text
+          >
+        </ion-item>
+      }
+      <ion-item lines="full">
+        <ion-label class="ion-text-wrap">
+          <ion-text color="medium">
+            Share this link with {{ firstName || 'the ' + $role() }} —
+            opening it lets them join as a {{ $role() }}:
+          </ion-text>
+          <p style="word-break: break-all">
+            <code>{{ link }}</code>
+          </p>
+        </ion-label>
+      </ion-item>
+      <ion-item lines="none">
+        <ion-button (click)="copyLink()" size="default">
+          <ion-icon name="copy-outline" slot="start" />
+          {{ $copied() ? 'Copied!' : 'Copy link' }}
+        </ion-button>
+        @if (canShare) {
+          <ion-button (click)="shareLink()" size="default" fill="outline">
+            <ion-icon name="share-outline" slot="start" />
+            Share
+          </ion-button>
+        }
+        <ion-button
+          (click)="inviteAnother()"
+          size="default"
+          fill="clear"
+          slot="end"
+        >
+          Invite another
+        </ion-button>
+      </ion-item>
+    </ion-card>
+  } @else {
+    <ion-card class="last-child-no-border">
+      <ion-item>
+        <ion-input
+          label="First name"
+          labelPlacement="floating"
+          placeholder="e.g. Pat"
+          [(ngModel)]="firstName"
+          [disabled]="$busy()"
+        />
+      </ion-item>
+      <ion-item>
+        <ion-input
+          label="Last name (optional)"
+          labelPlacement="floating"
+          [(ngModel)]="lastName"
+          [disabled]="$busy()"
+        />
+      </ion-item>
+      <ion-item>
+        <ion-input
+          label="Email (optional — we'll email the invite)"
+          labelPlacement="floating"
+          type="email"
+          [(ngModel)]="email"
+          [disabled]="$busy()"
+        />
+      </ion-item>
+      <ion-item>
+        <ion-textarea
+          label="Message (optional)"
+          labelPlacement="floating"
+          [autoGrow]="true"
+          [(ngModel)]="message"
+          [disabled]="$busy()"
+        />
+      </ion-item>
+      @if ($error(); as error) {
+        <ion-item lines="none">
+          <ion-text color="danger">{{ error }}</ion-text>
+        </ion-item>
+      }
+      <ion-item lines="none">
+        <ion-button
+          (click)="create()"
+          [disabled]="!firstName.trim() || $busy()"
+          size="default"
+        >
+          {{ $busy() ? 'Creating…' : 'Create invite link' }}
+        </ion-button>
+      </ion-item>
+    </ion-card>
+  }
+</ion-content>

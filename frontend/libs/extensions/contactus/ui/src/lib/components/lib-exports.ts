@@ -27,3 +27,5 @@ export * from './shared-with';
 export * from './invite-links/invite-links.component';
 export * from './members-as-badges';
 export * from './address-form';
+export * from './invite-member-page/invite-member-page.component';
+export * from './join-space-page/join-space-page.component';
