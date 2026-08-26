@@ -5,8 +5,8 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 

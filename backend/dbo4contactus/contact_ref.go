@@ -1,8 +1,8 @@
 package dbo4contactus
 
 import (
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
 

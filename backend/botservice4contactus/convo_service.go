@@ -10,9 +10,9 @@ import (
 
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/contactus/backend/facade4contactus"
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
-	"github.com/sneat-co/ext-contactus/backend/contract4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"

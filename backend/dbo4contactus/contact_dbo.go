@@ -3,8 +3,8 @@ package dbo4contactus
 import (
 	"fmt"
 
-	"github.com/sneat-co/ext-contactus/backend/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/strongo/strongoapp/with"
 )
 
