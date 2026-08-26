@@ -9,7 +9,7 @@ require (
 	github.com/sneat-co/ext-contactus/backend v0.1.7
 	github.com/sneat-co/sneat-core-modules v0.59.5
 	github.com/sneat-co/sneat-go-core v0.63.1
-	github.com/stretchr/testify v1.11.1
+	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.3
 	github.com/strongo/logus v0.4.1
 	github.com/strongo/slice v0.3.5
@@ -17,6 +17,8 @@ require (
 	github.com/strongo/validation v0.0.10
 	go.uber.org/mock v0.6.0
 )
+
+require go.yaml.in/yaml/v3 v3.0.5 // indirect
 
 require (
 	github.com/RoaringBitmap/roaring/v2 v2.24.0 // indirect
