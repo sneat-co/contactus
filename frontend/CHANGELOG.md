@@ -1,3 +1,18 @@
+## 0.14.1 (2026-08-26)
+
+### 🚀 Features
+
+- **ui:** member-invite + join pages, extracted from sneat.club ([854f23b](https://github.com/sneat-co/contactus/commit/854f23b))
+
+### 🩹 Fixes
+
+- **release:** let nx release own the package versions ([f05a048](https://github.com/sneat-co/contactus/commit/f05a048))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5
+
 ## 0.14.0 (2026-08-25)
 
 ### 🚀 Features
