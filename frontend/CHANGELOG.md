@@ -1,3 +1,13 @@
+## 0.14.2 (2026-08-26)
+
+### 🩹 Fixes
+
+- **ui:** never leave the join page spinning on an empty invite response ([4a4587d](https://github.com/sneat-co/contactus/commit/4a4587d))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.1 (2026-08-26)
 
 ### 🚀 Features
