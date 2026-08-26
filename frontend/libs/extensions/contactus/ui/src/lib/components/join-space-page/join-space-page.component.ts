@@ -48,6 +48,9 @@ interface IJoinInfo {
   };
 }
 
+const NOT_FOUND =
+  'We could not find this invite. It may have been withdrawn or already used.';
+
 /**
  * The landing for an invite link: /join/:spaceType?id=<inviteID>#pin=<pin>.
  *
@@ -145,11 +148,14 @@ export class JoinSpacePageComponent {
         pin: this.pin,
       })
       .subscribe({
-        next: (info) => this.$info.set(info),
-        error: () =>
-          this.$loadError.set(
-            'We could not find this invite. It may have been withdrawn or already used.',
-          ),
+        // A success with no usable payload is still a dead end for the
+        // invitee: the API answered HTTP 200 with an EMPTY body for unknown
+        // invites (sneat-core-modules#174), which left this page spinning on
+        // "Loading your invite…" forever. Never trust 200 alone — the page
+        // has something to show only once it has a spaceID.
+        next: (info) =>
+          info?.spaceID ? this.$info.set(info) : this.$loadError.set(NOT_FOUND),
+        error: () => this.$loadError.set(NOT_FOUND),
       });
   }
 
