@@ -7,7 +7,7 @@ toolchain go1.27.0
 require (
 	github.com/dal-go/dalgo v0.66.0
 	github.com/sneat-co/ext-contactus/backend v0.1.7
-	github.com/sneat-co/sneat-core-modules v0.65.8-0.20260826092413-99850d37bd84
+	github.com/sneat-co/sneat-core-modules v0.65.10
 	github.com/sneat-co/sneat-go-core v0.66.3
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.3

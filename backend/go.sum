@@ -24,6 +24,10 @@ github.com/sneat-co/ext-contactus/backend v0.1.7 h1:dnXn+3BOpVBTNW2E9GUOZFgVmpnf
 github.com/sneat-co/ext-contactus/backend v0.1.7/go.mod h1:YFOGBI3FvOC/ZBFY9Du1BJbgu4EGK/nmZusBVDm2giA=
 github.com/sneat-co/sneat-core-modules v0.65.8-0.20260826092413-99850d37bd84 h1:cqgF/rQdK8dCjOjDx7HcditEQzmysYr9FGumriE02lM=
 github.com/sneat-co/sneat-core-modules v0.65.8-0.20260826092413-99850d37bd84/go.mod h1:ncTefV2TnxpVg188XGSACuqynE4uYX6n1zij0/2WSbw=
+github.com/sneat-co/sneat-core-modules v0.65.9 h1:m8OblUu9rK0TCWyFE9TOaGFjmoMQjjwBLRS64yGLJK4=
+github.com/sneat-co/sneat-core-modules v0.65.9/go.mod h1:ncTefV2TnxpVg188XGSACuqynE4uYX6n1zij0/2WSbw=
+github.com/sneat-co/sneat-core-modules v0.65.10 h1:C2j8cYnyNClrhs5Ie+phZwIIyCZR212zCaOz53PMu3U=
+github.com/sneat-co/sneat-core-modules v0.65.10/go.mod h1:ncTefV2TnxpVg188XGSACuqynE4uYX6n1zij0/2WSbw=
 github.com/sneat-co/sneat-go-core v0.66.3 h1:7B4oCabugaJzTk3kvuooVccL8TMGnt16PBXvsOplXhY=
 github.com/sneat-co/sneat-go-core v0.66.3/go.mod h1:FMF4JqcTTETssvYlHfTYo5lfQZTNGdDm0yaAqoeGrmE=
 github.com/sneat-co/sneat-translations v0.10.1 h1:1CdSaIzr9ZfnBxynWIVb4rROr/XIpp1ZYI7IoM6FC2k=
