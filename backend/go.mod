@@ -40,5 +40,3 @@ require (
 	github.com/strongo/random v0.0.1 // indirect
 	golang.org/x/crypto v0.55.0 // indirect
 )
-
-replace github.com/sneat-co/sneat-core-modules => /Users/alex/.wb/worktrees/fix-set-user-country-read-after-write/sneat-co/sneat-core-modules
