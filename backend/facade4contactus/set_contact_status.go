@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
@@ -30,54 +31,93 @@ func SetContactsStatus(ctx facade.ContextWithUser, request dto4contactus.SetCont
 	return nil
 }
 
+// setContactsStatusTxWorker changes the status of every requested contact
+// (plus each one's descendant cascade) inside a single transaction.
+//
+// Firestore transactions reject any read that happens after a write. The
+// previous implementation looped per contact ID, reading that contact and its
+// descendants and then writing its status update before moving to the next
+// ID — safe only for a single-element request, since from the second
+// iteration onward every read followed the prior iteration's write. This is
+// restructured into a read-only collect phase (every read, for every
+// requested ID) followed by a write-only apply phase (a single batched
+// update), so the ordering holds no matter how many contact IDs are
+// requested. See sneat-co/debtus PR #92 (collectAggregatesForCancellation /
+// applyAggregatesForCancellation) for the same shape.
 func setContactsStatusTxWorker(
 	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
 	contactIDs []string, status string,
 ) (err error) {
-	for _, contactID := range contactIDs {
-		if err := setContactStatusTxWorker(ctx, tx, params, contactID, status); err != nil {
-			return fmt.Errorf("failed to set status for contact id=[%s]: %w", contactID, err)
-		}
-	}
-	return nil
-}
-
-func setContactStatusTxWorker(
-	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
-	contactID string, status string,
-) (err error) {
-	contact := dal4contactus.NewContactEntry(params.Space.ID, contactID)
-	if err = tx.Get(ctx, contact.Record); err != nil {
-		return fmt.Errorf("failed to get contact record: %w", err)
-	}
-
 	// The space module record (contacts brief) must be retrieved from the
 	// database before we can query params.SpaceModuleEntry.Record.Exists() or
 	// apply updates to it; without this it panics ("check if record exists
-	// before it was retrieved").
+	// before it was retrieved"). Read it once, up front, alongside every
+	// other read this function performs.
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return fmt.Errorf("failed to get space contacts brief record: %w", err)
 	}
 
-	var relatedContacts []dal4contactus.ContactEntry
-
-	relatedContacts, err = GetRelatedContacts(ctx, tx, params.Space.ID, "child", 0, -1, []dal4contactus.ContactEntry{contact})
+	topContacts, cascade, err := collectContactsForStatusChange(ctx, tx, params.Space.ID, contactIDs)
 	if err != nil {
-		return fmt.Errorf("failed to get descendant contacts: %w", err)
+		return err
 	}
-	contactsToUpdate := append(relatedContacts, contact)
-	contactKeys := make([]*record.Key, 0, len(contactsToUpdate))
-	for _, contactToUpdate := range contactsToUpdate {
+
+	return applyContactsStatusChange(ctx, tx, params, topContacts, cascade, status)
+}
+
+// collectContactsForStatusChange reads every requested contact and its
+// "child" descendant cascade, deduplicated by contact ID. It only performs
+// reads, so it is safe to run for every contact ID in a bulk request ahead of
+// any write in the same transaction.
+func collectContactsForStatusChange(
+	ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactIDs []string,
+) (topContacts []dal4contactus.ContactEntry, cascade []dal4contactus.ContactEntry, err error) {
+	topContacts = make([]dal4contactus.ContactEntry, 0, len(contactIDs))
+	seen := make(map[string]bool, len(contactIDs))
+	for _, contactID := range contactIDs {
+		contact := dal4contactus.NewContactEntry(spaceID, contactID)
+		if err = tx.Get(ctx, contact.Record); err != nil {
+			return nil, nil, fmt.Errorf("failed to get contact record id=[%s]: %w", contactID, err)
+		}
+		topContacts = append(topContacts, contact)
+
+		var relatedContacts []dal4contactus.ContactEntry
+		relatedContacts, err = GetRelatedContacts(ctx, tx, spaceID, "child", 0, -1, []dal4contactus.ContactEntry{contact})
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to get descendant contacts for contact id=[%s]: %w", contactID, err)
+		}
+
+		for _, c := range append(relatedContacts, contact) {
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				cascade = append(cascade, c)
+			}
+		}
+	}
+	return topContacts, cascade, nil
+}
+
+// applyContactsStatusChange mutates and validates every changed contact in
+// memory, persists them with a single batched update, and queues the space
+// contacts-brief updates (applied after the whole worker returns, see
+// applySpaceModuleUpdates). It must only run after every read for the whole
+// request has completed.
+func applyContactsStatusChange(
+	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
+	topContacts []dal4contactus.ContactEntry, cascade []dal4contactus.ContactEntry, status string,
+) (err error) {
+	contactKeys := make([]*record.Key, 0, len(cascade))
+	for _, contactToUpdate := range cascade {
 		if contactToUpdate.Data.Status != status {
 			contactToUpdate.Data.Status = status
 			contactKeys = append(contactKeys, contactToUpdate.Key)
-			if err := contactToUpdate.Data.Validate(); err != nil {
+			if err = contactToUpdate.Data.Validate(); err != nil {
 				return err
 			}
 		}
 	}
 	if len(contactKeys) > 0 {
-		if err := tx.UpdateMulti(ctx, contactKeys, []update.Update{
+		if err = tx.UpdateMulti(ctx, contactKeys, []update.Update{
 			update.ByFieldName("status", status),
 		}); err != nil {
 			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
@@ -89,11 +129,13 @@ func setContactStatusTxWorker(
 	// applySpaceModuleUpdates persists it (insert/update/delete-field) after the worker.
 	switch status {
 	case dbmodels.StatusArchived, dbmodels.StatusDeleted:
-		for _, contactToUpdate := range contactsToUpdate {
+		for _, contactToUpdate := range cascade {
 			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactToUpdate.ID))
 		}
 	case dbmodels.StatusActive:
-		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
+		for _, contact := range topContacts {
+			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
+		}
 	}
 	return nil
 }

@@ -124,6 +124,26 @@ func CreateContactTx(
 			return
 		}
 	}
+	// The parent contact (if any) must be read here, before the AgeGroup
+	// promotion below writes to the current user's own contact record.
+	// Firestore transactions reject a read that happens after a write, and
+	// this read used to run after that write whenever a Spouse/Child related
+	// item promoted an unknown AgeGroup to adult in the same request that
+	// also carried a ParentContactID — reachable through this facade's public
+	// HTTP endpoint (httpPostCreateContact JSON-decodes the request body
+	// directly into CreateContactRequest with no validation preventing the
+	// combination), even though no shipped frontend flow currently combines
+	// them. Every read for this transaction must complete before any write.
+	parentContactID := request.ParentContactID
+
+	var parent dal4contactus.ContactEntry
+	if parentContactID != "" {
+		parent = dal4contactus.NewContactEntry(request.SpaceID, parentContactID)
+		if err = tx.Get(ctx, parent.Record); err != nil {
+			return contact, fmt.Errorf("failed to get parent contact with ContactID=[%s]: %w", parentContactID, err)
+		}
+	}
+
 	if request.Related != nil {
 		relatedByCollection := request.Related[string(const4contactus.ExtensionID)]
 		if relatedByCollection != nil {
@@ -154,16 +174,6 @@ func CreateContactTx(
 					}
 				}
 			}
-		}
-	}
-
-	parentContactID := request.ParentContactID
-
-	var parent dal4contactus.ContactEntry
-	if parentContactID != "" {
-		parent = dal4contactus.NewContactEntry(request.SpaceID, parentContactID)
-		if err = tx.Get(ctx, parent.Record); err != nil {
-			return contact, fmt.Errorf("failed to get parent contact with ContactID=[%s]: %w", parentContactID, err)
 		}
 	}
 
@@ -265,7 +275,7 @@ func CreateContactTx(
 		return contact, fmt.Errorf("failed to insert contact record: %w", err)
 	}
 	if parent.ID != "" {
-		if err = updateParentContact(ctx, tx, contact, parent); err != nil {
+		if err = updateParentContact(ctx, tx, request.SpaceID, contact, parent); err != nil {
 			return contact, fmt.Errorf("failed to update parent contact: %w", err)
 		}
 	}
