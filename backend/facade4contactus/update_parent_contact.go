@@ -14,6 +14,7 @@ import (
 func updateParentContact(
 	ctx context.Context,
 	tx dal.ReadwriteTransaction,
+	spaceID coretypes.SpaceID,
 	contact, parent dal4contactus.ContactEntry,
 ) error {
 	//logus.Debugf(ctx, "updateParentContact(contact=%s, parentID=%s)", contact.ContactID, parent.ContactID)
@@ -23,7 +24,7 @@ func updateParentContact(
 		Names:  contact.Data.Names,
 	}
 	contactBrief.RelatedAs = RelatedAsChild
-	updates := parent.Data.SetContactBrief(contact.Key.Parent().ID.(coretypes.SpaceID), contact.ID, contactBrief)
+	updates := parent.Data.SetContactBrief(spaceID, contact.ID, contactBrief)
 	if err := parent.Data.Validate(); err != nil {
 		return fmt.Errorf("parent contact DBO validation error: %w", err)
 	}
