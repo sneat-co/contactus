@@ -15,10 +15,6 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
-type selfJoinAccessContext struct{}
-
-func (selfJoinAccessContext) GetUserID() string { return "" }
-
 // EnsureSpaceMember idempotently promotes an existing contact to a generic
 // space member. When UserID is supplied it also binds that contact to the user
 // and updates the authoritative space/user membership indexes atomically.
@@ -41,10 +37,11 @@ func EnsureSpaceMember(
 		if request.UserID != actorUserID {
 			return fmt.Errorf("%w: self-join userID must match the authenticated user", facade.ErrForbidden)
 		}
-		// A self-joining user is not in space.userIDs yet. The transaction below
-		// authorises the write using the trusted policy decision represented by
-		// SpaceMembershipBySelfJoin and still binds only the authenticated user.
-		workerCtx = facade.NewContextWithUser(ctx, selfJoinAccessContext{})
+		// A self-joining user is not in space.userIDs yet by definition: the
+		// caller has already evaluated its own extension's join policy (the
+		// proof of eligibility), and request.UserID == actorUserID above is
+		// what confines this to the authenticated user's own membership.
+		workerCtx = facade.SpaceAccessAuthorizedByCaller(ctx)
 	}
 	return dal4contactus.RunContactWorker(
 		workerCtx,

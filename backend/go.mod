@@ -8,7 +8,7 @@ require (
 	github.com/dal-go/dalgo v0.74.1
 	github.com/sneat-co/sneat-core-modules v0.65.14
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3
-	github.com/sneat-co/sneat-go-core v0.66.7
+	github.com/sneat-co/sneat-go-core v0.67.1
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.3
 	github.com/strongo/logus v0.4.1
