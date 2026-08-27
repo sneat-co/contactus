@@ -50,6 +50,14 @@ func TestEnsureSpaceMemberSelfJoinBindsExactAuthenticatedUser(t *testing.T) {
 	ctx, db := newMembershipFixture(t, true)
 	request := membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)
 
+	// Precondition this test exists to exercise: the self-joining user is not
+	// yet a space member. Without the empty-user-ID opt-out
+	// (facade.SpaceAccessAuthorizedByCaller) in EnsureSpaceMember, the call
+	// below would fail dal4spaceus's membership gate with ErrUnauthorized --
+	// see TestEnsureSpaceMemberSelfJoinFailsWithoutAccessBypass, which proves
+	// that directly against this same fixture.
+	require.NotContains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+
 	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request))
 	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request))
 
@@ -68,6 +76,32 @@ func TestEnsureSpaceMemberSelfJoinBindsExactAuthenticatedUser(t *testing.T) {
 	require.NotNil(t, brief)
 	require.Equal(t, membershipContactID, brief.UserContactID)
 	require.Contains(t, brief.Roles, const4contactus.SpaceMemberRoleMember)
+}
+
+// TestEnsureSpaceMemberSelfJoinFailsWithoutAccessBypass pins the reason
+// EnsureSpaceMember swaps in facade.SpaceAccessAuthorizedByCaller for the
+// self-join path: it proves that running the exact same worker chain with the
+// self-joining user's real, non-empty user ID -- i.e. without the opt-out --
+// is rejected by dal4spaceus's space-membership gate, because that user is
+// (by definition, for a self-join) not yet in the space's UserIDs. If someone
+// "fixes" the gate to also enforce membership for a caller with an empty user
+// ID, or reverts EnsureSpaceMember to pass the real actor context through,
+// this test fails loudly rather than the self-join path silently starting to
+// authorize a write nobody proved was allowed.
+func TestEnsureSpaceMemberSelfJoinFailsWithoutAccessBypass(t *testing.T) {
+	ctx, _ := newMembershipFixture(t, true)
+	request := membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)
+
+	err := dal4contactus.RunContactWorker(
+		userCtx(ctx, membershipTargetID),
+		request.ContactRequest,
+		func(facade.ContextWithUser, dal.ReadwriteTransaction, *dal4contactus.ContactWorkerParams) error {
+			t.Fatal("worker must not run: the membership gate should reject before it does")
+			return nil
+		},
+	)
+	require.Error(t, err)
+	require.True(t, errors.Is(err, facade.ErrUnauthorized), "expected unauthorized, got %v", err)
 }
 
 func TestEnsureSpaceMemberRejectsNonManager(t *testing.T) {
