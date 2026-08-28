@@ -42,9 +42,9 @@ import {
   NewContactBaseDboAndSpaceRef,
 } from '@sneat/extension-contactus-contract';
 import { zipMapBriefsWithIDs } from '@sneat/space-models';
-import { QRCodeComponent } from 'angularx-qrcode';
 import { WithNewContactInput } from '@sneat/extension-contactus-ui';
 import { ClassName } from '@sneat/ui';
+import { toSvg } from 'better-qr';
 
 @Component({
   animations: [formNexInAnimation],
@@ -57,7 +57,6 @@ import { ClassName } from '@sneat/ui';
     IonCardHeader,
     IonCardTitle,
     IonCardSubtitle,
-    QRCodeComponent,
     IonButton,
     IonSpinner,
     IonLabel,
@@ -93,7 +92,7 @@ export class NewMemberFormComponent
       this.addMemberForm.valid,
   );
 
-  protected readonly $qrData = computed(() => {
+  protected readonly $selfAddUrl = computed(() => {
     const contact = this.$contact();
     let url = `https://sneat.app/pwa/join?family=${contact.space.id}`;
     const { gender, ageGroup } = contact.dbo;
@@ -109,9 +108,20 @@ export class NewMemberFormComponent
       url += '&ageGroup=' + ageGroup;
     }
     url += namesToUrlParams(contact.dbo.names);
-    url += '&utm_source=sneat.app&utm_medium=qr_code&utm_campaign=new_member';
+    url += '&utm_source=sneat.app&utm_medium=share_link&utm_campaign=new_member';
     return url;
   });
+
+  protected readonly $selfAddQrSrc = computed(
+    () =>
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        toSvg(this.$selfAddUrl(), {
+          errorCorrectionLevel: 'M',
+          margin: 2,
+          moduleSize: 4,
+        }),
+      )}`,
+  );
 
   protected contactusSpace?: IContactusSpaceDboAndID;
 

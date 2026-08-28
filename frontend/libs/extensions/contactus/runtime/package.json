@@ -10,7 +10,7 @@
     "@angular/forms": ">=22.0.0 <23.0.0",
     "@angular/router": ">=22.0.0 <23.0.0",
     "@ionic/angular": ">=9.0.0 <10.0.0",
-    "angularx-qrcode": "^22.0.0",
+    "better-qr": "^0.1.2",
     "firebase": "*",
     "rxjs": "^7.0.0",
     "@sneat/api": "^0.27.0",

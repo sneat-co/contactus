@@ -45,18 +45,19 @@
         </ion-col>
         @if (!$isSubmitting()) {
           <ion-col size="6">
-            <qrcode
+            <img
               style="float: left"
-              [qrdata]="$qrData()"
-              [width]="140"
-              errorCorrectionLevel="M"
+              [src]="$selfAddQrSrc()"
+              width="140"
+              height="140"
+              alt="Self-add member QR code"
             />
             <ion-card-header>
               <ion-card-title>Self-add</ion-card-title>
               <ion-card-subtitle>
                 Ask the new member to scan this QR code and fill the form to
                 join this space. Or send them this
-                <a target="_blank" [href]="$qrData()">link</a>.
+                <a target="_blank" [href]="$selfAddUrl()">link</a> instead.
               </ion-card-subtitle>
             </ion-card-header>
           </ion-col>

@@ -1,6 +1,5 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { NavController } from '@ionic/angular';
 import { of, throwError } from 'rxjs';
 
 import { NewMemberFormComponent } from './new-member-form.component';
@@ -83,12 +82,15 @@ describe('NewMemberFormComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  describe('$qrData', () => {
+  describe('$selfAddUrl', () => {
     it('builds the base join url for a family space', () => {
       setInputs({ id: 'fam1', type: 'family' }, { type: 'person' });
-      const url = (component as unknown as { $qrData(): string }).$qrData();
+      const url = (
+        component as unknown as { $selfAddUrl(): string }
+      ).$selfAddUrl();
       expect(url).toContain('https://sneat.app/pwa/join?family=fam1');
       expect(url).toContain('utm_campaign=new_member');
+      expect(url).toContain('utm_medium=share_link');
       expect(url).not.toContain('gender=');
     });
 
@@ -97,7 +99,9 @@ describe('NewMemberFormComponent', () => {
         { id: 'fam1', type: 'family' },
         { type: 'person', gender: 'male', ageGroup: 'adult' },
       );
-      const url = (component as unknown as { $qrData(): string }).$qrData();
+      const url = (
+        component as unknown as { $selfAddUrl(): string }
+      ).$selfAddUrl();
       expect(url).toContain('&gender=male');
       expect(url).toContain('&ageGroup=adult');
     });
@@ -107,9 +111,20 @@ describe('NewMemberFormComponent', () => {
         { id: 'fam1', type: 'family' },
         { type: 'person', gender: 'other' },
       );
-      const url = (component as unknown as { $qrData(): string }).$qrData();
+      const url = (
+        component as unknown as { $selfAddUrl(): string }
+      ).$selfAddUrl();
       expect(url).not.toContain('gender=');
     });
+  });
+
+  it('renders the self-add URL as an SVG QR data URL', () => {
+    setInputs({ id: 'fam1', type: 'family' }, { type: 'person' });
+    const src = (
+      component as unknown as { $selfAddQrSrc(): string }
+    ).$selfAddQrSrc();
+    expect(src).toMatch(/^data:image\/svg\+xml;charset=utf-8,/);
+    expect(decodeURIComponent(src)).toContain('<svg');
   });
 
   describe('onContactChanged / setPersonRequirements', () => {
