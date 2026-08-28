@@ -19,3 +19,4 @@ dist/
 # Firebase Hosting deploy cache
 .firebase/
 specscore.local.yaml
+.angular/
