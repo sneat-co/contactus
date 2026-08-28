@@ -1,3 +1,15 @@
+## 0.14.3 (2026-08-28)
+
+### 🩹 Fixes
+
+- hoist reads before writes in bulk status change and create-contact transactions ([#60](https://github.com/sneat-co/contactus/issues/60))
+- **contactus:** render self-add QR codes with better-qr ([c782c22](https://github.com/sneat-co/contactus/commit/c782c22))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+- Claude Opus 5
+
 ## 0.14.2 (2026-08-26)
 
 ### 🩹 Fixes
