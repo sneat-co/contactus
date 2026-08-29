@@ -1,3 +1,13 @@
+## 0.14.5 (2026-08-29)
+
+### 🩹 Fixes
+
+- **contactus:** repair frontend CI checks ([aa742ef](https://github.com/sneat-co/contactus/commit/aa742ef))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.14.4 (2026-08-29)
 
 ### 🩹 Fixes
