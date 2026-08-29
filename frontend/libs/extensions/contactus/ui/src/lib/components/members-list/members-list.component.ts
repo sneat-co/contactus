@@ -10,16 +10,16 @@ import {
 } from '@angular/core';
 import { RouterModule } from '@angular/router';
 import {
-  IonAvatar,
   IonButton,
   IonButtons,
+  IonAvatar,
   IonIcon,
   IonItem,
   IonItemOption,
   IonItemOptions,
   IonItemSliding,
   IonLabel,
-  IonSkeletonText,
+  IonSpinner,
   IonRouterOutlet,
   ModalController,
   NavController,
@@ -54,7 +54,7 @@ import { InlistAgeGroupComponent } from '../inlist-options/inlist-age-group.comp
     InlistAgeGroupComponent,
     IonItem,
     IonAvatar,
-    IonSkeletonText,
+    IonSpinner,
     IonItemSliding,
     IonLabel,
     IonIcon,
@@ -69,6 +69,8 @@ import { InlistAgeGroupComponent } from '../inlist-options/inlist-age-group.comp
 })
 // TODO: Is it deprecated and should we migrated to Contacts list? Document reason if not.
 export class MembersListComponent extends WithSpaceInput {
+  protected readonly defaultMemberIcon = 'person-outline';
+
   private readonly navService = inject(SpaceNavService);
   private readonly navController = inject(NavController);
   private readonly userService = inject(SneatUserService);
@@ -80,7 +82,9 @@ export class MembersListComponent extends WithSpaceInput {
 
   private $selfRemove = signal(false);
 
-  public readonly $members = input.required<readonly IContactWithBrief[]>();
+  public readonly $members = input.required<
+    readonly IContactWithBrief[] | null | undefined
+  >();
 
   public $role = input<string>();
 
@@ -94,15 +98,18 @@ export class MembersListComponent extends WithSpaceInput {
   public readonly hideRoles = input<readonly string[]>(['member']);
 
   // Holds filtered entries, use `allMembers` to pass input
-  public readonly $membersToDisplay = computed<readonly IContactWithBrief[]>(
-    () => {
-      const role = this.$role();
-      const members = this.$members();
-      return role
-        ? members?.filter((m) => m.brief?.roles?.some((r) => r === role))
-        : members;
-    },
-  );
+  public readonly $membersToDisplay = computed<
+    readonly IContactWithBrief[] | null | undefined
+  >(() => {
+    const role = this.$role();
+    const members = this.$members();
+    if (members === null) {
+      return null;
+    }
+    return role
+      ? members?.filter((m) => m.brief?.roles?.some((r) => r === role))
+      : members;
+  });
 
   private readonly contactusNavService = inject(CONTACTUS_NAV_SERVICE);
 

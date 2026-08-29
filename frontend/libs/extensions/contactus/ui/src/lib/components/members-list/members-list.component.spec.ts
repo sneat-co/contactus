@@ -63,11 +63,7 @@ describe('MembersListComponent', () => {
         },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
-    })
-      .overrideComponent(MembersListComponent, {
-        set: { imports: [], template: '' },
-      })
-      .compileComponents();
+    }).compileComponents();
 
     fixture = TestBed.createComponent(MembersListComponent);
     component = fixture.componentInstance;
@@ -108,6 +104,52 @@ describe('MembersListComponent', () => {
       'woman-outline',
     );
     expect(component.genderIcon({ brief: {} } as never)).toBe('person-outline');
+  });
+
+  it('renders distinct loading, unavailable, and empty member rows', () => {
+    const visibleMemberIcon = () => {
+      const icon = (fixture.nativeElement as HTMLElement).querySelector(
+        'ion-icon[slot="start"]',
+      ) as (HTMLElement & { name: string }) | null;
+      expect(icon).not.toBeNull();
+      expect(icon?.name).toBe('person-outline');
+      expect(icon?.classList.contains('sneat-hide-if-width-less-240')).toBe(
+        false,
+      );
+    };
+
+    fixture.componentRef.setInput('$members', undefined);
+    fixture.detectChanges();
+    visibleMemberIcon();
+    const loadingRow = (fixture.nativeElement as HTMLElement).querySelector(
+      'ion-item',
+    );
+    expect(loadingRow).not.toBeNull();
+    expect(
+      loadingRow?.querySelector(':scope > ion-label')?.outerHTML,
+    ).toContain('Loading...');
+    expect(loadingRow?.querySelector('ion-buttons')).toBeNull();
+    expect(
+      loadingRow?.querySelector(
+        'ion-spinner[slot="end"][name="lines-small"][color="medium"]',
+      ),
+    ).not.toBeNull();
+
+    fixture.componentRef.setInput('$members', null);
+    fixture.detectChanges();
+    visibleMemberIcon();
+    const unavailableRow = (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="members-unavailable"]',
+    );
+    expect(unavailableRow?.textContent).toContain('Members unavailable');
+    expect(unavailableRow?.querySelector('ion-spinner')).toBeNull();
+
+    fixture.componentRef.setInput('$members', []);
+    fixture.detectChanges();
+    visibleMemberIcon();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+      'No members',
+    );
   });
 
   it('isInviteButtonVisible is true only for persons without a userID', () => {

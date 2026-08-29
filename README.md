@@ -7,6 +7,10 @@ relationships. Contactus answers *"who is connected to this space?"*.
 
 **License:** [AGPL-3.0](LICENSE)
 
+Shared framework and dependency decisions are recorded in the Sneat Libraries
+[`TECH-STACK.md`](https://github.com/sneat-co/sneat-libs/blob/main/TECH-STACK.md).
+Read it before introducing a cross-cutting frontend dependency.
+
 ## Repository layout
 
 This repo hosts two independent toolchains in subdirectories — neither

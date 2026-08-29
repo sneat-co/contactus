@@ -40,9 +40,15 @@ export class MembersShortListCardComponent {
     IContactusSpaceDbo | null | undefined
   >();
 
-  protected readonly $spaceContacts = computed(() =>
-    zipMapBriefsWithIDs(this.$contactusSpaceDbo()?.contacts),
-  );
+  protected readonly $spaceContacts = computed(() => {
+    const contactusSpaceDbo = this.$contactusSpaceDbo();
+    if (contactusSpaceDbo === undefined) {
+      return undefined;
+    }
+    return contactusSpaceDbo === null
+      ? null
+      : zipMapBriefsWithIDs(contactusSpaceDbo.contacts);
+  });
 
   public readonly role = input<string>();
 

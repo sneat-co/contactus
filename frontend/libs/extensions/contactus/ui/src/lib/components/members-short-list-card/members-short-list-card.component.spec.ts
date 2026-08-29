@@ -30,4 +30,39 @@ describe('MembersShortListCardComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('preserves loading, unavailable, and loaded-empty states', () => {
+    fixture.componentRef.setInput('$contactusSpaceDbo', undefined);
+    fixture.detectChanges();
+
+    expect(
+      (
+        component as unknown as {
+          $spaceContacts: () => readonly unknown[] | undefined;
+        }
+      ).$spaceContacts(),
+    ).toBeUndefined();
+
+    fixture.componentRef.setInput('$contactusSpaceDbo', null);
+    fixture.detectChanges();
+
+    expect(
+      (
+        component as unknown as {
+          $spaceContacts: () => readonly unknown[] | null | undefined;
+        }
+      ).$spaceContacts(),
+    ).toBeNull();
+
+    fixture.componentRef.setInput('$contactusSpaceDbo', { contacts: {} });
+    fixture.detectChanges();
+
+    expect(
+      (
+        component as unknown as {
+          $spaceContacts: () => readonly unknown[] | null | undefined;
+        }
+      ).$spaceContacts(),
+    ).toEqual([]);
+  });
 });
