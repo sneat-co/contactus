@@ -1,5 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { NavController as IonicNavController } from '@ionic/angular';
 import { of, throwError } from 'rxjs';
 
 import { NewMemberFormComponent } from './new-member-form.component';
@@ -62,7 +63,9 @@ describe('NewMemberFormComponent', () => {
           imports: [],
           schemas: [CUSTOM_ELEMENTS_SCHEMA],
           template: '',
-          providers: [{ provide: NavController, useValue: navController }],
+          providers: [
+            { provide: IonicNavController, useValue: navController },
+          ],
         },
       })
       .compileComponents();
@@ -242,7 +245,9 @@ describe('NewMemberFormComponent', () => {
             imports: [],
             schemas: [CUSTOM_ELEMENTS_SCHEMA],
             template: '',
-            providers: [{ provide: NavController, useValue: navController }],
+            providers: [
+              { provide: IonicNavController, useValue: navController },
+            ],
           },
         })
         .compileComponents();
