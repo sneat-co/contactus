@@ -7,7 +7,6 @@ import { provideContactusMocks } from '../../../testing/test-utils';
 import { MemberService } from '../../../services';
 import { SpaceNavService } from '@sneat/space-services';
 import { RoutingState } from '@sneat/core';
-import { NavController } from '@ionic/angular';
 
 interface ITestable {
   submit(): void;

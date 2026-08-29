@@ -16,9 +16,23 @@ vi.mock('firebase/firestore', async (importOriginal) => {
 
 describe('ContactusSpaceContextService', () => {
   let destroyed$: Subject<void>;
+  let userChanged: Subject<string | undefined>;
+  let userService: {
+    userState: ReturnType<typeof of>;
+    userChanged: Subject<string | undefined>;
+    currentUserID?: string;
+  };
+  let watchSpaceModuleRecord: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     destroyed$ = new Subject<void>();
+    userChanged = new Subject<string | undefined>();
+    userService = {
+      userState: of({}),
+      userChanged,
+      currentUserID: undefined,
+    };
+    watchSpaceModuleRecord = vi.fn(() => of({}));
     TestBed.configureTestingModule({
       providers: [
         {
@@ -30,16 +44,12 @@ describe('ContactusSpaceContextService', () => {
         },
         {
           provide: SneatUserService,
-          useValue: {
-            userState: of({}),
-            userChanged: of(undefined),
-            currentUserID: undefined,
-          },
+          useValue: userService,
         },
         {
           provide: ContactusSpaceService,
           useValue: {
-            watchSpaceModuleRecord: vi.fn(() => of({})),
+            watchSpaceModuleRecord,
             watchContactBriefs: vi.fn(() => of([])),
           },
         },
@@ -62,8 +72,38 @@ describe('ContactusSpaceContextService', () => {
         new ContactusSpaceContextService(
           destroyed$.asObservable(),
           of(undefined),
+          of(undefined),
         ),
     );
     expect(service).toBeTruthy();
+  });
+
+  it('waits for the root space record before reading the nested contactus record', () => {
+    const spaceID$ = new Subject<string | undefined>();
+    const spaceDbo$ = new Subject<object | undefined | null>();
+    TestBed.runInInjectionContext(
+      () =>
+        new (ContactusSpaceContextService as unknown as new (
+          destroyed: Subject<void>,
+          spaceID: Subject<string | undefined>,
+          spaceDbo: Subject<object | undefined | null>,
+        ) => ContactusSpaceContextService)(destroyed$, spaceID$, spaceDbo$),
+    );
+
+    spaceID$.next('family-space');
+    userService.currentUserID = 'test-user';
+    userChanged.next('test-user');
+    expect(watchSpaceModuleRecord).not.toHaveBeenCalled();
+
+    spaceDbo$.next({ type: 'family', userIDs: ['test-user'] });
+    expect(watchSpaceModuleRecord).toHaveBeenCalledTimes(1);
+    expect(watchSpaceModuleRecord).toHaveBeenLastCalledWith('family-space');
+
+    spaceID$.next('another-space');
+    spaceDbo$.next(undefined);
+    expect(watchSpaceModuleRecord).toHaveBeenCalledTimes(1);
+    spaceDbo$.next({ type: 'family', userIDs: ['test-user'] });
+    expect(watchSpaceModuleRecord).toHaveBeenCalledTimes(2);
+    expect(watchSpaceModuleRecord).toHaveBeenLastCalledWith('another-space');
   });
 });

@@ -95,6 +95,7 @@ export class NewMemberPageComponent extends SpacePageBaseComponent {
     const contactusSpaceContextService = new ContactusSpaceContextService(
       this.destroyed$,
       this.spaceIDChanged$,
+      this.spaceDboChanged$,
     );
     effect(() => {
       const space = this.$spaceRef();
