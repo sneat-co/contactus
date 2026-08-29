@@ -27,7 +27,9 @@ if (typeof window !== 'undefined') {
           super(url, 'http://localhost/');
         } catch {
           super(
-            url.startsWith('/') ? `http://localhost${url}` : 'http://localhost/',
+            url.startsWith('/')
+              ? `http://localhost${url}`
+              : 'http://localhost/',
           );
         }
       }
@@ -58,6 +60,16 @@ if (typeof window !== 'undefined') {
         dispatchEvent: () => false,
       }),
     });
+  }
+
+  if (!window.requestAnimationFrame) {
+    const requestAnimationFrame = (callback: FrameRequestCallback) =>
+      setTimeout(() => callback(Date.now()), 0) as unknown as number;
+    const cancelAnimationFrame = (handle: number) => clearTimeout(handle);
+    window.requestAnimationFrame = requestAnimationFrame;
+    window.cancelAnimationFrame = cancelAnimationFrame;
+    globalThis.requestAnimationFrame = requestAnimationFrame;
+    globalThis.cancelAnimationFrame = cancelAnimationFrame;
   }
 
   if (!(window as any).CSSStyleSheet) {
