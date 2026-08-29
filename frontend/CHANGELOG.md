@@ -1,3 +1,13 @@
+## 0.14.4 (2026-08-29)
+
+### 🩹 Fixes
+
+- **contactus:** stabilize progressive member loading ([87e819e](https://github.com/sneat-co/contactus/commit/87e819e))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.14.3 (2026-08-28)
 
 ### 🩹 Fixes
