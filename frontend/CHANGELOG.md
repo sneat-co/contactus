@@ -1,3 +1,13 @@
+## 0.14.6 (2026-08-31)
+
+### 🩹 Fixes
+
+- **contactus:** allow current assetus contract peer ([3b7a7ab](https://github.com/sneat-co/contactus/commit/3b7a7ab))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.14.5 (2026-08-29)
 
 ### 🩹 Fixes
