@@ -17,7 +17,7 @@ describe('MemberNewPage', () => {
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
       .overrideComponent(NewMemberPageComponent, {
-        set: { imports: [], providers: [] },
+        set: { imports: [], providers: [], template: '' },
       })
       .compileComponents();
   });
@@ -77,7 +77,7 @@ describe('MemberNewPage', () => {
         schemas: [CUSTOM_ELEMENTS_SCHEMA],
       })
         .overrideComponent(NewMemberPageComponent, {
-          set: { imports: [], providers: [] },
+          set: { imports: [], providers: [], template: '' },
         })
         .compileComponents();
       const f = TestBed.createComponent(NewMemberPageComponent);

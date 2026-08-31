@@ -15,7 +15,7 @@ describe('CommuneMembersPage', () => {
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
       .overrideComponent(MembersPageComponent, {
-        set: { imports: [], providers: [] },
+        set: { imports: [], providers: [], template: '' },
       })
       .compileComponents();
   });

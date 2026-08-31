@@ -15,7 +15,7 @@ describe('MemberContactsPage', () => {
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     })
       .overrideComponent(MemberContactsPageComponent, {
-        set: { imports: [], providers: [] },
+        set: { imports: [], providers: [], template: '' },
       })
       .compileComponents();
   });
