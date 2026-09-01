@@ -63,14 +63,16 @@ if (typeof window !== 'undefined') {
   }
 
   if (!window.requestAnimationFrame) {
-    const requestAnimationFrame = (callback: FrameRequestCallback) =>
+    window.requestAnimationFrame = (callback: FrameRequestCallback) =>
       setTimeout(() => callback(Date.now()), 0) as unknown as number;
-    const cancelAnimationFrame = (handle: number) => clearTimeout(handle);
-    window.requestAnimationFrame = requestAnimationFrame;
-    window.cancelAnimationFrame = cancelAnimationFrame;
-    globalThis.requestAnimationFrame = requestAnimationFrame;
-    globalThis.cancelAnimationFrame = cancelAnimationFrame;
   }
+  if (!window.cancelAnimationFrame) {
+    window.cancelAnimationFrame = (handle: number) => clearTimeout(handle);
+  }
+  // jsdom can expose these on `window` without installing browser globals.
+  // Ionic calls the global functions directly, so always mirror both values.
+  globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
+  globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
 
   if (!(window as any).CSSStyleSheet) {
     (window as any).CSSStyleSheet = class {
