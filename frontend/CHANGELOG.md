@@ -1,3 +1,13 @@
+## 0.14.8 (2026-09-01)
+
+### 🩹 Fixes
+
+- **contactus:** keep replayed space watcher alive ([#68](https://github.com/sneat-co/contactus/pull/68))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.7 (2026-09-01)
 
 ### 🩹 Fixes
