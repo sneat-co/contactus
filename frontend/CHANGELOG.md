@@ -1,3 +1,9 @@
+## 0.14.7 (2026-09-01)
+
+### 🩹 Fixes
+
+- **deps:** update javascript dependencies ([#39](https://github.com/sneat-co/contactus/pull/39))
+
 ## 0.14.6 (2026-08-31)
 
 ### 🩹 Fixes
