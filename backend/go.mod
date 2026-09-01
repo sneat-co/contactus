@@ -12,7 +12,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.3
 	github.com/strongo/logus v0.4.1
-	github.com/strongo/slice v0.3.6
+	github.com/strongo/slice v0.3.9
 	github.com/strongo/strongoapp v0.31.52
 	github.com/strongo/validation v0.0.10
 	go.uber.org/mock v0.6.0
