@@ -77,7 +77,7 @@ export class ContactusSpaceContextService {
     }
     this.spaceModuleRecordSub = this.contactusSpaceService
       .watchSpaceModuleRecord(spaceID)
-      .pipe(takeUntil(this.spaceID$), takeUntil(this.destroyed$))
+      .pipe(takeUntil(this.destroyed$))
       .subscribe({
         next: this.onContactusSpaceChanged,
         error: this.errorLogger.logErrorHandler(
