@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ErrorLogger } from '@sneat/core';
 import { SneatUserService } from '@sneat/auth-core';
-import { of, Subject } from 'rxjs';
+import { BehaviorSubject, of, Subject } from 'rxjs';
 import { ContactusSpaceContextService } from './contactus-space-context.service';
 import { ContactusSpaceService } from './contactus-space.service';
 import { Firestore } from 'firebase/firestore';
@@ -105,5 +105,47 @@ describe('ContactusSpaceContextService', () => {
     spaceDbo$.next({ type: 'family', userIDs: ['test-user'] });
     expect(watchSpaceModuleRecord).toHaveBeenCalledTimes(2);
     expect(watchSpaceModuleRecord).toHaveBeenLastCalledWith('another-space');
+  });
+
+  it('keeps the nested record watcher alive when the space ID stream replays its current value', () => {
+    const spaceID$ = new BehaviorSubject<string | undefined>('family-space');
+    const spaceDbo$ = new BehaviorSubject<object | undefined | null>({
+      type: 'family',
+      userIDs: ['test-user'],
+    });
+    const contactusRecord$ = new Subject<{
+      id: string;
+      dbo: { contacts: Record<string, object> };
+    }>();
+    watchSpaceModuleRecord.mockImplementation(() => contactusRecord$);
+    userService.currentUserID = 'test-user';
+
+    const service = TestBed.runInInjectionContext(
+      () =>
+        new (ContactusSpaceContextService as unknown as new (
+          destroyed: Subject<void>,
+          spaceID: BehaviorSubject<string | undefined>,
+          spaceDbo: BehaviorSubject<object | undefined | null>,
+        ) => ContactusSpaceContextService)(destroyed$, spaceID$, spaceDbo$),
+    );
+    const received: unknown[] = [];
+    service.contactusSpaceContext$.subscribe((record) => received.push(record));
+
+    const record = {
+      id: 'family-space',
+      dbo: {
+        contacts: {
+          self: {
+            type: 'person',
+            userID: 'test-user',
+            roles: ['member'],
+          },
+        },
+      },
+    };
+    contactusRecord$.next(record);
+
+    expect(watchSpaceModuleRecord).toHaveBeenCalledWith('family-space');
+    expect(received).toEqual([record]);
   });
 });
