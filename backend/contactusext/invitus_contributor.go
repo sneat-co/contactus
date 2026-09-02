@@ -60,7 +60,17 @@ func (s *spaceContactsSession) GetContactBriefByUserID(userID string) (id string
 }
 
 func (s *spaceContactsSession) AddContact(contactID string, brief *briefs4contactus.ContactBrief) {
-	s.params.SpaceModuleEntry.Data.AddContact(contactID, brief)
+	// facade4invitus.SpaceContactsSession.AddContact returns nothing (its
+	// signature is fixed by sneat-core-modules, outside this repo), so the
+	// field-path update Data.AddContact returns can't be handed back to the
+	// caller through the return value. It must be captured and queued here via
+	// AppendSpaceModuleUpdates instead of discarded: applySpaceModuleUpdates
+	// (dal4spaceus, sneat-core-modules) falls back to a whole-record tx.Set
+	// whenever SpaceModuleUpdates is empty but the record is marked changed,
+	// which would rebuild the WHOLE "contacts" map from this lossy in-memory
+	// Data.Contacts snapshot -- the same class of wholesale-write data loss
+	// fixed in create_contact.go, set_contact_status.go and update_contact.go.
+	s.AppendSpaceModuleUpdates(s.params.SpaceModuleEntry.Data.AddContact(contactID, brief))
 }
 
 func (s *spaceContactsSession) AddSpaceModuleUserID(userID string) []update.Update {

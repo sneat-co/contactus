@@ -134,6 +134,16 @@ func applyContactsStatusChange(
 		}
 	case dbmodels.StatusActive:
 		for _, contact := range topContacts {
+			// Only (re)add a brief entry that is not already there -- typically
+			// one a prior Archived/Deleted transition removed via RemoveContact.
+			// AddContact replaces the WHOLE contacts.<id> value with the freshly
+			// read ContactBrief; calling it unconditionally would silently erase
+			// any field an extension had written into an ALREADY-PRESENT entry by
+			// field path (not modeled on ContactBrief) every time this contact
+			// was merely re-confirmed Active, even when nothing about it changed.
+			if params.SpaceModuleEntry.Data.HasContact(contact.ID) {
+				continue
+			}
 			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
 		}
 	}

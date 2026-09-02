@@ -258,11 +258,20 @@ func CreateContactTx(
 	if contactDbo.CountryID == "" && params.Space.Data.CountryID != "" && params.Space.Data.Type == coretypes.SpaceTypeFamily {
 		contactDbo.CountryID = params.Space.Data.CountryID
 	}
-	params.SpaceModuleEntry.Data.AddContact(contactID, &contactDbo.ContactBrief)
+	// AddContact returns a field-path update scoped to just this new contact's
+	// key (contacts.<contactID>). Capture and use it -- do NOT rebuild
+	// const4contactus.ContactsField (the whole "contacts" map) from
+	// params.SpaceModuleEntry.Data.Contacts: that in-memory map is a decode of
+	// the module record into dbo4contactus.ContactusSpaceDbo, so it silently
+	// drops any field an extension wrote into another contact's brief by field
+	// path (that field isn't modeled on briefs4contactus.ContactBrief). A
+	// whole-map write would re-serialize the map from that lossy snapshot and
+	// erase such fields for every existing contact, on every single contact
+	// creation -- see TestCreateContact_PreservesOtherContactsExtensionOwnedBriefFields
+	// and TestCreateContact_ConcurrentBriefUpdateNotClobbered.
+	addContactUpdate := params.SpaceModuleEntry.Data.AddContact(contactID, &contactDbo.ContactBrief)
 	if params.SpaceModuleEntry.Record.Exists() {
-		if err = tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{
-			update.ByFieldName(const4contactus.ContactsField, params.SpaceModuleEntry.Data.Contacts),
-		}); err != nil {
+		if err = tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{addContactUpdate}); err != nil {
 			return contact, fmt.Errorf("failed to update space contact briefs: %w", err)
 		}
 	} else {
