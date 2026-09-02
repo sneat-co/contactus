@@ -7,6 +7,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/strongo/slice"
 )
@@ -34,23 +35,38 @@ func validateContactRoleWrite(
 	params *dal4contactus.ContactWorkerParams,
 	roles dto4contactus.SetRolesRequest,
 ) error {
-	callerUserID := params.UserID()
+	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
 
 	var callerRoles []const4contactus.SpaceMemberRole
-	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
 	if callerBrief != nil {
 		callerRoles = callerBrief.Roles
 	}
 
-	// Two ways the target can be the caller's own contact: the brief lookup
-	// resolves to it, or the contact document is bound to the caller's uid.
-	// Both are checked, because a contact whose uid is set but whose brief has
-	// drifted must not become a self-elevation loophole.
-	targetIsCaller := (callerContactID != "" && callerContactID == params.Contact.ID) ||
-		(params.Contact.Data.UserID != "" && params.Contact.Data.UserID == callerUserID)
-
 	return facade4invitus.ValidateSpaceMemberRoleWrite(
 		callerRoles, targetIsCaller, roles.Add, roles.Remove)
+}
+
+// callerAuthorityOverContact resolves, for the contact this worker is about to
+// write, the caller's OWN brief in the same space (the thing every role gate in
+// this package reads as authority) and whether the target contact IS the
+// caller's own.
+//
+// Two ways the target can be the caller's own contact: the brief lookup
+// resolves to it, or the contact document is bound to the caller's uid. Both
+// are checked, because a contact whose uid is set but whose brief has drifted
+// must not become a self-elevation loophole.
+//
+// Extracted verbatim from validateContactRoleWrite so validateContactArchive
+// resolves the caller identically. A second, subtly different copy of this
+// resolution is exactly how a gate develops a hole.
+func callerAuthorityOverContact(
+	params *dal4contactus.ContactWorkerParams,
+) (callerBrief *briefs4contactus.ContactBrief, targetIsCaller bool) {
+	callerUserID := params.UserID()
+	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
+	targetIsCaller = (callerContactID != "" && callerContactID == params.Contact.ID) ||
+		(params.Contact.Data.UserID != "" && params.Contact.Data.UserID == callerUserID)
+	return callerBrief, targetIsCaller
 }
 
 func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4contactus.SetRolesRequest) (updatedContactFields []string, err error) {
@@ -134,9 +150,15 @@ func removeContactRoles(params *dal4contactus.ContactWorkerParams) {
 
 	// Queued, not written: dal4contactus.RunContactWorker flushes
 	// params.ContactUpdates through applyContactUpdates after the worker
-	// returns. Same shape as removeSpaceMemberTx.
-	params.ContactUpdates = append(params.ContactUpdates,
-		contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
+	// returns. Same shape as removeSpaceMemberTx, including its
+	// Record.Exists() guard -- benign today (a missing record decodes to a
+	// zero ContactDbo whose nil Roles make RemoveRole queue nothing) but a
+	// latent tx.Update against a non-existent document the moment ContactDbo
+	// gains a default role.
+	if contact.Record.Exists() {
+		params.ContactUpdates = append(params.ContactUpdates,
+			contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
+	}
 
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(contact.ID)
 	if contactBrief == nil {

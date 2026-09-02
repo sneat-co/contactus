@@ -30,8 +30,11 @@ const (
 	// archiveSiblingContactID is never touched by any archive call; it carries
 	// the extension-owned brief field that a wholesale write would erase.
 	archiveSiblingContactID = "archivesibling"
-	// archiveRolelessContactID holds no roles at all -- the majority shape.
+	// archiveRolelessContactID holds no roles at all.
 	archiveRolelessContactID = "archiveroleless"
+	// archiveSoleMemberContactID's ONLY role is "member" -- the majority
+	// production shape, and the one whose roles array ends up empty.
+	archiveSoleMemberContactID = "archivesolemember"
 )
 
 func archiveRequest(contactID string) dto4contactus.ContactRequest {
@@ -73,8 +76,22 @@ func newArchiveFixture(t *testing.T) (context.Context, dal.DB) {
 		const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleContributor)
 	seedContactWithRoles(t, db, archiveSiblingContactID, const4contactus.SpaceMemberRoleMember)
 	seedContactWithRoles(t, db, archiveRolelessContactID)
+	seedContactWithRoles(t, db, archiveSoleMemberContactID, const4contactus.SpaceMemberRoleMember)
 	writeExtensionOwnedBriefField(t, db, archiveSiblingContactID, map[string]any{"flag": true})
 	return ctx, db
+}
+
+// readRawContactBrief returns one contact's brief out of the space-module
+// record as a generic map, so an assertion can see fields the Go types do not
+// model.
+func readRawContactBrief(t *testing.T, db dal.DB, contactID string) map[string]any {
+	t.Helper()
+	raw := readRawContactusSpaceModule(t, db)
+	contacts, ok := raw["contacts"].(map[string]any)
+	require.True(t, ok, "the contactus space-module record has no contacts map: %#v", raw)
+	brief, ok := contacts[contactID].(map[string]any)
+	require.True(t, ok, "contact %q is missing from the contacts map: %#v", contactID, contacts)
+	return brief
 }
 
 // requireSiblingExtensionFieldSurvives asserts the extension-owned
@@ -247,4 +264,110 @@ func TestArchiveContact_ContactWithoutRolesStillWorks(t *testing.T) {
 	require.NoError(t, ArchiveContact(userCtx(ctx, roleGateOwnerUserID),
 		archiveRequest(archiveRolelessContactID)))
 	requireSiblingExtensionFieldSurvives(t, db)
+}
+
+// TestArchiveContact_SoleMemberRoleEmptiesTheRolesArray covers the majority
+// production shape, which the multi-role fixture above cannot: a plain member
+// whose ONLY role is "member", so archiving empties the array rather than
+// shortening it.
+//
+// It pins the emitted path and the VALUE SHAPE on both sides, because "empty"
+// has two distinct storage spellings. The queued value is a non-nil empty slice
+// and the field-path write stores it as an empty array; it is not a
+// DeleteField, and `firestore:"roles,omitempty"` does not apply to a field-path
+// update. with.ValidateSetSliceField accepts a zero-length slice, so neither
+// ContactBrief.Validate nor ContactusSpaceDbo.Validate rejects the result.
+func TestArchiveContact_SoleMemberRoleEmptiesTheRolesArray(t *testing.T) {
+	ctx, db := newArchiveFixture(t)
+
+	moduleUpdates, contactUpdates, _, err := runArchiveWorker(t, ctx, archiveSoleMemberContactID)
+	require.NoError(t, err)
+
+	require.Equal(t,
+		[][]string{{"contacts", archiveSoleMemberContactID, "roles"}},
+		updateFieldPaths(moduleUpdates))
+	require.Equal(t, []string{}, moduleUpdates[0].Value(),
+		"the brief's roles must be written as an empty ARRAY, not deleted and not nil")
+	require.Len(t, contactUpdates, 1)
+	require.Equal(t, "roles", contactUpdates[0].FieldName())
+	require.Equal(t, []string{}, contactUpdates[0].Value())
+
+	require.NoError(t, ArchiveContact(userCtx(ctx, roleGateOwnerUserID),
+		archiveRequest(archiveSoleMemberContactID)))
+
+	require.Empty(t, readRoleGateBriefRoles(t, db, archiveSoleMemberContactID))
+	require.Empty(t, readRoleGateContact(t, db, archiveSoleMemberContactID).Data.Roles)
+	storedRoles, ok := readRawContactBrief(t, db, archiveSoleMemberContactID)["roles"]
+	require.True(t, ok, "the roles key must remain present, spelled as an empty array")
+	require.Empty(t, storedRoles)
+	requireSiblingExtensionFieldSurvives(t, db)
+}
+
+// TestArchiveContact_RefusesCrossUserArchiveByOrdinaryMember is the
+// authorisation regression.
+//
+// The only authorisation this route ever had is dal4spaceus.authorizeSpaceAccess
+// -- "the caller is a member of the space". So an ordinary member could strip
+// "member" from the space OWNER's brief and contact document. Before the write
+// fix in this PR that call always failed for an unrelated reason (the
+// space-module record was never marked as changed), which is why making archive
+// work is also what would have made this hole live. The gate ships in the same
+// commit.
+func TestArchiveContact_RefusesCrossUserArchiveByOrdinaryMember(t *testing.T) {
+	ctx, db := newArchiveFixture(t)
+
+	err := ArchiveContact(userCtx(ctx, roleGateMemberUserID), archiveRequest(roleGateOwnerContactID))
+
+	require.Error(t, err,
+		"an ordinary member must not be able to archive the space owner's contact")
+	require.ErrorIs(t, err, facade.ErrForbidden)
+
+	// ... and nothing may have been written on the way to the refusal.
+	require.Contains(t, readRoleGateBriefRoles(t, db, roleGateOwnerContactID),
+		const4contactus.SpaceMemberRoleMember,
+		"the owner's brief was modified by a refused archive")
+	require.Contains(t, readRoleGateContact(t, db, roleGateOwnerContactID).Data.Roles,
+		const4contactus.SpaceMemberRoleMember,
+		"the owner's contact document was modified by a refused archive")
+	require.Contains(t, readRawContactBrief(t, db, roleGateOwnerContactID)["roles"],
+		const4contactus.SpaceMemberRoleMember)
+}
+
+// TestArchiveContact_AllowsMembershipManagerAndSelf pins the two ways past the
+// gate, so it cannot be satisfied by refusing everything.
+func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
+	t.Run("owner archives another member", func(t *testing.T) {
+		ctx, db := newArchiveFixture(t)
+		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateOwnerUserID),
+			archiveRequest(roleGateMemberContactID)))
+		require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID),
+			const4contactus.SpaceMemberRoleMember)
+	})
+
+	// The gate reads the SHARED authority table (canManageMembership ->
+	// facade4invitus.HasSpaceManagementAuthority), not a local list of one
+	// role, so a member promoted to admin through the real UpdateContact
+	// facade must pass it too.
+	t.Run("admin archives another member", func(t *testing.T) {
+		ctx, db := newArchiveFixture(t)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(roleGateMemberContactID, []string{const4contactus.SpaceMemberRoleAdmin}, nil))
+		require.NoError(t, err, "seeding: owner grants admin to the member contact")
+
+		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
+			archiveRequest(archiveTargetContactID)))
+		require.NotContains(t, readRoleGateBriefRoles(t, db, archiveTargetContactID),
+			const4contactus.SpaceMemberRoleMember)
+	})
+
+	// Self-archive is deliberately allowed: dropping your OWN membership label
+	// can only reduce your own standing, and it mirrors the targetIsCaller
+	// exemption validateContactRoleWrite already grants.
+	t.Run("ordinary member archives their own contact", func(t *testing.T) {
+		ctx, db := newArchiveFixture(t)
+		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
+			archiveRequest(roleGateMemberContactID)))
+		require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID),
+			const4contactus.SpaceMemberRoleMember)
+	})
 }
