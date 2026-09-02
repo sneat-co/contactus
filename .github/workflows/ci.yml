@@ -48,6 +48,20 @@ jobs:
       goprivate_git_host: github.com/sneat-co
       disable-version-bumping: true
 
+  # REQ peer-range-no-exact-pins: no published libs/**/package.json may
+  # declare a bare exact @sneat/* peer/dependency. @nx/angular:package
+  # (ng-packagr) copies peerDependencies verbatim into the built dist
+  # package.json, so scanning source here is equivalent to scanning the
+  # built artifact. An exact pin forces pnpm to install a second copy
+  # whenever a consumer's installed version drifts — the root cause of the
+  # fleet's Angular NG0201 duplicate-DI-token errors. No install needed:
+  # pure JSON parsing of tracked files.
+  peer-range-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: node frontend/tools/peer-range-guard/check.mjs
+
   frontend:
     uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main
     with:
