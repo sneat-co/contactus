@@ -274,6 +274,17 @@ func CreateContactTx(
 	//params.SpaceUpdates = append(params.SpaceUpdates, params.SpaceID.Data.UpdateNumberOf(const4contactus.ContactsField, len(params.SpaceModuleEntry.Data.Contacts)))
 
 	if len(request.Related) > 0 {
+		// B': `related` is decoded verbatim from the caller's body, and its keys
+		// may carry an "@{spaceID}" suffix (Decision 0002) naming ANY Space. Left
+		// ungated, a caller could assert a relationship into an arbitrary contact
+		// in an organisation it holds no authority in -- a phantom roster entry
+		// today, and a self-service grant once a Window is derived from such a
+		// link. The guard lives in linkage and is provenance-scoped: it refuses
+		// CALLER-supplied foreign refs while leaving the storage layer free for a
+		// future server-side link flow that holds authority in both Spaces.
+		if err = facade4linkage.ValidateCallerSuppliedRelatedRefs(params.Space.ID, request.Related); err != nil {
+			return contact, err
+		}
 		if err = facade4linkage.UpdateRelationshipsInRelatedItems(
 			now, userID, params.Space.ID, &contactDbo.WithRelatedAndIDs, request.Related,
 		); err != nil {
