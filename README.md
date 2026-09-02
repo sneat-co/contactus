@@ -83,3 +83,21 @@ This is a **Sneat extension** — build it against the shared platform standards
 - **[Sneat extension standards](https://github.com/sneat-co/sneat-libs/blob/main/docs/extension-standards/README.md)** — backend wiring, frontend apps, and UX conventions.
 - **[Frontend UX standards](https://github.com/sneat-co/sneat-specs/blob/main/standards/frontend-ux/README.md)** — cards, buttons, lists, page layout, forms, modals, and loading/empty/error states.
 - **[Screen flows & the UI component checklist](https://github.com/sneat-co/sneat-specs/blob/main/standards/frontend-ux/flows.md)** — read **before** building any form, page, or wizard: it covers how screens connect (entry → action → exit) so they don't end up orphaned.
+
+## Funnel channels
+
+Runtime user-flow hand-offs this product takes part in — how it feeds, and is
+fed by, the rest of the Sneat ecosystem. Canonical map (all products, chains
+and statuses): [backstage `docs/architecture/funnel-map.md`](https://github.com/sneat-co/backstage/blob/main/docs/architecture/funnel-map.md); [the record format](https://github.com/sneat-co/backstage/blob/main/docs/standards/funnel-channels-format.md).
+
+These are **not** spec dependencies — see this product's backstage Idea doc
+(`Related Ideas`) for those. Rows are verbatim excerpts of the canonical map;
+edit them there, not here.
+
+### Inbound
+
+| ID | Source | Target | Channel | Trigger | Payload | Acquisition role | Status | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| FC-school-portal-contactus-01 | school-portal | contactus | teacher-contact-cards | Parent opens a teacher's contact details | contactus contact + linkage edge | acquires:sneat-app — parent | planned | ADR 0021 §4 graduated bridge; no code |
+| FC-renewon-contactus-01 | renewon | contactus | consented-save-counterparties | User approves a discovered counterparty | contactus contact (company) | acquires:sneat-app — renewer | planned | [`renewon` idea](https://github.com/sneat-co/backstage/blob/main/spec/ideas/renewon.md); repo is a scaffold |
+| FC-togethered-contactus-01 | togethered | contactus | co-presence-to-relationship-graph | Someone posts an intent that overlaps another's | `linkage` co-attendee edge + contactus person | retains:sneat-app — regular | planned | [`togethered` idea](https://github.com/sneat-co/backstage/blob/main/spec/ideas/togethered.md) lists the write-back under "Aspirational (not built)" |
