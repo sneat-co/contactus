@@ -22,7 +22,13 @@ import (
 
 func TestHttpAddMember(t *testing.T) {
 
-	const spaceID = "unit-test"
+	// No hyphen: coretypes.ValidateSpaceID accepts only alphanumerics and
+	// underscores. This fixture previously passed for the wrong reason --
+	// SpaceRequest.Validate did not check the charset, so "unit-test" sailed
+	// through a DTO whose value would have made NewSpaceKey panic downstream.
+	// sneat-core-modules PR #187 closed that gap, which is what turned this
+	// fixture red at the pin bump.
+	const spaceID = "unittest"
 	request := dal4contactus.CreateMemberRequest{
 		SpaceRequest: dto4spaceus.SpaceRequest{
 			SpaceID: spaceID,
