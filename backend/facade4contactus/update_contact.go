@@ -77,10 +77,15 @@ func updateContactTxWorker(
 
 	updateContactBriefField := func(field string, value any) {
 		params.SpaceModuleEntry.Record.MarkAsChanged()
+		// update.ByFieldPath, not update.ByFieldName(fmt.Sprintf("contacts.%s.%s",
+		// ...)): ByFieldName splits any "." in its argument to build a nested
+		// path, so a dotted contact ID would misroute this write. Contact IDs are
+		// alphanumeric-or-underscore only (dal4contactus.NewContactKey panics
+		// otherwise), so that split can never actually happen today, but the
+		// explicit FieldPath API states the intended path directly instead of
+		// relying on that charset invariant holding forever.
 		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-			update.ByFieldName(
-				fmt.Sprintf("contacts.%s.%s", request.ContactID, field),
-				value))
+			update.ByFieldPath([]string{"contacts", request.ContactID, field}, value))
 	}
 
 	var updatedContactFields []string
