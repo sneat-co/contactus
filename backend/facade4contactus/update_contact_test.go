@@ -249,8 +249,10 @@ func TestUpdateContactAllowsOwnerGrants(t *testing.T) {
 // stream's group membership, which rides this same roles array under a
 // reserved "group:" prefix and is a NON-elevated vocabulary.
 func TestUpdateContactKeepsOrdinaryVocabularyWritable(t *testing.T) {
+	// NB `contributor` was here until core-modules v0.67.0. It is now
+	// authority-conferring for direct writes -- see
+	// TestContributorIsNoLongerOrdinaryVocabulary below for why.
 	ordinary := []string{
-		const4contactus.SpaceMemberRoleContributor,
 		const4contactus.SpaceMemberRoleSpectator,
 		"group:7a",
 		"some-product-specific-role",
@@ -306,4 +308,47 @@ func TestUpdateContactNonRoleFieldsUnaffected(t *testing.T) {
 		})
 	require.NoError(t, err)
 	require.Equal(t, "Renamed", readRoleGateContact(t, db, roleGateOtherContactID).Data.Names.FirstName)
+}
+
+// TestContributorIsNoLongerOrdinaryVocabulary pins a DELIBERATE behaviour
+// change made in core-modules v0.67.0, and the reason for it.
+//
+// canManageMembership counts a contributor as someone who may manage the
+// space's membership, and EnsureSpaceMember honours request.Owner -- so a
+// contributor can mint owners. Meanwhile the write gate placed `contributor` in
+// the ordinary vocabulary, which any member may write to their OWN contact. A
+// member could therefore self-appoint into membership management through a
+// write this gate deliberately permitted: two tables disagreeing, which is
+// exactly the drift the shared policy exists to prevent.
+//
+// Resolution is one table. canManageMembership now consumes
+// facade4invitus.HasSpaceManagementAuthority instead of keeping its own list,
+// and that table -- AuthorityConferringSpaceMemberRoles -- includes contributor.
+func TestContributorIsNoLongerOrdinaryVocabulary(t *testing.T) {
+	t.Run("a member may not self-add contributor", func(t *testing.T) {
+		ctx, db := newRoleGateFixture(t)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateMemberUserID),
+			setRolesRequest(roleGateMemberContactID, []string{const4contactus.SpaceMemberRoleContributor}, nil))
+		require.Error(t, err, "self-appointing into membership management must be refused")
+		assert.ErrorIs(t, err, facade.ErrForbidden)
+		assert.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID),
+			const4contactus.SpaceMemberRoleContributor)
+	})
+
+	t.Run("a member may not grant contributor to another contact", func(t *testing.T) {
+		ctx, _ := newRoleGateFixture(t)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateMemberUserID),
+			setRolesRequest(roleGateOtherContactID, []string{const4contactus.SpaceMemberRoleContributor}, nil))
+		require.Error(t, err)
+		assert.ErrorIs(t, err, facade.ErrForbidden)
+	})
+
+	t.Run("an owner may still grant contributor", func(t *testing.T) {
+		ctx, db := newRoleGateFixture(t)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(roleGateOtherContactID, []string{const4contactus.SpaceMemberRoleContributor}, nil))
+		require.NoError(t, err, "administration must keep working")
+		assert.Contains(t, readRoleGateBriefRoles(t, db, roleGateOtherContactID),
+			const4contactus.SpaceMemberRoleContributor)
+	})
 }
