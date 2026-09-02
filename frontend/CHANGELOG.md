@@ -1,3 +1,26 @@
+## 0.14.9 (2026-09-02)
+
+### 🩹 Fixes
+
+- **contactus:** gate update_contact role writes by the caller's own authority ([2b246d2](https://github.com/sneat-co/contactus/commit/2b246d2))
+- ⚠️  **contactus:** gate create_contact roles and consume the shared authority table ([b80e9e1](https://github.com/sneat-co/contactus/commit/b80e9e1))
+- ⚠️  **contactus:** refuse caller-supplied cross-space related refs on create_contact ([be15572](https://github.com/sneat-co/contactus/commit/be15572))
+- **deps:** update module github.com/dal-go/dalgo to v0.74.2 ([#36](https://github.com/sneat-co/contactus/pull/36))
+- **deps:** update module github.com/strongo/delaying to v0.2.5 ([#63](https://github.com/sneat-co/contactus/pull/63))
+- **deps:** update module github.com/strongo/strongoapp to v0.31.56 ([#38](https://github.com/sneat-co/contactus/pull/38))
+- **packaging:** publish caret peer ranges for @sneat/* (no exact peer pins) ([365f7ee](https://github.com/sneat-co/contactus/commit/365f7ee))
+
+### ⚠️  Breaking Changes
+
+- **contactus:** refuse caller-supplied cross-space related refs on create_contact  ([be15572](https://github.com/sneat-co/contactus/commit/be15572))
+- **contactus:** gate create_contact roles and consume the shared authority table  ([b80e9e1](https://github.com/sneat-co/contactus/commit/b80e9e1))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5
+- Claude Fable 5.1
+
 ## 0.14.8 (2026-09-01)
 
 ### 🩹 Fixes
