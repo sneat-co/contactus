@@ -10,6 +10,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
@@ -232,4 +233,48 @@ func readMembershipSpace(t *testing.T, db dal.DB) dbo4spaceus.SpaceEntry {
 	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
 	require.NoError(t, db.Get(context.Background(), space.Record))
 	return space
+}
+
+// TestCanManageMembershipDelegatesToTheSharedTable closes reviewer finding R2.5.
+//
+// PR #71 claimed the delegation was "structural, compiler-enforced". It is not.
+// The compiler enforces that facade4invitus.HasSpaceManagementAuthority exists
+// and type-checks -- NOT that canManageMembership calls it. Reverting this
+// function to its old private list
+//
+//	brief.HasRole(Owner) || brief.HasRole(Admin) || brief.HasRole(Contributor)
+//
+// leaves the entire contactus suite green, because the only other contributor
+// assertions pin ValidateSpaceMemberRoleWrite, a DIFFERENT function. Nothing
+// detected a future re-inlining of a private list -- which is exactly how the
+// D4 drift arose in the first place.
+//
+// This asserts FULL EQUIVALENCE across every well-known role rather than a
+// single case. That matters: a contributor-only assertion would NOT catch the
+// regression, because the old private list also returns true for contributor.
+// The role that distinguishes the two tables is `creator`, which the old list
+// omits -- and a table-wide check catches that plus any future divergence.
+func TestCanManageMembershipDelegatesToTheSharedTable(t *testing.T) {
+	for _, role := range const4contactus.SpaceMemberWellKnownRoles {
+		t.Run(role, func(t *testing.T) {
+			brief := &briefs4contactus.ContactBrief{}
+			brief.Roles = []string{role}
+
+			want := facade4invitus.HasSpaceManagementAuthority(brief.Roles)
+			require.Equal(t, want, canManageMembership(brief),
+				"canManageMembership must agree with the shared authority table for %q."+
+					" If this fails, someone re-inlined a private list -- that is the D4 drift,"+
+					" and it is how a member could self-appoint into membership management.", role)
+		})
+	}
+
+	t.Run("nil brief manages nothing", func(t *testing.T) {
+		require.False(t, canManageMembership(nil))
+	})
+
+	t.Run("a plain member manages nothing", func(t *testing.T) {
+		brief := &briefs4contactus.ContactBrief{}
+		brief.Roles = []string{const4contactus.SpaceMemberRoleMember}
+		require.False(t, canManageMembership(brief))
+	})
 }
