@@ -13,6 +13,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
@@ -21,53 +22,34 @@ import (
 	"github.com/strongo/strongoapp/person"
 )
 
-// TestInvitusSpaceContactsSession_AddContact_PreservesSiblingExtensionOwnedBriefField
-// is the regression test for invitus_contributor.go's spaceContactsSession.AddContact:
-// it used to call dbo4contactus's Data.AddContact and silently discard the
-// update.Update (a field-path update scoped to just `contacts.<contactID>`)
-// that call returns. facade4invitus.SpaceContactsSession.AddContact has a void
-// signature (fixed by sneat-core-modules, outside this repo), so the discarded
-// update could not reach the caller via a return value -- it had to be queued
-// explicitly.
+const (
+	invitusUserID                    = "invitususer"
+	invitusSpaceID coretypes.SpaceID = "invitusspace"
+)
+
+// newInvitusFixture seeds an active family space plus a contactus space-module
+// record holding one contact "A", then writes an extension-owned field into
+// contact A's brief BY RAW FIELD PATH.
 //
-// Discarding it left params.SpaceModuleUpdates empty while the record was
-// still marked changed (MarkAsChanged is called elsewhere in the same invitus
-// flow, e.g. AppendSpaceModuleUserID / AppendSpaceModuleUpdates for the
-// invite). dal4spaceus.applySpaceModuleUpdates falls back to a whole-record
-// tx.Set whenever SpaceModuleUpdates is empty but the record has changed --
-// which rebuilds the WHOLE "contacts" map from the lossy in-memory
-// Data.Contacts snapshot (dbo4contactus.ContactusSpaceDbo does not model
-// fields an extension writes into a brief by raw field path), erasing them
-// for every existing contact in the space.
-//
-// This test proves the fix: adding a NEW contact ("B") via the invitus
-// adapter must not disturb an unrelated contact's ("A") extension-owned brief
-// field, because the write it queues is scoped to just contacts.B.
-func TestInvitusSpaceContactsSession_AddContact_PreservesSiblingExtensionOwnedBriefField(t *testing.T) {
-	const (
-		userID                    = "invitususer"
-		spaceID coretypes.SpaceID = "invitusspace"
-	)
+// That last write is the whole point of the fixture: contacts.A.ext is
+// invisible to dbo4contactus.ContactusSpaceDbo, so it survives only as long as
+// nothing rewrites the whole contacts.A value from the decoded (lossy) struct.
+func newInvitusFixture(t *testing.T, briefA *briefs4contactus.ContactBrief) (facade.ContextWithUser, dal.DB, *record.Key) {
+	t.Helper()
 	db := sneatcoretesting.NewMemoryDB()
 	now := time.Now()
 
-	space := dbo4spaceus.NewSpaceEntry(spaceID)
+	space := dbo4spaceus.NewSpaceEntry(invitusSpaceID)
 	space.Data.Type = coretypes.SpaceTypeFamily
 	space.Data.Title = "Invitus test space"
 	space.Data.Status = dbmodels.StatusActive
 	space.Data.CreatedAt = now
-	space.Data.CreatedBy = userID
-	space.Data.IncreaseVersion(now, userID)
-	space.Data.UserIDs = []string{userID}
+	space.Data.CreatedBy = invitusUserID
+	space.Data.IncreaseVersion(now, invitusUserID)
+	space.Data.UserIDs = []string{invitusUserID}
 	require.NoError(t, space.Data.Validate())
 
-	briefA := &briefs4contactus.ContactBrief{
-		Type:     briefs4contactus.ContactTypePerson,
-		Gender:   dbmodels.GenderTypeOther,
-		AgeGroup: dbmodels.AgeGroupUnknown,
-		Names:    &person.NameFields{FirstName: "Sibling"},
-	}
-	module := dal4contactus.NewContactusSpaceEntry(spaceID)
+	module := dal4contactus.NewContactusSpaceEntry(invitusSpaceID)
 	module.Data.AddContact("A", briefA)
 	require.NoError(t, module.Data.Validate())
 
@@ -76,11 +58,7 @@ func TestInvitusSpaceContactsSession_AddContact_PreservesSiblingExtensionOwnedBr
 			return tx.InsertMulti(ctx, []record.Record{space.Record, module.Record})
 		}))
 
-	// Simulate an extension having written a field into contact A's brief by
-	// raw field path -- invisible to dbo4contactus.ContactusSpaceDbo, and
-	// therefore dropped whenever the module record is decoded into that
-	// struct and re-serialized wholesale.
-	moduleKey := dal4contactus.NewContactusSpaceKey(spaceID)
+	moduleKey := dal4contactus.NewContactusSpaceKey(invitusSpaceID)
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(),
 		func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 			return tx.Update(ctx, moduleKey, []update.Update{
@@ -88,35 +66,166 @@ func TestInvitusSpaceContactsSession_AddContact_PreservesSiblingExtensionOwnedBr
 			})
 		}))
 
-	ctx := facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), userID)
+	ctx := facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), invitusUserID)
+	return ctx, db, moduleKey
+}
 
-	briefB := &briefs4contactus.ContactBrief{
+func newInvitusTestBrief(firstName string) *briefs4contactus.ContactBrief {
+	return &briefs4contactus.ContactBrief{
 		Type:     briefs4contactus.ContactTypePerson,
 		Gender:   dbmodels.GenderTypeOther,
 		AgeGroup: dbmodels.AgeGroupUnknown,
-		Names:    &person.NameFields{FirstName: "New"},
+		Names:    &person.NameFields{FirstName: firstName},
 	}
+}
+
+// readRawContacts reads the contactus space-module record as an untyped map, so
+// fields an extension wrote by raw field path (and therefore absent from
+// dbo4contactus.ContactusSpaceDbo) are visible to assertions.
+func readRawContacts(t *testing.T, db dal.DB, moduleKey *record.Key) map[string]any {
+	t.Helper()
+	var raw map[string]any
+	require.NoError(t, db.Get(context.Background(), record.NewRecordWithData(moduleKey, &raw)))
+	contactsRaw, ok := raw["contacts"].(map[string]any)
+	require.True(t, ok, "raw module record has no usable \"contacts\" map: %#v", raw["contacts"])
+	return contactsRaw
+}
+
+// queuedSpaceModuleUpdates reaches into the concrete session to read what the
+// worker queued. The batch is what dal4spaceus.applySpaceModuleUpdates flushes
+// as ONE tx.Update, so it is the exact list the Firestore client would
+// validate.
+func queuedSpaceModuleUpdates(t *testing.T, session facade4invitus.SpaceContactsSession) []update.Update {
+	t.Helper()
+	s, ok := session.(*spaceContactsSession)
+	require.True(t, ok, "unexpected session type %T", session)
+	return s.params.SpaceModuleUpdates
+}
+
+// TestInvitusSpaceContactsSession_AddContact_ExistingContactLeavesLeafUpdatesToCaller
+// is the regression test for the production-breaking shape of
+// spaceContactsSession.AddContact: it drives the EXACT sequence the only
+// production caller performs.
+//
+// That caller is facade4invitus's updateContactusSpaceRecord (reached from
+// ClaimPersonalInvite, i.e. the mainline "join a space" flow). For the contact
+// the invite points at -- which is ALREADY in the brief map -- it does, in one
+// transaction:
+//
+//	session.AddSpaceModuleUserID(uid)
+//	session.AddContact(contactID, m)
+//	session.AppendSpaceModuleUpdates(session.AddSpaceModuleUserID(uid)...)
+//	session.AppendSpaceModuleUpdates(update.ByFieldPath({"contacts", contactID, "userID"}, uid))
+//	if m.AddRole(role) { session.AppendSpaceModuleUpdates(update.ByFieldPath({"contacts", contactID, "roles"}, m.Roles)) }
+//
+// When AddContact queued the whole contacts.<id> value unconditionally, that
+// batch held both contacts.<id> and its own children. Overlapping paths in one
+// update are illegal: the in-memory DB fails with `field path segment "A" is
+// not a map (got *briefs4contactus.ContactBrief)`, and the Firestore client
+// rejects the batch client-side, before any RPC, with `field path [contacts A]
+// cannot be used in the same update as [contacts A userID]`. Every personal
+// invite claim would have failed in production.
+//
+// The fix leaves the leaf updates to the caller for a contact that is already
+// present, so this test asserts three things at once: the transaction
+// succeeds, the queued batch is a legal single Firestore update, and the
+// caller's leaf writes land without destroying the extension-owned
+// contacts.A.ext the whole-value write would have replaced.
+func TestInvitusSpaceContactsSession_AddContact_ExistingContactLeavesLeafUpdatesToCaller(t *testing.T) {
+	const claimedUserID = "claimeduid"
+
+	ctx, db, moduleKey := newInvitusFixture(t, newInvitusTestBrief("Invitee"))
+
+	var queued []update.Update
+	worker := func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, session facade4invitus.SpaceContactsSession) error {
+		if err := session.GetRecords(ctx, tx); err != nil {
+			return err
+		}
+		// Verbatim shape of facade4invitus.updateContactusSpaceRecord.
+		for contactID, m := range session.Contacts() {
+			if contactID != "A" {
+				continue
+			}
+			m.UserID = claimedUserID
+			session.AddSpaceModuleUserID(claimedUserID)
+			session.AddContact(contactID, m)
+			session.AppendSpaceModuleUpdates(session.AddSpaceModuleUserID(claimedUserID)...)
+			session.AppendSpaceModuleUpdates(
+				update.ByFieldPath([]string{"contacts", contactID, "userID"}, claimedUserID))
+			if m.AddRole(const4contactus.SpaceMemberRoleMember) {
+				session.AppendSpaceModuleUpdates(
+					update.ByFieldPath([]string{"contacts", contactID, "roles"}, m.Roles))
+			}
+			break
+		}
+		queued = queuedSpaceModuleUpdates(t, session)
+		return nil
+	}
+
+	err := invitusContactusAccess{}.RunSpaceContactsTx(ctx, dto4spaceus.SpaceRequest{SpaceID: invitusSpaceID}, worker)
+
+	// PRIMARY assertion: the structural one, on the final batch at the choke
+	// point. It is checked FIRST and independently of whether the in-memory DB
+	// happened to accept the write, because the in-memory DB is order-permissive
+	// where Firestore is not -- see fieldPathPrefixConflict.
+	requireNoFieldPathPrefixConflicts(t, queued)
+
+	// SECONDARY: the behaviour that structure buys.
+	require.NoError(t, err, "the claim-shaped RunSpaceContactsTx must succeed")
+
+	contactsRaw := readRawContacts(t, db, moduleKey)
+	aRaw, ok := contactsRaw["A"].(map[string]any)
+	require.True(t, ok, "contacts[\"A\"] is missing or not an object: %#v", contactsRaw["A"])
+
+	_, ok = aRaw["ext"]
+	require.True(t, ok,
+		"contact A's extension-owned brief field (contacts.A.ext) was erased by a claim-shaped AddContact; contacts.A = %#v", aRaw)
+	require.Equal(t, claimedUserID, aRaw["userID"],
+		"the caller's contacts.A.userID leaf write did not land; contacts.A = %#v", aRaw)
+	require.Contains(t, aRaw["roles"], const4contactus.SpaceMemberRoleMember,
+		"the caller's contacts.A.roles leaf write did not land; contacts.A = %#v", aRaw)
+}
+
+// TestInvitusSpaceContactsSession_AddContact_NewContactIsPersisted covers the
+// other half of the guard: a contact the brief map does NOT have yet must
+// still be written.
+//
+// Nothing else in the invitus flow queues a new contact's brief, and
+// facade4invitus.SpaceContactsSession.AddContact is void (its signature is
+// fixed by sneat-core-modules, outside this repo), so the update.Update that
+// dbo4contactus's Data.AddContact returns cannot be handed back to the caller
+// -- it has to be queued by the adapter. Before that was done, the write was
+// silently dropped: Data.AddContact mutates the in-memory map without marking
+// the record changed, so dal4spaceus.applySpaceModuleUpdates took its "nothing
+// queued, nothing changed" no-op branch and the new brief never reached the DB.
+//
+// The write queued for a NEW contact is scoped to contacts.<id>, so it also
+// must not disturb an unrelated contact's extension-owned brief field, and it
+// must not conflict with anything else in the batch.
+func TestInvitusSpaceContactsSession_AddContact_NewContactIsPersisted(t *testing.T) {
+	ctx, db, moduleKey := newInvitusFixture(t, newInvitusTestBrief("Sibling"))
+
+	briefB := newInvitusTestBrief("New")
+	var queued []update.Update
 	worker := func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, session facade4invitus.SpaceContactsSession) error {
 		if err := session.GetRecords(ctx, tx); err != nil {
 			return err
 		}
 		session.AddContact("B", briefB)
+		queued = queuedSpaceModuleUpdates(t, session)
 		return nil
 	}
-	err := invitusContactusAccess{}.RunSpaceContactsTx(ctx, dto4spaceus.SpaceRequest{SpaceID: spaceID}, worker)
+	err := invitusContactusAccess{}.RunSpaceContactsTx(ctx, dto4spaceus.SpaceRequest{SpaceID: invitusSpaceID}, worker)
+	requireNoFieldPathPrefixConflicts(t, queued)
 	require.NoError(t, err, "RunSpaceContactsTx/AddContact must succeed")
 
-	var raw map[string]any
-	rawRec := record.NewRecordWithData(moduleKey, &raw)
-	require.NoError(t, db.Get(context.Background(), rawRec))
-
-	contactsRaw, ok := raw["contacts"].(map[string]any)
-	require.True(t, ok, "raw module record has no usable \"contacts\" map: %#v", raw["contacts"])
+	contactsRaw := readRawContacts(t, db, moduleKey)
 
 	aRaw, ok := contactsRaw["A"].(map[string]any)
 	require.True(t, ok, "contacts[\"A\"] is missing or not an object: %#v", contactsRaw["A"])
 	_, ok = aRaw["ext"]
-	require.True(t, ok, "contact A's extension-owned brief field (contacts.A.ext) was erased by adding contact B; contacts.A = %#v", aRaw)
+	require.True(t, ok,
+		"contact A's extension-owned brief field (contacts.A.ext) was erased by adding contact B; contacts.A = %#v", aRaw)
 
 	_, ok = contactsRaw["B"]
 	require.True(t, ok, "new contact B's own brief is missing from the space module record: %#v", contactsRaw)

@@ -60,17 +60,44 @@ func (s *spaceContactsSession) GetContactBriefByUserID(userID string) (id string
 }
 
 func (s *spaceContactsSession) AddContact(contactID string, brief *briefs4contactus.ContactBrief) {
-	// facade4invitus.SpaceContactsSession.AddContact returns nothing (its
-	// signature is fixed by sneat-core-modules, outside this repo), so the
-	// field-path update Data.AddContact returns can't be handed back to the
-	// caller through the return value. It must be captured and queued here via
-	// AppendSpaceModuleUpdates instead of discarded: applySpaceModuleUpdates
-	// (dal4spaceus, sneat-core-modules) falls back to a whole-record tx.Set
-	// whenever SpaceModuleUpdates is empty but the record is marked changed,
-	// which would rebuild the WHOLE "contacts" map from this lossy in-memory
-	// Data.Contacts snapshot -- the same class of wholesale-write data loss
-	// fixed in create_contact.go, set_contact_status.go and update_contact.go.
-	s.AppendSpaceModuleUpdates(s.params.SpaceModuleEntry.Data.AddContact(contactID, brief))
+	// Presence MUST be captured before Data.AddContact, which mutates the
+	// in-memory Contacts map (and would therefore always report "present").
+	isNewContact := !s.params.SpaceModuleEntry.Data.HasContact(contactID)
+
+	// Data.AddContact writes the brief into the in-memory DBO and returns an
+	// update.ByFieldPath({"contacts", contactID}, brief) -- a write of the
+	// WHOLE contacts.<contactID> value.
+	u := s.params.SpaceModuleEntry.Data.AddContact(contactID, brief)
+
+	// Queue that whole-value write ONLY for a contact the brief map did not
+	// have yet. Same guard, and same reason, as set_contact_status.go's
+	// HasContact skip.
+	//
+	// NEW contact: nothing else in the flow queues its brief, and
+	// facade4invitus.SpaceContactsSession.AddContact is void (its signature is
+	// fixed by sneat-core-modules, outside this repo), so the update cannot be
+	// returned to the caller. Dropped, the brief is simply never persisted:
+	// Data.AddContact does not mark the record as changed, so
+	// dal4spaceus.applySpaceModuleUpdates takes its "nothing queued, nothing
+	// changed" no-op branch and the new entry is lost.
+	//
+	// EXISTING contact: leaf updates belong to the caller. The sole production
+	// caller -- facade4invitus's updateContactusSpaceRecord, reached from
+	// ClaimPersonalInvite -- calls AddContact on a contact that is already in
+	// the map and then queues contacts.<id>.userID (and conditionally
+	// contacts.<id>.roles) into the SAME transaction. Adding the parent
+	// contacts.<id> path there produces one update batch holding a path and its
+	// own prefix, which is rejected: dalgo2memory fails with `field path
+	// segment "<id>" is not a map`, and the Firestore client rejects it
+	// client-side before any RPC (`field path [contacts <id>] cannot be used in
+	// the same update as [contacts <id> userID]`, DocumentRef.Update ->
+	// checkNoDupOrPrefix). Beyond the hard error, the whole-value write would
+	// also replace the brief from this lossy *ContactBrief snapshot, erasing
+	// exactly the extension-owned brief fields the field-path writes exist to
+	// protect.
+	if isNewContact {
+		s.AppendSpaceModuleUpdates(u)
+	}
 }
 
 func (s *spaceContactsSession) AddSpaceModuleUserID(userID string) []update.Update {
