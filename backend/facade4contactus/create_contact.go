@@ -13,6 +13,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/linkage/facade4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
@@ -101,6 +102,29 @@ func CreateContactTx(
 	if !userCanBeNonSpaceMember && (userContactBrief == nil || !userContactBrief.IsSpaceMember()) {
 		err = errors.New("user is not a member of the space")
 		return
+	}
+
+	// CreateContactRequest embeds with.RolesField, i.e. a "roles" JSON array
+	// decoded verbatim from the caller's body, whose own Validate() checks only
+	// uniqueness and non-blankness. Those roles are assigned to the contact
+	// below and registered in the space module brief, so they land in
+	// contacts.<id>.roles -- the same field facade4invitus reads back as the
+	// caller's authority when it caps what an invite may grant.
+	//
+	// Gating updateContactRoles alone therefore left the cap's input writable
+	// through this route and through create_member, which funnels here: an
+	// ordinary member could mint a fresh contact carrying "owner" and then
+	// claim an invite onto it. Same shared policy, same table, no second copy.
+	//
+	// targetIsCaller is false by construction: this contact does not exist yet,
+	// so it cannot already be the caller's own.
+	var callerRoles []const4contactus.SpaceMemberRole
+	if userContactBrief != nil {
+		callerRoles = userContactBrief.Roles
+	}
+	if err = facade4invitus.ValidateSpaceMemberRoleWrite(
+		callerRoles, false, request.Roles, nil); err != nil {
+		return contact, err
 	}
 	if len(request.Accounts) > 0 {
 		spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)

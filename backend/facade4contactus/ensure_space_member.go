@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
@@ -144,11 +145,21 @@ func ensureSpaceMemberTx(
 	return nil
 }
 
+// canManageMembership reports whether brief's holder may manage the space's
+// membership -- which includes minting owners, since EnsureSpaceMember honours
+// request.Owner.
+//
+// It delegates to the SHARED authority table rather than keeping its own list.
+// The two had drifted: this function counted `contributor` as a membership
+// manager while the shared write gate let any member add `contributor` to their
+// OWN contact, so a member could self-appoint into membership management. One
+// table removes the drift by construction (core-modules v0.67.0).
+//
+// Behaviour delta: `creator` now qualifies too. That is the space's founder,
+// who already holds owner from createSpace, so it grants nothing new -- it just
+// stops the list disagreeing with itself.
 func canManageMembership(brief *briefs4contactus.ContactBrief) bool {
-	return brief != nil &&
-		(brief.HasRole(const4contactus.SpaceMemberRoleOwner) ||
-			brief.HasRole(const4contactus.SpaceMemberRoleAdmin) ||
-			brief.HasRole(const4contactus.SpaceMemberRoleContributor))
+	return brief != nil && facade4invitus.HasSpaceManagementAuthority(brief.Roles)
 }
 
 func updateContactMembershipRoles(
