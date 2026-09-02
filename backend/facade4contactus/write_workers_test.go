@@ -130,10 +130,12 @@ func readContactStatus(t *testing.T, db dal.DB, contactID string) string {
 
 // Note on brief-map coverage: both workers drop the contact from the space
 // module brief via a RemoveContact update, which is an update.ByFieldPath(...,
-// DeleteField). The in-memory adapter (dalgo2memory) only applies field-NAME
-// updates and ignores field-PATH / DeleteField ones, so the brief-map removal
-// cannot be asserted here — it is covered by the live Firestore round-trip.
-// These tests still regress both production bugs: before the fixes DeleteContact
+// DeleteField). The in-memory adapter (dalgo2memory) DOES apply field-PATH and
+// DeleteField updates — TestSetContactsStatus_ArchiveRemovesBriefEntry below
+// asserts the key is removed entirely, with no `contacts.<id>: {}` residue and
+// no damage to siblings — so brief-map assertions belong here rather than being
+// deferred to a live Firestore round-trip.
+// These tests also regress both production bugs: before the fixes DeleteContact
 // returned the "space module record should be marked as changed" error and
 // SetContactsStatus panicked ("check if record exists before it was retrieved"),
 // so reaching the status assertions at all is the regression guard.
