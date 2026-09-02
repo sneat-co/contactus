@@ -27,6 +27,7 @@ github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZN
 github.com/sneat-co/sneat-core-modules v0.65.14 h1:vP3rzKyvtf7NewIbfO0FeVBO7evCPCF2RCvP+9CLHMg=
 github.com/sneat-co/sneat-core-modules v0.65.14/go.mod h1:1Av8i15j4Cn+QR6d+1t911BQBaXrOgaHyVKoJ3yEKrM=
 github.com/sneat-co/sneat-core-modules v0.65.21/go.mod h1:1Z3V669dfLmgfTiZQxXUp0Fm0sdxLLowfXaFOVro/8k=
+github.com/sneat-co/sneat-core-modules v0.65.24/go.mod h1:1Z3V669dfLmgfTiZQxXUp0Fm0sdxLLowfXaFOVro/8k=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3 h1:8zAzyYVmcV0ojIIoTmf2HBkbAKM9v91GhIxXAGq9qsw=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.3/go.mod h1:XVBZyG6/VU80XR5MTH8k4z3ItX00IyMDpvUOOcUhts4=
 github.com/sneat-co/sneat-go-core v0.67.1 h1:xKHUpu+ighDVjHMxfi/9Daf4o6GfzXP5P2BQRcVND1A=
@@ -49,6 +50,8 @@ github.com/strongo/i18n v0.8.17 h1:Y3thZUP/uyNi8IUAURs6/qCbj/lYQfbUd1Z5cjogaTk=
 github.com/strongo/i18n v0.8.17/go.mod h1:RrQLhkiM7lh1ioYnHIjy8balMM9shNjtZs+Rg3f0wao=
 github.com/strongo/logus v0.4.1 h1:jEkcT5JzawDYjexRVHkCQiG4tv6Bm2a/c/ZdLk0IPqM=
 github.com/strongo/logus v0.4.1/go.mod h1:sd8gjJklqGQAg+Q0mlP5MWgzguAuxR25YYFSkfVOPdc=
+github.com/strongo/logus v0.4.3 h1:hAT2VNAj41SXta7A2bRPmk/RgWXAO930faHga5Fc58w=
+github.com/strongo/logus v0.4.3/go.mod h1:seJ+rxoeqfq1mS8LHlVfmS3ZfO+aTzeX0eW+zvpkH8U=
 github.com/strongo/random v0.0.1 h1:OZHJBb/3uEa7OX8L2Dv2pLnSeewRmXMyTACoeto6O8I=
 github.com/strongo/random v0.0.1/go.mod h1:/pSI+SjBNLBkjljNtVdYr6ERddA+LqSa87o0/s+9iuU=
 github.com/strongo/slice v0.3.6 h1:rB5bvpnaZYMb/mUWRLwxcE7yiCxvE/AI9frf0qrEw24=
