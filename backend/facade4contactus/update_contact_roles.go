@@ -72,8 +72,24 @@ func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4con
 	if removedCount > 0 || addedCount > 0 {
 		updatedContactFields = append(updatedContactFields, "roles")
 		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
-		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-			update.ByFieldName(fmt.Sprintf("contacts.%s.roles", params.Contact.ID), params.Contact.Data.Roles))
+		// The space-module BRIEF write is deliberately NOT queued here. Its sole
+		// caller, updateContactTx, already owns it and knows which of the two
+		// mutually exclusive forms is correct: contacts.<id>.roles when the brief
+		// exists, or the whole contacts.<id> value (SetContactBrief) when it does
+		// not. Queuing a contacts.<id>.roles update here as well produced an
+		// illegal batch either way, because every SpaceModuleUpdates entry is
+		// flushed as ONE tx.Update and the Firestore client rejects a batch that
+		// holds a field path together with a prefix of it (or a duplicate of it),
+		// client-side, before any RPC:
+		//   - brief present: contacts.<id>.roles queued twice ->
+		//     "field path [contacts <id> roles] cannot be used in the same update
+		//     as [contacts <id> roles]"
+		//   - brief absent:  contacts.<id>.roles + contacts.<id> ->
+		//     "field path [contacts <id>] cannot be used in the same update as
+		//     [contacts <id> roles]"
+		// The in-memory test DB tolerates both orderings, so only an assertion on
+		// the queued batch itself catches this -- see
+		// TestUpdateContactRoles_QueuesOneLegalSpaceModuleUpdateBatch.
 	}
 
 	return updatedContactFields, err

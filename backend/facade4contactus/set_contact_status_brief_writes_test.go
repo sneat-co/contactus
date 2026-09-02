@@ -54,6 +54,42 @@ func TestSetContactsStatus_ActiveNoOpPreservesExtensionOwnedBriefField(t *testin
 	}
 }
 
+// TestSetContactsStatus_ArchiveRemovesBriefEntry asserts the removal half of
+// the brief bookkeeping, which the note in write_workers_test.go used to claim
+// could not be asserted against the in-memory adapter.
+//
+// It can: dalgo2memory applies field-PATH updates and the DeleteField sentinel,
+// so archiving must delete the contacts.<id> KEY outright -- not leave a
+// `contacts.<id>: {}` husk behind -- and must not touch any sibling entry.
+func TestSetContactsStatus_ArchiveRemovesBriefEntry(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	seedActiveContact(t, db, "A")
+	seedActiveContact(t, db, "B")
+	writeExtensionOwnedBriefField(t, db, "A", map[string]any{"flag": true})
+
+	if err := SetContactsStatus(userCtx(ctx, testUserID), dto4contactus.SetContactsStatusRequest{
+		ContactsRequest: dto4contactus.ContactsRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID},
+			ContactIDs:   []string{"A"},
+		},
+		Status: dbmodels.StatusArchived,
+	}); err != nil {
+		t.Fatalf("SetContactsStatus(Archived) error: %v", err)
+	}
+
+	raw := readRawContactusSpaceModule(t, db)
+	contactsRaw, ok := raw["contacts"].(map[string]any)
+	if !ok {
+		t.Fatalf("raw module record has no usable \"contacts\" map: %#v", raw["contacts"])
+	}
+	if v, ok := contactsRaw["A"]; ok {
+		t.Fatalf("contacts[\"A\"] survived archiving; want the key removed entirely, got %#v", v)
+	}
+	if _, ok := contactsRaw["B"]; !ok {
+		t.Fatalf("archiving contact A removed the unrelated contact B's brief: %#v", contactsRaw)
+	}
+}
+
 // TestSetContactsStatus_ReactivateAfterArchiveRestoresBrief proves the
 // legitimate case the StatusActive branch exists for still works after the
 // fix: reactivating a contact whose brief was removed by an earlier

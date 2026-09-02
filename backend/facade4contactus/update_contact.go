@@ -32,6 +32,24 @@ func UpdateContact(
 	return
 }
 
+// contactBriefFieldPath is the field path of a SINGLE field inside one
+// contact's brief in the contactus space-module record.
+//
+// It exists so the contact ID stays exactly one path segment. The dotted-string
+// form this replaced -- update.ByFieldName(fmt.Sprintf("contacts.%s.%s", id,
+// field), ...) -- is not equivalent: update.ByFieldName SPLITS its argument on
+// "." to build a nested path, so an ID containing a dot would silently address
+// a deeper, wrong field. dal4contactus.NewContactKey panics on any ID that is
+// not alphanumeric-or-underscore, so no dotted ID can reach a brief write
+// today (TestContactIDCharsetExcludesDots pins that), which makes this defense
+// in depth rather than a fix -- but stating the path explicitly means the
+// correctness of these writes no longer depends on that charset invariant
+// holding forever. TestContactBriefFieldPath_KeepsContactIDAsOneSegment pins
+// the difference between the two forms.
+func contactBriefFieldPath(contactID, field string) update.FieldPath {
+	return update.FieldPath{"contacts", contactID, field}
+}
+
 // UpdateContactTx sets contact fields
 func UpdateContactTx(
 	ctx context.Context,
@@ -77,15 +95,8 @@ func updateContactTxWorker(
 
 	updateContactBriefField := func(field string, value any) {
 		params.SpaceModuleEntry.Record.MarkAsChanged()
-		// update.ByFieldPath, not update.ByFieldName(fmt.Sprintf("contacts.%s.%s",
-		// ...)): ByFieldName splits any "." in its argument to build a nested
-		// path, so a dotted contact ID would misroute this write. Contact IDs are
-		// alphanumeric-or-underscore only (dal4contactus.NewContactKey panics
-		// otherwise), so that split can never actually happen today, but the
-		// explicit FieldPath API states the intended path directly instead of
-		// relying on that charset invariant holding forever.
 		params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-			update.ByFieldPath([]string{"contacts", request.ContactID, field}, value))
+			update.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))
 	}
 
 	var updatedContactFields []string
