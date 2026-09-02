@@ -7,12 +7,38 @@ on:
 
 permissions:
   contents: read
+  # dorny/paths-filter reads the authoritative base comparison from the GitHub
+  # API on a pull_request event. Without pull-requests: read that call fails
+  # with "Resource not accessible by integration".
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Selects whether backend/ changed so the backend job below can decide
+  # whether to cut a backend/vX.Y.Z tag. Backend lint/test/build still run on
+  # every push and every PR (unchanged) — only the auto-tag step is
+  # conditioned, so a frontend-only or CI-only merge to main never stamps a
+  # new Go module version.
+  changes:
+    name: Select changed stacks
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: filter
+        name: Select backend from changed paths
+        uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+
   contactus_convo_coverage:
     name: Contactus conversation adapter coverage
     runs-on: ubuntu-latest
@@ -35,8 +61,13 @@ jobs:
   # on private github.com/sneat-co modules and needs GH_TOKEN + GOPRIVATE support.
   # (strongo/go-ci-action was renamed to strongo/cicd; Actions doesn't follow
   # reusable-workflow repo renames, so the old ref fails the run at startup.)
+  #
+  # It also auto-cuts the next backend/vX.Y.Z tag on a push to main whose
+  # changed paths include backend/ (conventional-commit version bump). Before
+  # this job passed disable-version-bumping: true, so no tag was ever cut and
+  # every backend/vX.Y.Z through backend/v0.3.1 was tagged by hand.
   backend:
-    needs: contactus_convo_coverage
+    needs: [contactus_convo_coverage, changes]
     uses: strongo/cicd/.github/workflows/workflow.yml@main
     permissions:
       contents: write
@@ -46,7 +77,15 @@ jobs:
       working_directory: backend
       GOPRIVATE: github.com/sneat-co
       goprivate_git_host: github.com/sneat-co
-      disable-version-bumping: true
+      # The Go module lives in backend/, so its tags must carry the backend/v
+      # prefix. Without this the reusable workflow's default 'v' prefix would
+      # collide with the frontend's own vX.Y.Z npm release tags.
+      tag_prefix: backend/v
+      # Cut a backend/vX.Y.Z tag only when this push actually touched
+      # backend/. A frontend-only, spec-only or CI-only push to main still
+      # runs the full Go CI above but must not stamp a version: the Go module
+      # bytes are identical, so a new tag would be pure noise for consumers.
+      disable-version-bumping: ${{ needs.changes.outputs.backend != 'true' }}
 
   # REQ peer-range-no-exact-pins: no published libs/**/package.json may
   # declare a bare exact @sneat/* peer/dependency. @nx/angular:package
