@@ -28,10 +28,15 @@ func archiveContactTxWorker(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return err
 	}
-	if removeContactRoles(params); len(params.ContactUpdates) > 0 {
-		if err = tx.Update(ctx, params.Contact.Record.Key(), params.ContactUpdates); err != nil {
-			return err
-		}
-	}
-	return err
+	// The contact-record write is deliberately left QUEUED rather than issued
+	// here. dal4contactus.RunContactWorker calls applyContactUpdates on
+	// params.ContactUpdates after EVERY worker returns, so issuing
+	// tx.Update(params.Contact.Record.Key(), params.ContactUpdates) here as
+	// well writes the same record twice inside one transaction. That was
+	// dormant only because removeContactRoles used to queue nothing into
+	// ContactUpdates -- which was itself the bug that left the member role on
+	// the archived contact document. See
+	// TestArchiveContact_WritesContactRecordOnce.
+	removeContactRoles(params)
+	return nil
 }

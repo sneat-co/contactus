@@ -42,7 +42,13 @@ import (
 // Deliberately duplicated from backend/contactusext's copy of the same check:
 // the two are separate packages, and a shared non-test package would exist only
 // to be imported by tests.
-func fieldPathPrefixConflict(updates []update.Update) error {
+//
+// updateFieldPaths normalises a queued batch to the field paths a single
+// tx.Update carries. update.ByFieldName keeps an undotted name in FieldName()
+// and splits a dotted one into FieldPath(), so the two authoring forms
+// normalise to the same path here -- which is what makes a dotted duplicate of
+// an explicit update.ByFieldPath visible to the check below.
+func updateFieldPaths(updates []update.Update) [][]string {
 	paths := make([][]string, 0, len(updates))
 	for _, u := range updates {
 		if fp := u.FieldPath(); len(fp) > 0 {
@@ -51,6 +57,11 @@ func fieldPathPrefixConflict(updates []update.Update) error {
 			paths = append(paths, []string{u.FieldName()})
 		}
 	}
+	return paths
+}
+
+func fieldPathPrefixConflict(updates []update.Update) error {
+	paths := updateFieldPaths(updates)
 	isPrefix := func(a, b []string) bool {
 		if len(a) > len(b) {
 			return false

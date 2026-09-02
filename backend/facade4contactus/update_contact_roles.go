@@ -1,7 +1,6 @@
 package facade4contactus
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/dal-go/record/update"
@@ -95,14 +94,56 @@ func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4con
 	return updatedContactFields, err
 }
 
+// removeContactRoles drops the space-member role from a contact being archived
+// -- from the contact DOCUMENT and from that contact's brief in the contactus
+// space-module record -- and QUEUES both writes. It queues nothing at all when
+// the contact does not hold the role.
+//
+// Every part of that was broken before, and ArchiveContact is its only caller,
+// so archiving any contact carrying "member" failed outright:
+//
+//   - The space-module update was appended straight to
+//     params.SpaceModuleUpdates, which does not mark the record as changed, so
+//     dal4spaceus.applySpaceModuleUpdates rejected the whole transaction with
+//     "space module record should be marked as changed before applying
+//     updates". params.AddSpaceModuleUpdates does both -- and, because it
+//     appends only when there is something to append, it also keeps the
+//     no-roles case out of applySpaceModuleUpdates' "marked changed, nothing
+//     queued" branch, which is a wholesale tx.Set of the record decoded through
+//     dbo4contactus.ContactusSpaceDbo and would erase every extension-owned
+//     field that struct does not model.
+//   - The field path was built as
+//     fmt.Sprintf("contacts.%s.roles.%s", contact.ID, u.FieldName()).
+//     update.ByFieldName splits its argument on ".", and RolesField.RemoveRole
+//     names its update "roles", so this addressed contacts.<id>.roles.roles --
+//     indexing "roles", an ARRAY of strings, as though it were a map.
+//   - The value written was contact.Data.Roles, which nothing here modified, so
+//     even at a legal path it would have written the member role straight back
+//     while leaving the contact document untouched.
+//
+// The new array is written whole at the contacts.<id>.roles leaf. That is the
+// form update_contact.go's updateContactBriefField and
+// with.RolesField.RemoveRole already use, and the only one available:
+// dal-go/record's update package offers DeleteField and no array-remove
+// sentinel, so a read-modify-write of the slice inside the transaction that
+// read it is the whole vocabulary. It is also legal to batch, being a leaf that
+// no other queued path is a prefix of --
+// TestArchiveContact_QueuesOneLegalSpaceModuleUpdateBatch pins that.
 func removeContactRoles(params *dal4contactus.ContactWorkerParams) {
 	contact := params.Contact
+
+	// Queued, not written: dal4contactus.RunContactWorker flushes
+	// params.ContactUpdates through applyContactUpdates after the worker
+	// returns. Same shape as removeSpaceMemberTx.
+	params.ContactUpdates = append(params.ContactUpdates,
+		contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
+
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(contact.ID)
-	if contactBrief != nil {
-		for _, u := range contactBrief.RemoveRole(const4contactus.SpaceMemberRoleMember) {
-			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldName(
-				fmt.Sprintf("contacts.%s.roles.%s", contact.ID, u.FieldName()),
-				contact.Data.Roles))
-		}
+	if contactBrief == nil {
+		return
+	}
+	if len(contactBrief.RemoveRole(const4contactus.SpaceMemberRoleMember)) > 0 {
+		params.AddSpaceModuleUpdates(update.ByFieldPath(
+			contactBriefFieldPath(contact.ID, "roles"), contactBrief.Roles))
 	}
 }
