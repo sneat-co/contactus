@@ -1,3 +1,14 @@
+## 0.14.11 (2026-09-03)
+
+### 🩹 Fixes
+
+- **contactus:** define requestAnimationFrame for tests unconditionally so deferred Ionic renders cannot fail after teardown ([#83](https://github.com/sneat-co/contactus/pull/83))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5.1
+
 ## 0.14.10 (2026-09-03)
 
 ### 🩹 Fixes
