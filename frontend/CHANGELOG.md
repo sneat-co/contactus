@@ -1,3 +1,20 @@
+## 0.14.10 (2026-09-03)
+
+### 🩹 Fixes
+
+- **contactus:** write contact briefs by field path, never the whole map ([492ae61](https://github.com/sneat-co/contactus/commit/492ae61))
+- **contactus:** guard the invitus whole-brief write; keep space-module update batches prefix-free ([#77](https://github.com/sneat-co/contactus/issues/77))
+- **contactus:** make ArchiveContact work for a contact that holds a member role ([3bb3c59](https://github.com/sneat-co/contactus/commit/3bb3c59))
+- **contactus:** name every membership-managing role in the refusal; pin both halves of the archive gate's caller resolution ([4b6313d](https://github.com/sneat-co/contactus/commit/4b6313d))
+- **contactus:** make RemoveSpaceMember mark the space-module record as changed ([#81](https://github.com/sneat-co/contactus/pull/81))
+- **contactus:** "Leave team" posts to the registered remove_space_member route ([#89](https://github.com/sneat-co/contactus/pull/89))
+- **deps:** update module github.com/sneat-co/sneat-ext-contracts/contactus to v0.12.8 ([2960e0c](https://github.com/sneat-co/contactus/commit/2960e0c))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5.1
+
 ## 0.14.9 (2026-09-02)
 
 ### 🩹 Fixes
