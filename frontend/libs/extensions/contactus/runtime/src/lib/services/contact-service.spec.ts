@@ -242,8 +242,11 @@ describe('ContactService', () => {
       vi.spyOn(apiService, 'post').mockReturnValue(of({} as unknown));
 
       await firstValueFrom(service.removeSpaceMember(request));
+      // Must be the route the backend registers. The previous assertion pinned
+      // `contactus/remove_team_member`, which is registered nowhere, so the
+      // suite was green over a 404 on every member removal (issue #89).
       expect(apiService.post).toHaveBeenCalledWith(
-        'contactus/remove_team_member',
+        'contactus/remove_space_member',
         request,
       );
     });
