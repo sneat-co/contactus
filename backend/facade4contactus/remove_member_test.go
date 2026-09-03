@@ -51,6 +51,11 @@ func seedUserRecord(t *testing.T, db dal.DB, userID, contactID string) {
 		},
 	}
 	user.Data.SpaceIDs = []string{string(testSpaceID)}
+	// The space being removed is also this user's DEFAULT space. Without it the
+	// Validate() assertion in TestRemoveSpaceMember_LeavesUserRecordSelfConsistent
+	// is vacuous on the defaultSpaceID rule, and a user whose only space is the
+	// one they are removed from is exactly the shape most likely to have it set.
+	user.Data.DefaultSpaceID = string(testSpaceID)
 	user.Data.Created = dbmodels.CreatedInfo{
 		Client: dbmodels.RemoteClientInfo{HostOrApp: "unit-test", RemoteAddr: "127.0.0.1"},
 	}
@@ -227,9 +232,57 @@ func TestRemoveSpaceMember_LeavesUserRecordSelfConsistent(t *testing.T) {
 	require.NotContains(t, removedUser.Data.SpaceIDs, string(testSpaceID),
 		"spaceIDs is mutated in memory but was never persisted, so the stored user "+
 			"record still lists a space they were removed from")
+	require.Empty(t, removedUser.Data.DefaultSpaceID,
+		"a default space pointing at the space the user was just removed from leaves "+
+			"the stored record failing validateSpaces' defaultSpaceID rule")
 	require.NoError(t, removedUser.Data.Validate(),
-		"the stored user record must satisfy its own validateSpaces invariant "+
-			"(len(Spaces) == len(SpaceIDs)) after a removal")
+		"the stored user record must satisfy its own validateSpaces invariants after "+
+			"a removal: len(Spaces) == len(SpaceIDs), every Spaces key present in "+
+			"SpaceIDs, and defaultSpaceID either empty or present in SpaceIDs")
+}
+
+// TestRemoveSpaceMember_RefusesRemovalOfTheLastSpaceUser is the guard against
+// permanently orphaning a space.
+//
+// dal4spaceus.authorizeSpaceAccess gates every write on membership in
+// space.Data.UserIDs, so emptying that list makes the space unreachable
+// forever -- by anyone, through any route in this repo, with no recovery path.
+// Before this PR the call always failed the transaction; making the route work
+// is what would have turned the shipped "Leave team" button into one-click
+// permanent orphaning.
+//
+// The test drives the two-member case end to end, which also pins that the
+// guard is narrow: the FIRST member can still leave, only the LAST cannot.
+func TestRemoveSpaceMember_RefusesRemovalOfTheLastSpaceUser(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+
+	// The first of two members may leave.
+	require.NoError(t, RemoveSpaceMember(userCtx(ctx, roleGateMemberUserID),
+		removeMemberRequest(roleGateMemberContactID)),
+		"a member must still be able to leave while someone else remains")
+	require.Equal(t, []string{roleGateOwnerUserID}, readSpaceUserIDs(t, db),
+		"precondition: the space is now down to its last user")
+
+	// The last one may not.
+	err := RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID),
+		removeMemberRequest(roleGateOwnerContactID))
+	require.Error(t, err, "the last remaining user must not be able to empty the space")
+	require.ErrorIs(t, err, facade.ErrBadRequest)
+	require.Contains(t, err.Error(), "the last member cannot leave the space")
+
+	// ... and nothing may have been written on the way to the refusal.
+	require.Equal(t, []string{roleGateOwnerUserID}, readSpaceUserIDs(t, db),
+		"the space lost its last user through a refused removal")
+	require.Contains(t, readContactusModuleUserIDs(t, db), roleGateOwnerUserID)
+	require.Contains(t, readRawContactusSpaceModule(t, db)["contacts"].(map[string]any),
+		roleGateOwnerContactID, "the last user's brief was deleted by a refused removal")
+	require.Contains(t, readRoleGateContact(t, db, roleGateOwnerContactID).Data.Roles,
+		const4contactus.SpaceMemberRoleMember,
+		"the last user's contact document was modified by a refused removal")
+	lastUser := readUserRecord(t, db, roleGateOwnerUserID)
+	require.Contains(t, lastUser.Data.SpaceIDs, string(testSpaceID))
+	require.Contains(t, lastUser.Data.Spaces, string(testSpaceID))
+	require.Equal(t, string(testSpaceID), lastUser.Data.DefaultSpaceID)
 }
 
 // TestRemoveSpaceMember_RefusesRemovalByOrdinaryMember is the authorisation

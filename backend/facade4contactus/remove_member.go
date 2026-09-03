@@ -2,6 +2,7 @@ package facade4contactus
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
@@ -56,6 +57,11 @@ func removeSpaceMemberTx(
 		return err
 	}
 
+	// Before ANY update is queued or written.
+	if err = refuseRemovalOfLastSpaceUser(params); err != nil {
+		return err
+	}
+
 	if params.Contact.Record.Exists() {
 		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
 	}
@@ -94,14 +100,93 @@ func removeSpaceMemberTx(
 // validation -- and the stale spaceIDs entry kept advertising a space the user
 // had been removed from. Pinned by
 // TestRemoveSpaceMember_LeavesUserRecordSelfConsistent.
+// refuseRemovalOfLastSpaceUser rejects any removal that would leave
+// space.Data.UserIDs empty.
+//
+// dal4spaceus.authorizeSpaceAccess gates EVERY write to a space on membership
+// in that list, so a space with zero users is unreachable forever: not by the
+// person who just left, not by an admin, not by any route in this repo. There
+// is no recovery path, no soft delete and no override. The call used to return
+// nil and silently strand the space document, its module records and every
+// contact under it.
+//
+// This is not a hypothetical: `POST /v0/contactus/remove_space_member` has a
+// live frontend caller -- member-invites.service.ts's removeMember() ->
+// space-member-page.component.ts:73 -- and the template labels that button
+// "Leave team" when the member is the current user. Making the route work for
+// the first time (this PR) is what turns a dead button into one-click
+// permanent orphaning, so the guard belongs in the same commit.
+//
+// Deliberately narrow: it refuses only the end state no product decision could
+// want -- a space with NO users. It says nothing about the genuinely open
+// question of whether the last OWNER may leave while ordinary members remain;
+// that is a founder decision and stays untouched here.
+//
+// Because authorizeSpaceAccess already requires the caller to be in UserIDs,
+// the last remaining user is necessarily the caller, so in practice this only
+// ever refuses a self-removal. It is written unconditionally anyway: the
+// invariant is about the space, not about who asked.
+func refuseRemovalOfLastSpaceUser(params *dal4contactus.ContactWorkerParams) error {
+	brief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(params.Contact.ID)
+	if brief == nil || brief.UserID == "" {
+		// No user is losing access, so the space cannot be emptied.
+		return nil
+	}
+	var isSpaceUser bool
+	var remaining int
+	for _, userID := range params.Space.Data.UserIDs {
+		if userID == brief.UserID {
+			isSpaceUser = true
+		} else {
+			remaining++
+		}
+	}
+	if isSpaceUser && remaining == 0 {
+		return fmt.Errorf(
+			"%w: the last member cannot leave the space; delete the space instead",
+			facade.ErrBadRequest)
+	}
+	return nil
+}
+
+// updateUserRecordOnSpaceMemberRemoved drops the space from the removed user's
+// own record and returns the updates that persist BOTH halves of that.
+//
+// It used to mutate `Spaces` and `SpaceIDs` in memory but return only the
+// `spaces` update, so `spaceIDs` was never written. dbo4userus.UserDbo's
+// validateSpaces requires len(Spaces) == len(SpaceIDs) and that every key of
+// Spaces appears in SpaceIDs, so the STORED record was left failing its own
+// validation -- and the stale spaceIDs entry kept advertising a space the user
+// had been removed from. Pinned by
+// TestRemoveSpaceMember_LeavesUserRecordSelfConsistent.
+//
+// DefaultSpaceID is cleared for the same reason, one rule further down the same
+// validator: validateSpaces ends with
+//
+//	if v.DefaultSpaceID != "" {
+//	    if !slices.Contains(v.SpaceIDs, v.DefaultSpaceID) { ...not in spaceIDs }
+//	}
+//
+// so a default pointing at the removed space leaves the stored record invalid
+// again -- an outcome the spaceIDs fix EXPOSES, because before it the stale
+// spaceIDs entry kept the default nominally present. Cleared rather than
+// repointed at some other remaining space: the validator explicitly treats ""
+// as valid (the check is guarded by != ""), and nothing in core-modules or this
+// fleet writes the field at all, so choosing a replacement would be inventing
+// policy the dbo does not express.
 func updateUserRecordOnSpaceMemberRemoved(user *dbo4userus.UserDbo, spaceID coretypes.SpaceID) []update.Update {
 	delete(user.Spaces, string(spaceID))
 	user.SpaceIDs = slice.RemoveInPlaceByValue(user.SpaceIDs, string(spaceID))
 	// Disjoint top-level fields, so this stays one legal update batch.
-	return []update.Update{
+	updates := []update.Update{
 		update.ByFieldName("spaces", user.Spaces),
 		update.ByFieldName("spaceIDs", user.SpaceIDs),
 	}
+	if user.DefaultSpaceID == string(spaceID) {
+		user.DefaultSpaceID = ""
+		updates = append(updates, update.ByFieldName("defaultSpaceRef", ""))
+	}
+	return updates
 }
 
 func removeMemberFromSpaceRecord(
