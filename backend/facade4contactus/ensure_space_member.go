@@ -83,7 +83,7 @@ func ensureSpaceMemberTx(
 	if request.Authorisation == dto4contactus.SpaceMembershipByManager {
 		_, actorBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(actorUserID)
 		if !canManageMembership(actorBrief) {
-			return fmt.Errorf("%w: owner, admin, or contributor role is required", facade.ErrForbidden)
+			return errSpaceMembershipManagementRequired()
 		}
 	}
 
@@ -160,6 +160,24 @@ func ensureSpaceMemberTx(
 // stops the list disagreeing with itself.
 func canManageMembership(brief *briefs4contactus.ContactBrief) bool {
 	return brief != nil && facade4invitus.HasSpaceManagementAuthority(brief.Roles)
+}
+
+// errSpaceMembershipManagementRequired is the ONE refusal every
+// canManageMembership gate emits -- ensureSpaceMemberTx's
+// SpaceMembershipByManager branch (the ADD side) and validateContactArchive
+// (the REMOVE side).
+//
+// Its role list names exactly facade4invitus.AuthorityConferringSpaceMemberRoles,
+// the table canManageMembership consults. The two strings this replaces were
+// separate literals that BOTH omitted `creator` -- so a space's founder, who
+// passes the gate, was told a role they hold is not one of the accepted ones.
+// One constructor keeps the message and the table from drifting again;
+// TestSpaceMembershipManagementRefusal_NamesEveryAuthorityConferringRole fails
+// if a role is ever added to the table without being named here.
+func errSpaceMembershipManagementRequired() error {
+	return fmt.Errorf(
+		"%w: owner, admin, creator, or contributor role is required to manage space membership",
+		facade.ErrForbidden)
 }
 
 func updateContactMembershipRoles(
