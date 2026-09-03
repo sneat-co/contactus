@@ -1,3 +1,14 @@
+## 0.14.12 (2026-09-03)
+
+### 🩹 Fixes
+
+- **contactus:** drain deferred renders in the runtime test setup too; guard the drain against fake timers ([#83](https://github.com/sneat-co/contactus/issues/83))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5.1
+
 ## 0.14.11 (2026-09-03)
 
 ### 🩹 Fixes
