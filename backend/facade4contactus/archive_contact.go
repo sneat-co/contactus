@@ -2,7 +2,6 @@ package facade4contactus
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
@@ -86,7 +85,8 @@ func validateContactArchive(params *dal4contactus.ContactWorkerParams) error {
 	if targetIsCaller || canManageMembership(callerBrief) {
 		return nil
 	}
-	return fmt.Errorf(
-		"%w: owner, admin, or contributor role is required to archive another contact",
-		facade.ErrForbidden)
+	// Shared with ensureSpaceMemberTx's by-manager branch: same gate, same
+	// authority table, so the same refusal. See
+	// errSpaceMembershipManagementRequired.
+	return errSpaceMembershipManagementRequired()
 }

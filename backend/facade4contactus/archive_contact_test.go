@@ -360,6 +360,54 @@ func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
 			const4contactus.SpaceMemberRoleMember)
 	})
 
+	// `contributor` is in facade4invitus.AuthorityConferringSpaceMemberRoles --
+	// the same table ensureSpaceMemberTx's by-manager branch consults -- so a
+	// contributor manages membership on both the add and the remove side. The
+	// union is deliberate upstream: contactus counts a contributor as a
+	// membership manager, so `contributor` had to become authority-conferring
+	// for writes or a member could self-appoint into membership management.
+	t.Run("contributor archives another member", func(t *testing.T) {
+		ctx, db := newArchiveFixture(t)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(roleGateMemberContactID, []string{const4contactus.SpaceMemberRoleContributor}, nil))
+		require.NoError(t, err, "seeding: owner grants contributor to the member contact")
+
+		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
+			archiveRequest(archiveTargetContactID)))
+		require.NotContains(t, readRoleGateBriefRoles(t, db, archiveTargetContactID),
+			const4contactus.SpaceMemberRoleMember)
+	})
+
+	// DOCUMENTS TODAY'S POLICY, and it is not obviously the desired one: a
+	// contributor may archive the space OWNER, because canManageMembership asks
+	// only "does the caller hold an authority-conferring role?" and never
+	// compares the caller's standing with the target's. There is no role
+	// hierarchy in the gate.
+	//
+	// This is asserted rather than fixed on purpose. Narrowing it -- say, to
+	// "only owner/creator may archive an owner" -- is a policy change that
+	// would also have to be made on the ADD side (ensure_space_member.go's
+	// by-manager branch has the same flat check) and in the shared
+	// facade4invitus table, or the two surfaces would disagree. That is a
+	// FOUNDER DECISION, not a call to make inside a test. If the answer is
+	// "a contributor must not be able to demote an owner", this test is the
+	// one to invert, together with the add side.
+	t.Run("contributor archives the owner - today's policy", func(t *testing.T) {
+		ctx, db := newArchiveFixture(t)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(roleGateMemberContactID, []string{const4contactus.SpaceMemberRoleContributor}, nil))
+		require.NoError(t, err, "seeding: owner grants contributor to the member contact")
+
+		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
+			archiveRequest(roleGateOwnerContactID)),
+			"today a contributor MAY strip the owner's member role; see the comment above")
+		ownerRoles := readRoleGateBriefRoles(t, db, roleGateOwnerContactID)
+		require.NotContains(t, ownerRoles, const4contactus.SpaceMemberRoleMember)
+		require.Contains(t, ownerRoles, const4contactus.SpaceMemberRoleOwner,
+			"archiving drops only the member label -- the owner role, and so the "+
+				"owner's authority, is untouched")
+	})
+
 	// Self-archive is deliberately allowed: dropping your OWN membership label
 	// can only reduce your own standing, and it mirrors the targetIsCaller
 	// exemption validateContactRoleWrite already grants.
