@@ -211,7 +211,11 @@ export class ContactService extends ModuleSpaceItemService<
       return throwError(() => ex);
     }
 
-    // const request: IContactRequest = { spaceID, contactID };
-    return this.sneatApiService.post('contactus/remove_team_member', request);
+    // `contactus/remove_space_member` is the route the backend actually
+    // registers (api4contactus/routes.go). This used to post to
+    // `contactus/remove_team_member`, which is registered nowhere, so every
+    // member removal from the browser 404'd -- including the "Leave team"
+    // button. See issue #89.
+    return this.sneatApiService.post('contactus/remove_space_member', request);
   }
 }
