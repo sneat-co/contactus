@@ -203,7 +203,7 @@ export class ContactService extends ModuleSpaceItemService<
     request: IContactRequestWithOptionalMessage,
   ): Observable<ISpaceContext> {
     console.log(
-      `removeTeamMember(spaceID=${request.spaceID}, contactID=${request.contactID})`,
+      `removeSpaceMember(spaceID=${request.spaceID}, contactID=${request.contactID})`,
     );
     try {
       validateContactRequest(request);
