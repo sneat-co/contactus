@@ -30,7 +30,6 @@ export default defineConfig(() => ({
     environmentOptions: { jsdom: { url: 'http://localhost/' } },
     include: ['src/**/*.spec.ts'],
     setupFiles: ['src/test-setup.ts'],
-    dangerouslyIgnoreUnhandledErrors: true,
     reporters: ['default'],
     server: {
       deps: {

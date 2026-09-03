@@ -129,15 +129,52 @@ if (typeof window !== 'undefined') {
 // teardown deletes the key whatever it currently holds, so no value installed
 // before or during the test survives the file boundary. The only durable fix is
 // to not leave the work pending -- drain the queue here, while the environment
-// (and its requestAnimationFrame) still exists. A few macrotask turns are
-// enough for Stencil's promise -> raf -> render chain to complete.
+// (and its requestAnimationFrame) still exists, by interleaving macrotask and
+// animation-frame turns until Stencil's promise -> raf -> render chain settles.
 //
-// `dangerouslyIgnoreUnhandledErrors: true` is already set in vite.config.mts
-// and does NOT cover this: the rejection surfaces after the file's teardown, so
-// it is reported against the run rather than swallowed. That flag would be the
-// wrong tool anyway -- it hides the symptom instead of finishing the work.
+// #91 shipped this as three plain setTimeout turns. That was enough for the ui
+// lib but NOT for the runtime lib, where a run still failed from
+// member-documents-page.component.spec.ts with the same rejection: a run of
+// setTimeout turns can return while a raf callback is still queued. Hence the
+// interleave. This is a mitigation with a bound, not a proof -- see the PR body.
+//
+// CORRECTION to what #91 said here. That comment claimed
+// `dangerouslyIgnoreUnhandledErrors: true` in vite.config.mts "does not cover
+// this because the rejection surfaces after teardown". The real reason is
+// simpler: the option was never in effect at all. It is a ROOT-ONLY option --
+// vitest 4.1.11 lists it in the `NonProjectOptions` union
+// (vitest/dist/chunks/reporters.d.*.d.ts), and the exit-code check reads it off
+// the root config (`if (errors.length && !this.config.dangerouslyIgnoreUnhandledErrors)
+// process.exitCode = 1`). frontend/vitest.config.ts declares every lib's
+// vite.config.mts as a PROJECT, so the flag sitting in a project config is
+// inert.
+//
+// Measured, not assumed: with the flag PRESENT, the runtime lib's suite still
+// failed on two unhandled errors ("Errors 2 errors", NX target failed) -- it
+// suppressed nothing. With those errors fixed and the flag DELETED, both libs
+// are green. It has now been removed from both lib configs rather than left to
+// look like a safety net that was doing something. Wanting it to work would be
+// the wrong instinct anyway: it hides the symptom instead of finishing the work.
+//
+// The fake-timer guard mirrors the runtime lib's, where it is load-bearing (see
+// the long note there). This lib has no fake-timer spec today; the guard is
+// here so adding one cannot silently convert this hook into a 10s timeout.
 afterEach(async () => {
-  for (let i = 0; i < 3; i++) {
+  if (vi.isFakeTimers()) {
+    return;
+  }
+  // Interleave macrotask and animation-frame turns: Stencil's chain is
+  // promise -> raf -> render, so a run of plain setTimeout turns can return
+  // while a raf callback is still queued. Bounded, so a component that
+  // re-schedules forever cannot hang the hook.
+  for (let i = 0; i < 5; i++) {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => {
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => resolve());
+      } else {
+        resolve();
+      }
+    });
   }
 });

@@ -25,6 +25,16 @@ export const mockContactService = {
 
 export const mockContactusSpaceService = {
   watchContactBriefs: vi.fn(() => of([])),
+  // SpaceModuleBaseComponent.onSpaceIdChanged() calls this on every space-id
+  // change (space-module-base.component.ts), and ContactusSpaceService is the
+  // SpaceModuleService any contactus page component gets. Without it,
+  // MembersPageComponent's change-detection effect threw
+  //   TypeError: this.spaceModuleService.watchSpaceModuleRecord is not a function
+  // The throw was invisible before the drain added in this commit: the effect
+  // ran after the test file had finished, so the error was lost at teardown
+  // rather than attributed to the run. It emits { dbo } -- the base component
+  // reads only that field.
+  watchSpaceModuleRecord: vi.fn(() => of({ dbo: null })),
 };
 
 // Zoneless TestBed runs each fixture's ngOnInit (and the $spaceID effect it
