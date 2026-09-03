@@ -43,6 +43,19 @@ func removeSpaceMemberTx(
 		return err
 	}
 
+	// Same gate as archive_contact, and for a stronger reason: this route drops
+	// real access, not just a role label. Until it was added, the only
+	// authorisation was dal4spaceus.authorizeSpaceAccess ("the caller belongs
+	// to the space"), so any authenticated member could evict any other member,
+	// the owner included.
+	//
+	// SELF-REMOVAL IS ALLOWED and is the point of the self branch here: unlike
+	// self-archive, removing your own contact really does end your membership,
+	// so this is the "leave the space" action. See authorizeMembershipChange.
+	if err = authorizeMembershipChange(params); err != nil {
+		return err
+	}
+
 	if params.Contact.Record.Exists() {
 		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
 	}
@@ -63,18 +76,32 @@ func removeSpaceMemberTx(
 			return
 		}
 
-		u := updateUserRecordOnSpaceMemberRemoved(memberUser.Data, request.SpaceID)
-		if err = txUpdate(ctx, tx, memberUser.Record.Key(), []update.Update{u}); err != nil {
+		userUpdates := updateUserRecordOnSpaceMemberRemoved(memberUser.Data, request.SpaceID)
+		if err = txUpdate(ctx, tx, memberUser.Record.Key(), userUpdates); err != nil {
 			return err
 		}
 	}
 	return
 }
 
-func updateUserRecordOnSpaceMemberRemoved(user *dbo4userus.UserDbo, spaceID coretypes.SpaceID) update.Update {
+// updateUserRecordOnSpaceMemberRemoved drops the space from the removed user's
+// own record and returns the updates that persist BOTH halves of that.
+//
+// It used to mutate `Spaces` and `SpaceIDs` in memory but return only the
+// `spaces` update, so `spaceIDs` was never written. dbo4userus.UserDbo's
+// validateSpaces requires len(Spaces) == len(SpaceIDs) and that every key of
+// Spaces appears in SpaceIDs, so the STORED record was left failing its own
+// validation -- and the stale spaceIDs entry kept advertising a space the user
+// had been removed from. Pinned by
+// TestRemoveSpaceMember_LeavesUserRecordSelfConsistent.
+func updateUserRecordOnSpaceMemberRemoved(user *dbo4userus.UserDbo, spaceID coretypes.SpaceID) []update.Update {
 	delete(user.Spaces, string(spaceID))
 	user.SpaceIDs = slice.RemoveInPlaceByValue(user.SpaceIDs, string(spaceID))
-	return update.ByFieldName("spaces", user.Spaces)
+	// Disjoint top-level fields, so this stays one legal update batch.
+	return []update.Update{
+		update.ByFieldName("spaces", user.Spaces),
+		update.ByFieldName("spaceIDs", user.SpaceIDs),
+	}
 }
 
 func removeMemberFromSpaceRecord(
@@ -85,6 +112,18 @@ func removeMemberFromSpaceRecord(
 	if contactUserID != "" && slices.Contains(params.Space.Data.UserIDs, contactUserID) {
 		params.Space.Data.UserIDs = slice.RemoveInPlaceByValue(params.Space.Data.UserIDs, contactUserID)
 		params.SpaceUpdates = append(params.SpaceUpdates, update.ByFieldName("userIDs", params.Space.Data.UserIDs))
+		// dal4spaceus.applySpaceUpdates has the same "marked as changed" guard
+		// as applySpaceModuleUpdates ("space record should be marked as changed
+		// before applying updates"), and SpaceWorkerParams has no
+		// AddSpaceUpdates helper to pair the two, so the mark is explicit.
+		// This defect was invisible until the space-MODULE one above was fixed,
+		// because the module updates are applied first and failed the
+		// transaction before this guard was ever reached.
+		//
+		// Marked only when something was queued: a space record marked changed
+		// with an empty SpaceUpdates makes applySpaceUpdates fall into a
+		// wholesale tx.Set of the space record.
+		params.Space.Record.MarkAsChanged()
 	}
 	_ = membersCount
 	//if params.SpaceID.Data.NumberOf[dbo4spaceus.NumberOfMembersFieldName] != membersCount {
@@ -98,13 +137,26 @@ func removeContactBrief(
 
 	for id, contactBrief := range params.SpaceModuleEntry.Data.Contacts {
 		if id == params.Contact.ID {
-			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, params.SpaceModuleEntry.Data.RemoveContact(id))
+			// AddSpaceModuleUpdates records the update AND marks the module
+			// record as changed. A raw append to params.SpaceModuleUpdates does
+			// only the first, and dal4spaceus.applySpaceModuleUpdates then
+			// rejects the whole transaction with "space module record should be
+			// marked as changed before applying updates" -- which is what made
+			// POST /v0/contactus/remove_space_member fail outright for every
+			// contact that had a brief. See sneat-co/contactus#81, and #80 for
+			// the same defect in ArchiveContact.
+			//
+			// The two updates stay a legal single tx.Update: contacts.<id>
+			// (a DeleteField) and the top-level userIDs are disjoint paths,
+			// neither a prefix of the other. Pinned by
+			// TestRemoveSpaceMember_QueuesOneLegalSpaceModuleUpdateBatch.
+			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(id))
 			if contactBrief.UserID != "" {
 				contactUserID = contactBrief.UserID
 				userIDs := slice.RemoveInPlaceByValue(params.SpaceModuleEntry.Data.UserIDs, contactBrief.UserID)
 				if len(userIDs) != len(params.SpaceModuleEntry.Data.UserIDs) {
 					params.SpaceModuleEntry.Data.UserIDs = userIDs
-					params.SpaceModuleUpdates = append(params.SpaceModuleUpdates, update.ByFieldName("userIDs", userIDs))
+					params.AddSpaceModuleUpdates(update.ByFieldName("userIDs", userIDs))
 				}
 			}
 			break

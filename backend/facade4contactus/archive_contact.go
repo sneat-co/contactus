@@ -81,12 +81,5 @@ func archiveContactTxWorker(
 // unchanged either way. Both paths resolve the caller through the single
 // callerAuthorityOverContact helper, so the two gates cannot drift apart.
 func validateContactArchive(params *dal4contactus.ContactWorkerParams) error {
-	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
-	if targetIsCaller || canManageMembership(callerBrief) {
-		return nil
-	}
-	// Shared with ensureSpaceMemberTx's by-manager branch: same gate, same
-	// authority table, so the same refusal. See
-	// errSpaceMembershipManagementRequired.
-	return errSpaceMembershipManagementRequired()
+	return authorizeMembershipChange(params)
 }
