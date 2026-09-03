@@ -90,16 +90,6 @@ func removeSpaceMemberTx(
 	return
 }
 
-// updateUserRecordOnSpaceMemberRemoved drops the space from the removed user's
-// own record and returns the updates that persist BOTH halves of that.
-//
-// It used to mutate `Spaces` and `SpaceIDs` in memory but return only the
-// `spaces` update, so `spaceIDs` was never written. dbo4userus.UserDbo's
-// validateSpaces requires len(Spaces) == len(SpaceIDs) and that every key of
-// Spaces appears in SpaceIDs, so the STORED record was left failing its own
-// validation -- and the stale spaceIDs entry kept advertising a space the user
-// had been removed from. Pinned by
-// TestRemoveSpaceMember_LeavesUserRecordSelfConsistent.
 // refuseRemovalOfLastSpaceUser rejects any removal that would leave
 // space.Data.UserIDs empty.
 //
@@ -110,12 +100,19 @@ func removeSpaceMemberTx(
 // nil and silently strand the space document, its module records and every
 // contact under it.
 //
-// This is not a hypothetical: `POST /v0/contactus/remove_space_member` has a
-// live frontend caller -- member-invites.service.ts's removeMember() ->
-// space-member-page.component.ts:73 -- and the template labels that button
-// "Leave team" when the member is the current user. Making the route work for
-// the first time (this PR) is what turns a dead button into one-click
-// permanent orphaning, so the guard belongs in the same commit.
+// NO FRONTEND CALLER REACHES THIS ROUTE TODAY. An earlier version of this
+// comment claimed the shipped "Leave team" button did; it does not. That button
+// (space-member-page.component.ts) calls ContactService.removeSpaceMember, which
+// posts to `contactus/remove_team_member` -- a path registered nowhere, so it
+// 404s (tracked separately). The one place with the correct path,
+// member-invites.service.ts's removeMember(), has no caller, and the
+// member-removal page is a "Not implemented yet" stub.
+//
+// The guard is still required. `POST /v0/contactus/remove_space_member` is a
+// registered, authenticated route (api4contactus/routes.go), reachable today by
+// any non-browser caller -- other Sneat products, bots, scripts, curl -- and by
+// the frontend the moment its path is corrected. An invariant this
+// unrecoverable should not depend on a client bug for its safety.
 //
 // Deliberately narrow: it refuses only the end state no product decision could
 // want -- a space with NO users. It says nothing about the genuinely open
@@ -126,6 +123,16 @@ func removeSpaceMemberTx(
 // the last remaining user is necessarily the caller, so in practice this only
 // ever refuses a self-removal. It is written unconditionally anyway: the
 // invariant is about the space, not about who asked.
+//
+// KNOWN LIMITATION (pre-existing drift, deliberately not addressed here): the
+// guard counts entries in space.Data.UserIDs, not membership briefs. In a
+// drifted space whose UserIDs holds a "ghost" -- a user id with no brief in the
+// contactus module record -- the last real member may still leave, because the
+// ghost counts as a remaining user. The space then stays reachable (the ghost
+// passes authorizeSpaceAccess) but unadministrable (a nil brief fails
+// canManageMembership, so nobody can manage membership). That is a strictly
+// better outcome than the total orphaning this guard prevents, and repairing
+// UserIDs/brief drift belongs with the last-manager question rather than here.
 func refuseRemovalOfLastSpaceUser(params *dal4contactus.ContactWorkerParams) error {
 	brief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(params.Contact.ID)
 	if brief == nil || brief.UserID == "" {
