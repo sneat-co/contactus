@@ -10,6 +10,8 @@ import { ISelectorOptions } from '@sneat/ui';
 export interface IContactSelectorProps {
   readonly space: ISpaceContext;
   readonly contactRole?: ContactRole;
+  /** Existing component input name; retained while callers migrate from contactRoleID. */
+  readonly contactRoleID?: ContactRole;
   readonly contactType?: ContactType;
   readonly parentType?: ContactType;
   readonly parentRole?: ContactRole;
@@ -17,6 +19,9 @@ export interface IContactSelectorProps {
   readonly subType?: ContactRole;
   readonly subRoleRequired?: boolean;
   readonly excludeContacts?: readonly IContactContext[];
+  readonly excludeContactIDs?: readonly string[];
+  /** Hide contact creation when the caller must select an existing record. */
+  readonly allowCreate?: boolean;
   readonly okButtonLabel?: string;
 }
 

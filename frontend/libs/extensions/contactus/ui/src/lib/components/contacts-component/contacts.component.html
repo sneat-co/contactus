@@ -68,6 +68,7 @@
             [$contact]="contact"
             [contactClicked]="contactClicked()"
             [excludeRole]="$roleID()"
+            (checkChange)="onContactCheckChanged($event)"
           />
         </ion-item-sliding>
       }

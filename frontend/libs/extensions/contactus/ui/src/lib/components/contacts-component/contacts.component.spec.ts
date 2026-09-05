@@ -93,6 +93,27 @@ describe('ContactsComponent', () => {
     expect(c().$canAdd()).toBe(true);
   });
 
+  it('$canAdd respects callers that allow existing contacts only', () => {
+    fixture.componentRef.setInput('allowAdd', false);
+    fixture.detectChanges();
+    expect(c().$canAdd()).toBe(false);
+  });
+
+  it('forwards checkbox selection through contactsChange', () => {
+    withContacts([
+      { id: 'alice', brief: { title: 'Alice' }, isChecked: false },
+      { id: 'bob', brief: { title: 'Bob' }, isChecked: false },
+    ]);
+    const emit = vi.spyOn(component.contactsChange, 'emit');
+
+    c().onContactCheckChanged({ id: 'bob', checked: true });
+
+    expect(emit).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'alice', isChecked: false }),
+      expect.objectContaining({ id: 'bob', isChecked: true }),
+    ]);
+  });
+
   it('contactsNumber counts contacts per role', () => {
     withContacts([
       { id: 'a', brief: { roles: ['buyer'] } },

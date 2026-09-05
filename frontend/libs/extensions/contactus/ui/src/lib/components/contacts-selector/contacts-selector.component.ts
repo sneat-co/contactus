@@ -114,9 +114,10 @@ export class ContactsSelectorComponent
   extends SelectorModalComponent<IContactWithBriefAndSpace>
   implements IContactSelectorOptions, OnInit, OnChanges, OnDestroy
 {
-  private readonly contactRolesByType = inject<ContactRolesByType>(
-    CONTACT_ROLES_BY_TYPE,
-  );
+  private readonly contactRolesByType =
+    inject<ContactRolesByType | undefined>(CONTACT_ROLES_BY_TYPE, {
+      optional: true,
+    }) ?? {};
   private readonly contactusSpaceService = inject(CONTACTUS_SPACE_SERVICE);
 
   private readonly parentChanged = new Subject<void>();
@@ -139,6 +140,7 @@ export class ContactsSelectorComponent
   });
 
   protected onContactTabChanged = (event: CustomEvent) => {
+    if (!this.allowCreate && event.detail.value === 'new') return;
     this.$contactTab.set(event.detail.value);
     if (this.$contactTab() === 'existing') {
       this.selectGroupAndRole$.next({ event });
@@ -152,7 +154,11 @@ export class ContactsSelectorComponent
   //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
 
-  readonly okButtonLabel = input('OK');
+  // Ionic modal componentProps assign values directly. Keep dynamically supplied
+  // modal inputs as plain fields so the assignment cannot replace a signal
+  // function with its value.
+  @Input() okButtonLabel = 'OK';
+  @Input() allowCreate = true;
 
   private effects?: readonly EffectRef[];
 
@@ -197,14 +203,14 @@ export class ContactsSelectorComponent
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
   @Input() contactRoleID?: ContactRole;
-  readonly parentType = input<ContactType>();
+  @Input() parentType?: ContactType;
   // TODO: Skipped for migration because:
   //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
   //  and migrating would break narrowing currently.
   @Input() parentRole?: ContactRole;
-  readonly contactType = input<ContactType>();
-  readonly excludeContactIDs = input<string[]>();
-  readonly excludeParentIDs = input<string[]>();
+  @Input() contactType?: ContactType;
+  @Input() excludeContactIDs?: readonly string[];
+  @Input() excludeParentIDs?: readonly string[];
 
   protected readonly $contact = signal<IContactContext>({} as IContactContext);
   protected readonly $contactWithDbo = computed<ContactIdAndDboWithSpaceRef>(
@@ -292,7 +298,7 @@ export class ContactsSelectorComponent
       // we need to call this as effects would not be set without something consumers
       // this.onSpaceIDChanged();
     }
-    const contactType = this.contactType();
+    const contactType = this.contactType;
     if (contactType) {
       this.$contact.set({
         id: '',
@@ -363,7 +369,7 @@ export class ContactsSelectorComponent
         );
       };
     const allContactBriefs = this.allContacts;
-    const parentType = this.parentType();
+    const parentType = this.parentType;
     const parentContacts =
       parentType || this.parentRole
         ? allContactBriefs?.filter(
@@ -374,26 +380,31 @@ export class ContactsSelectorComponent
     this.$contacts.set(
       allContactBriefs?.filter(
         filterByTypeRoleAndParentID(
-          this.contactType(),
+          this.contactType,
           this.contactRoleID,
           this.parentContactID(),
         ),
       ),
     );
 
-    const removeExcluded = (ids?: string[]) => (c: IContactWithBrief) =>
+    const removeExcluded = (ids?: readonly string[]) => (c: IContactWithBrief) =>
       !ids?.includes(c.id);
     this.contactItems = this.$contacts()
-      ?.filter(removeExcluded(this.excludeContactIDs()))
+      ?.filter(removeExcluded(this.excludeContactIDs))
       .map(this.getChildItem);
     this.parentItems.set(
       parentContacts
-        ?.filter(removeExcluded(this.excludeParentIDs()))
+        ?.filter(removeExcluded(this.excludeParentIDs))
         .map(this.getChildItem),
     );
 
-    if (this.parentType() || this.parentRole) {
-      if (!this.parentContactID() && parentContacts && !parentContacts.length) {
+    if (this.parentType || this.parentRole) {
+      if (
+        this.allowCreate &&
+        !this.parentContactID() &&
+        parentContacts &&
+        !parentContacts.length
+      ) {
         this.$parentTab.set('new');
       }
     }
@@ -575,6 +586,7 @@ export class ContactsSelectorComponent
   protected switchToNewContact(args: IContactAddEventArgs): void {
     args.event.stopPropagation();
     args.event.preventDefault();
+    if (!this.allowCreate) return;
     this.$contactTab.set('new');
     this.selectGroupAndRole$.next(args);
   }

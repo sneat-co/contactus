@@ -39,7 +39,7 @@ describe('ContactsSelectorComponent', () => {
             dismiss: vi.fn(() => Promise.resolve(true)),
           },
         },
-        { provide: CONTACT_ROLES_BY_TYPE, useValue: {} },
+        { provide: CONTACT_ROLES_BY_TYPE, useValue: undefined },
         {
           provide: CONTACTUS_SPACE_SERVICE,
           useValue: { watchContactBriefs: vi.fn(() => of([])) },
@@ -63,6 +63,33 @@ describe('ContactsSelectorComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('accepts modal component props as direct input values', () => {
+    component.contactType = 'person';
+    component.parentType = 'company';
+    component.excludeContactIDs = ['inactive'];
+    component.excludeParentIDs = ['excluded-parent'];
+    component.okButtonLabel = 'Use this order';
+    component.allowCreate = false;
+
+    expect(() => component.ngOnInit()).not.toThrow();
+    expect(component.contactType).toBe('person');
+    expect(component.parentType).toBe('company');
+    expect(component.excludeContactIDs).toEqual(['inactive']);
+    expect(component.excludeParentIDs).toEqual(['excluded-parent']);
+    expect(component.okButtonLabel).toBe('Use this order');
+    expect(component.allowCreate).toBe(false);
+  });
+
+  it('does not switch to contact creation when creation is disabled', () => {
+    component.allowCreate = false;
+    const event = {
+      stopPropagation: vi.fn(),
+      preventDefault: vi.fn(),
+    };
+    c().switchToNewContact({ event });
+    expect(c().$contactTab()).toBe('existing');
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

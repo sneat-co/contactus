@@ -8,7 +8,7 @@
       }
     </ion-label>
 
-    @if (!parentRole) {
+    @if (!parentRole && allowCreate) {
       <ion-segment
         [value]="$contactTab()"
         (ionChange)="onContactTabChanged($event)"
@@ -51,7 +51,7 @@
       </ion-card-header>
     }
     <ion-card>
-      @if (!selectedParent()) {
+      @if (!selectedParent() && allowCreate) {
         <ion-segment
           [value]="$parentTab()"
           (ionChange)="onParentTabChanged($event)"
@@ -98,7 +98,7 @@
   }
 
   @if (!parentRole || selectedParent()) {
-    @if (parentRole && selectedParent()) {
+    @if (parentRole && selectedParent() && allowCreate) {
       <ion-segment
         [value]="$contactTab()"
         (ionChange)="onContactTabChanged($event)"
@@ -124,6 +124,7 @@
           (contactsChange)="$contacts.set($event)"
           (addContactClick)="switchToNewContact($event)"
           [goToNewContactPage]="false"
+          [allowAdd]="allowCreate"
           [contactClicked]="contactClicked"
         />
         <!--					<sneat-select-from-list-->
@@ -188,7 +189,7 @@
               [disabled]="!$selectedContactsCount() || $isSubmitting()"
             >
               <ion-icon name="save-outline" slot="start"></ion-icon>
-              <ion-label>{{ okButtonLabel() }}</ion-label>
+              <ion-label>{{ okButtonLabel }}</ion-label>
             </ion-button>
           }
           @case ('new') {
