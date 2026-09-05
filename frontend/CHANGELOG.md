@@ -1,3 +1,9 @@
+## 0.14.13 (2026-09-05)
+
+### 🩹 Fixes
+
+- **contactus:** accept plain Ionic modal inputs without replacing the selector's Angular signal state ([#98](https://github.com/sneat-co/contactus/pull/98))
+
 ## 0.14.12 (2026-09-03)
 
 ### 🩹 Fixes
