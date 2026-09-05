@@ -65,6 +65,35 @@ describe('ContactsSelectorComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('accepts plain Ionic modal componentProps without replacing signal inputs', () => {
+    const modalComponentProps = {
+      contactType: 'person' as const,
+      excludeContactIDs: ['existing-contact'],
+      okButtonLabel: 'Choose',
+    };
+
+    expect(() => {
+      Object.assign(component, modalComponentProps);
+      component.ngOnInit();
+    }).not.toThrow();
+
+    expect(component.contactType).toBe('person');
+    expect(component.excludeContactIDs).toEqual(['existing-contact']);
+    expect(component.okButtonLabel).toBe('Choose');
+    expect(c().$contact().dbo.type).toBe('person');
+  });
+
+  it('accepts the same values through Angular input binding', () => {
+    fixture.componentRef.setInput('contactType', 'animal');
+    fixture.componentRef.setInput('excludeContactIDs', ['existing-contact']);
+    fixture.componentRef.setInput('okButtonLabel', 'Add');
+    fixture.detectChanges();
+
+    expect(component.contactType).toBe('animal');
+    expect(component.excludeContactIDs).toEqual(['existing-contact']);
+    expect(component.okButtonLabel).toBe('Add');
+  });
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const c = () => component as any;
 

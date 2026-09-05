@@ -152,7 +152,16 @@ export class ContactsSelectorComponent
   //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
 
-  readonly okButtonLabel = input('OK');
+  private readonly $okButtonLabel = signal('OK');
+
+  @Input()
+  set okButtonLabel(value: string | undefined) {
+    this.$okButtonLabel.set(value || 'OK');
+  }
+
+  get okButtonLabel(): string {
+    return this.$okButtonLabel();
+  }
 
   private effects?: readonly EffectRef[];
 
@@ -202,8 +211,29 @@ export class ContactsSelectorComponent
   //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
   //  and migrating would break narrowing currently.
   @Input() parentRole?: ContactRole;
-  readonly contactType = input<ContactType>();
-  readonly excludeContactIDs = input<string[]>();
+  private readonly $contactType = signal<ContactType | undefined>(undefined);
+
+  @Input()
+  set contactType(value: ContactType | undefined) {
+    this.$contactType.set(value);
+  }
+
+  get contactType(): ContactType | undefined {
+    return this.$contactType();
+  }
+
+  private readonly $excludeContactIDs = signal<readonly string[] | undefined>(
+    undefined,
+  );
+
+  @Input()
+  set excludeContactIDs(value: readonly string[] | undefined) {
+    this.$excludeContactIDs.set(value);
+  }
+
+  get excludeContactIDs(): readonly string[] | undefined {
+    return this.$excludeContactIDs();
+  }
   readonly excludeParentIDs = input<string[]>();
 
   protected readonly $contact = signal<IContactContext>({} as IContactContext);
@@ -292,7 +322,7 @@ export class ContactsSelectorComponent
       // we need to call this as effects would not be set without something consumers
       // this.onSpaceIDChanged();
     }
-    const contactType = this.contactType();
+    const contactType = this.$contactType();
     if (contactType) {
       this.$contact.set({
         id: '',
@@ -374,17 +404,18 @@ export class ContactsSelectorComponent
     this.$contacts.set(
       allContactBriefs?.filter(
         filterByTypeRoleAndParentID(
-          this.contactType(),
+          this.$contactType(),
           this.contactRoleID,
           this.parentContactID(),
         ),
       ),
     );
 
-    const removeExcluded = (ids?: string[]) => (c: IContactWithBrief) =>
-      !ids?.includes(c.id);
+    const removeExcluded =
+      (ids?: readonly string[]) => (c: IContactWithBrief) =>
+        !ids?.includes(c.id);
     this.contactItems = this.$contacts()
-      ?.filter(removeExcluded(this.excludeContactIDs()))
+      ?.filter(removeExcluded(this.$excludeContactIDs()))
       .map(this.getChildItem);
     this.parentItems.set(
       parentContacts
