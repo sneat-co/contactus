@@ -1,3 +1,7 @@
+## 0.14.13 (2026-09-05)
+
+This was a version bump only, there were no code changes.
+
 ## 0.14.12 (2026-09-03)
 
 ### 🩹 Fixes
