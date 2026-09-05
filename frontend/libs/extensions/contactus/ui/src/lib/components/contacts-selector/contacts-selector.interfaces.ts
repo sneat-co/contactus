@@ -17,6 +17,7 @@ export interface IContactSelectorProps {
   readonly subType?: ContactRole;
   readonly subRoleRequired?: boolean;
   readonly excludeContacts?: readonly IContactContext[];
+  readonly excludeContactIDs?: readonly string[];
   readonly okButtonLabel?: string;
 }
 
