@@ -1,24 +1,17 @@
 import { TestBed } from '@angular/core/testing';
-import { Firestore } from 'firebase/firestore';
+import { provideSneatFirebase } from '@sneat/app';
 import { ContactusSpaceService } from './contactus-space.service';
-
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({}),
-  };
-});
 
 describe('ContactusSpaceService', () => {
   beforeEach(() =>
     TestBed.configureTestingModule({
       providers: [
         ContactusSpaceService,
-        {
-          provide: Firestore,
-          useValue: { type: 'Firestore', toJSON: () => ({}) },
-        },
+        provideSneatFirebase({
+          projectId: 'contactus-unit-test',
+          apiKey: 'test-key',
+          appId: 'test-app',
+        }),
       ],
     }),
   );

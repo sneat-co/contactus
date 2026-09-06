@@ -1,21 +1,13 @@
 import { TestBed } from '@angular/core/testing';
+import { provideSneatFirebase } from '@sneat/app';
 import { SpaceService } from '@sneat/space-services';
 import { MemberService } from './member.service';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
-import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { of } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
 import { ContactusSpaceService } from './contactus-space.service';
 import { SneatUserService } from '@sneat/auth-core';
-
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({}),
-  };
-});
 
 describe('MemberService', () => {
   beforeEach(() =>
@@ -24,7 +16,11 @@ describe('MemberService', () => {
       providers: [
         MemberService,
         { provide: SpaceService, useValue: { team$: of() } },
-        { provide: Firestore, useValue: { type: 'firestore' } },
+        provideSneatFirebase({
+          projectId: 'contactus-unit-test',
+          apiKey: 'test-key',
+          appId: 'test-app',
+        }),
         { provide: SneatApiService, useValue: {} },
         { provide: ContactusSpaceService, useValue: {} },
         { provide: SneatUserService, useValue: {} },
@@ -53,7 +49,9 @@ describe('MemberService', () => {
       apiService.setApiAuthToken = vi.fn();
       apiService.post = vi.fn().mockReturnValue(of(mockResponse));
 
-      const result = await firstValueFrom(service.acceptPersonalInvite(request, token));
+      const result = await firstValueFrom(
+        service.acceptPersonalInvite(request, token),
+      );
       expect(apiService.setApiAuthToken).toHaveBeenCalledWith(token);
       expect(apiService.post).toHaveBeenCalledWith(
         'invites/accept_personal_invite',

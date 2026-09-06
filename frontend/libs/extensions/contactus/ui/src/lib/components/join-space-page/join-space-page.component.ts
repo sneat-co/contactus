@@ -9,10 +9,6 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-} from 'firebase/auth';
-import {
   IonButton,
   IonCard,
   IonCardContent,
@@ -175,10 +171,9 @@ export class JoinSpacePageComponent {
 
   protected continueWithEmail(): void {
     this.authError.set('');
-    const auth = this.authState.fbAuth;
     const attempt = this.signUpMode()
-      ? createUserWithEmailAndPassword(auth, this.email, this.password)
-      : signInWithEmailAndPassword(auth, this.email, this.password);
+      ? this.authState.createUserWithEmailAndPassword(this.email, this.password)
+      : this.authState.signInWithEmailAndPassword(this.email, this.password);
     attempt.catch((err: unknown) =>
       this.authError.set(err instanceof Error ? err.message : String(err)),
     );

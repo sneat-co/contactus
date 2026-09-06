@@ -1,29 +1,22 @@
 import { TestBed } from '@angular/core/testing';
-import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
+import { provideSneatFirebase } from '@sneat/app';
 import { SneatUserService } from '@sneat/auth-core';
 import { of } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
 import { ContactService } from './contact-service';
 import { ContactusSpaceService } from './contactus-space.service';
 
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({}),
-  };
-});
-
 describe('ContactService', () => {
   beforeEach(() =>
     TestBed.configureTestingModule({
       providers: [
         ContactService,
-        {
-          provide: Firestore,
-          useValue: { type: 'Firestore', toJSON: () => ({}) },
-        },
+        provideSneatFirebase({
+          projectId: 'contactus-unit-test',
+          apiKey: 'test-key',
+          appId: 'test-app',
+        }),
         {
           provide: SneatApiService,
           useValue: {
@@ -60,11 +53,18 @@ describe('ContactService', () => {
       const apiService = TestBed.inject(SneatApiService);
       const spaceRef = { id: 'space1' };
       const request = { title: 'John Doe' };
-      const mockResponse = { id: 'contact1', brief: { id: 'contact1' }, dbo: undefined, space: { id: 'space1' } };
+      const mockResponse = {
+        id: 'contact1',
+        brief: { id: 'contact1' },
+        dbo: undefined,
+        space: { id: 'space1' },
+      };
 
       vi.spyOn(apiService, 'post').mockReturnValue(of(mockResponse));
 
-      const result = await firstValueFrom(service.createContact(spaceRef, request as unknown));
+      const result = await firstValueFrom(
+        service.createContact(spaceRef, request as unknown),
+      );
       expect(result).toEqual(mockResponse);
     });
   });
@@ -89,7 +89,9 @@ describe('ContactService', () => {
       const service = TestBed.inject(ContactService);
       const request = { spaceID: '', contactID: 'contact1' };
 
-      expect(() => service.deleteContact(request)).toThrow('spaceID parameters is required');
+      expect(() => service.deleteContact(request)).toThrow(
+        'spaceID parameters is required',
+      );
     });
   });
 
@@ -205,7 +207,9 @@ describe('ContactService', () => {
         contactIDs: [],
       };
 
-      await expect(firstValueFrom(service.setContactsStatus(request))).rejects.toThrow('at least 1 contact is required');
+      await expect(
+        firstValueFrom(service.setContactsStatus(request)),
+      ).rejects.toThrow('at least 1 contact is required');
     });
   });
 
@@ -255,7 +259,9 @@ describe('ContactService', () => {
       const service = TestBed.inject(ContactService);
       const request = { spaceID: '', contactID: 'contact1' };
 
-      await expect(firstValueFrom(service.removeSpaceMember(request))).rejects.toThrow('spaceID parameters is required');
+      await expect(
+        firstValueFrom(service.removeSpaceMember(request)),
+      ).rejects.toThrow('spaceID parameters is required');
     });
   });
 
@@ -266,35 +272,37 @@ describe('ContactService', () => {
       const filter = { status: 'active' };
       const mockContacts = [{ id: 'contact1', brief: { title: 'Contact 1' } }];
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of(mockContacts),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of(mockContacts));
 
-      const result = await firstValueFrom(service.watchContactsByRole(space, filter));
-      expect(result).toEqual(mockContacts);
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [{ field: 'status', value: 'active', operator: '==' }],
-        },
+      const result = await firstValueFrom(
+        service.watchContactsByRole(space, filter),
       );
+      expect(result).toEqual(mockContacts);
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [{ field: 'status', value: 'active', operator: '==' }],
+      });
     });
 
     it('should call watchModuleSpaceItemsWithSpaceRef with no filter', async () => {
       const service = TestBed.inject(ContactService);
       const space = { id: 'space1' } as unknown;
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of([]),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of([]));
 
       await firstValueFrom(service.watchContactsByRole(space));
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [],
-        },
-      );
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [],
+      });
     });
 
     it('should call watchModuleSpaceItemsWithSpaceRef with role filter', async () => {
@@ -302,23 +310,23 @@ describe('ContactService', () => {
       const space = { id: 'space1' } as unknown;
       const filter = { role: 'member' as unknown };
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of([]),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of([]));
 
       await firstValueFrom(service.watchContactsByRole(space, filter));
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [
-            {
-              field: 'roles',
-              operator: 'array-contains',
-              value: 'member',
-            },
-          ],
-        },
-      );
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [
+          {
+            field: 'roles',
+            operator: 'array-contains',
+            value: 'member',
+          },
+        ],
+      });
     });
 
     it('should call watchModuleSpaceItemsWithSpaceRef with both filters', async () => {
@@ -326,24 +334,24 @@ describe('ContactService', () => {
       const space = { id: 'space1' } as unknown;
       const filter = { status: 'archived', role: 'admin' as unknown };
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of([]),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of([]));
 
       await firstValueFrom(service.watchContactsByRole(space, filter));
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [
-            { field: 'status', value: 'archived', operator: '==' },
-            {
-              field: 'roles',
-              operator: 'array-contains',
-              value: 'admin',
-            },
-          ],
-        },
-      );
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [
+          { field: 'status', value: 'archived', operator: '==' },
+          {
+            field: 'roles',
+            operator: 'array-contains',
+            value: 'admin',
+          },
+        ],
+      });
     });
   });
 
@@ -354,21 +362,23 @@ describe('ContactService', () => {
       const parentID = 'parent1';
       const mockContacts = [{ id: 'child1', brief: { title: 'Child 1' } }];
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of(mockContacts),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of(mockContacts));
 
-      const result = await firstValueFrom(service.watchChildContacts(space, parentID));
-      expect(result).toEqual(mockContacts);
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [
-            { field: 'parentContactID', value: 'parent1', operator: '==' },
-            { field: 'status', value: 'active', operator: '==' },
-          ],
-        },
+      const result = await firstValueFrom(
+        service.watchChildContacts(space, parentID),
       );
+      expect(result).toEqual(mockContacts);
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [
+          { field: 'parentContactID', value: 'parent1', operator: '==' },
+          { field: 'status', value: 'active', operator: '==' },
+        ],
+      });
     });
 
     it('should watch child contacts with archived status', async () => {
@@ -376,22 +386,22 @@ describe('ContactService', () => {
       const space = { id: 'space1' } as unknown;
       const parentID = 'parent1';
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of([]),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of([]));
 
       await firstValueFrom(
         service.watchChildContacts(space, parentID, { status: 'archived' }),
       );
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [
-            { field: 'parentContactID', value: 'parent1', operator: '==' },
-            { field: 'status', value: 'archived', operator: '==' },
-          ],
-        },
-      );
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [
+          { field: 'parentContactID', value: 'parent1', operator: '==' },
+          { field: 'status', value: 'archived', operator: '==' },
+        ],
+      });
     });
 
     it('should watch child contacts with role filter', async () => {
@@ -399,9 +409,10 @@ describe('ContactService', () => {
       const space = { id: 'space1' } as unknown;
       const parentID = 'parent1';
 
-      vi.spyOn(service as unknown, 'watchModuleSpaceItemsWithSpaceRef').mockReturnValue(
-        of([]),
-      );
+      vi.spyOn(
+        service as unknown,
+        'watchModuleSpaceItemsWithSpaceRef',
+      ).mockReturnValue(of([]));
 
       await firstValueFrom(
         service.watchChildContacts(space, parentID, {
@@ -409,20 +420,19 @@ describe('ContactService', () => {
           role: 'member' as unknown,
         }),
       );
-      expect((service as unknown).watchModuleSpaceItemsWithSpaceRef).toHaveBeenCalledWith(
-        space,
-        {
-          filter: [
-            { field: 'parentContactID', value: 'parent1', operator: '==' },
-            { field: 'status', value: 'active', operator: '==' },
-            {
-              field: 'roles',
-              operator: 'array-contains',
-              value: 'member',
-            },
-          ],
-        },
-      );
+      expect(
+        (service as unknown).watchModuleSpaceItemsWithSpaceRef,
+      ).toHaveBeenCalledWith(space, {
+        filter: [
+          { field: 'parentContactID', value: 'parent1', operator: '==' },
+          { field: 'status', value: 'active', operator: '==' },
+          {
+            field: 'roles',
+            operator: 'array-contains',
+            value: 'member',
+          },
+        ],
+      });
     });
   });
 
@@ -451,10 +461,14 @@ describe('ContactService', () => {
 
       vi.spyOn(service, 'watchSpaceContacts').mockReturnValue(of([]));
 
-      await firstValueFrom(service.watchContactsWithRole(space, role, 'archived'));
-      expect(service.watchSpaceContacts).toHaveBeenCalledWith(space, 'archived', [
-        { field: 'roles', operator: '==', value: 'member' },
-      ]);
+      await firstValueFrom(
+        service.watchContactsWithRole(space, role, 'archived'),
+      );
+      expect(service.watchSpaceContacts).toHaveBeenCalledWith(
+        space,
+        'archived',
+        [{ field: 'roles', operator: '==', value: 'member' }],
+      );
     });
 
     it('should watch contacts with role and custom filters', async () => {
@@ -466,7 +480,12 @@ describe('ContactService', () => {
       vi.spyOn(service, 'watchSpaceContacts').mockReturnValue(of([]));
 
       await firstValueFrom(
-        service.watchContactsWithRole(space, role, 'active', customFilter as unknown),
+        service.watchContactsWithRole(
+          space,
+          role,
+          'active',
+          customFilter as unknown,
+        ),
       );
       expect(service.watchSpaceContacts).toHaveBeenCalledWith(space, 'active', [
         { field: 'custom', operator: '==', value: 'test' },

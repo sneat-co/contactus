@@ -61,6 +61,11 @@ export default [
         {
           patterns: [
             {
+              regex: '^(?:@angular/fire|@firebase|firebase)(?:/|$)',
+              message:
+                'Extensions must consume provider-neutral shared Sneat facades.',
+            },
+            {
               regex: '^@sneat/extension-[a-z0-9-]+-internal(?:/|$)',
               message: 'Use the extension contract or UI package.',
             },
@@ -71,7 +76,8 @@ export default [
                 'Unsuffixed extension runtime packages are app-composition APIs.',
             },
             {
-              regex: '^@sneat/(?:contactus|calendarius)-(?:core|services|internal)(?:/|$)',
+              regex:
+                '^@sneat/(?:contactus|calendarius)-(?:core|services|internal)(?:/|$)',
               message: 'Use the extension contract or UI package.',
             },
           ],

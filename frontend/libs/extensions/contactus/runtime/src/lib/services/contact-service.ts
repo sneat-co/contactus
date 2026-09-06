@@ -1,5 +1,4 @@
 import { Injectable, Injector, inject } from '@angular/core';
-import { Firestore as AngularFirestore } from 'firebase/firestore';
 import { IFilter, SneatApiService } from '@sneat/api';
 import { SneatUserService } from '@sneat/auth-core';
 import { IIdAndBriefAndOptionalDbo, ISpaceRef } from '@sneat/core';
@@ -38,10 +37,9 @@ export class ContactService extends ModuleSpaceItemService<
   private readonly userService = inject(SneatUserService);
 
   constructor() {
-    const afs = inject(AngularFirestore);
     const sneatApiService = inject(SneatApiService);
     const injector = inject(Injector);
-    super(injector, 'contactus', 'contacts', afs, sneatApiService);
+    super(injector, 'contactus', 'contacts', sneatApiService);
     // this.briefService = new TeamItemService<{id: string}, IContactsBrief>('briefs', afs, sneatApiService);
   }
 
