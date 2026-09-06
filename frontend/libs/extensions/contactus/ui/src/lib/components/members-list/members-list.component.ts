@@ -5,7 +5,6 @@ import {
   inject,
   input,
   Output,
-  signal,
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { RouterModule } from '@angular/router';
@@ -83,8 +82,6 @@ export class MembersListComponent extends WithSpaceInput {
   );
   private readonly modalController = inject(ModalController);
   readonly routerOutlet = inject(IonRouterOutlet);
-
-  private $selfRemove = signal(false);
 
   public readonly $members = input.required<
     readonly IContactWithBrief[] | null | undefined
@@ -191,31 +188,24 @@ export class MembersListComponent extends WithSpaceInput {
     if (!space) {
       return;
     }
-    this.$selfRemove.set(
-      member.brief?.userID === this.userService.currentUserID,
-    );
+    const currentUserID = this.userService.currentUserID;
+    const isSelfRemoval =
+      !!currentUserID && member.brief?.userID === currentUserID;
     const spaceID = space.id;
     this.contactService
       .removeSpaceMember({ spaceID: spaceID, contactID: member.id })
       .subscribe({
-        next: (space) => {
-          if (spaceID !== space?.id) {
-            return;
-          }
-          if (this.$selfRemove()) {
+        next: () => {
+          // The endpoint returns an empty success body. Navigation follows the
+          // submitted member identity, not a response Space that never arrives.
+          if (isSelfRemoval) {
             this.selfRemoved.emit();
           }
-          if (
-            !space ||
-            (this.userService.currentUserID &&
-              space?.dbo?.userIDs?.indexOf(this.userService.currentUserID)) ||
-            -1 < 0
-          ) {
+          if (!currentUserID || isSelfRemoval) {
             this.navService.navigateToSpaces('back');
           }
         },
         error: (err: unknown) => {
-          this.$selfRemove.set(false);
           this.errorLogger.logError(err, 'Failed to remove member from team');
         },
       });
