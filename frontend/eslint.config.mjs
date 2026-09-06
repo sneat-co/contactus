@@ -61,7 +61,7 @@ export default [
         {
           patterns: [
             {
-              regex: '^(?:@angular/fire|@firebase|firebase)(?:/|$)',
+              regex: '^(?:@angular/fire|@firebase|firebase(?:-admin)?)(?:/|$)',
               message:
                 'Extensions must consume provider-neutral shared Sneat facades.',
             },
@@ -81,6 +81,27 @@ export default [
               message: 'Use the extension contract or UI package.',
             },
           ],
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'ImportExpression[source.value=/^(?:@angular\\/fire|@firebase|firebase(?:-admin)?)(?:\\/|$)/]',
+          message:
+            'Extensions must consume provider-neutral shared Sneat facades.',
+        },
+        {
+          selector:
+            'TSImportType[source.value=/^(?:@angular\\/fire|@firebase|firebase(?:-admin)?)(?:\\/|$)/]',
+          message:
+            'Extensions must consume provider-neutral shared Sneat facades.',
+        },
+        {
+          selector:
+            "CallExpression[callee.name='require'][arguments.0.value=/^(?:@angular\\/fire|@firebase|firebase(?:-admin)?)(?:\\/|$)/]",
+          message:
+            'Extensions must consume provider-neutral shared Sneat facades.',
         },
       ],
     },
