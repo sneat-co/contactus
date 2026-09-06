@@ -27,9 +27,18 @@ export class InviteService {
   public createInviteForMember(
     request: ICreatePersonalInviteRequest,
   ): Observable<ICreatePersonalInviteResponse> {
+    const contactID = request.to.memberID;
     return this.sneatApiService.post<ICreatePersonalInviteResponse>(
       'invites/create_invite_for_member',
-      excludeEmpty(request),
+      excludeEmpty({
+        ...request,
+        contactID,
+        to: {
+          ...request.to,
+          memberID: undefined,
+          contactID,
+        },
+      }),
     );
   }
 
