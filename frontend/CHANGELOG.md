@@ -1,3 +1,13 @@
+## 0.14.16 (2026-09-06)
+
+### 🩹 Fixes
+
+- preserve Space after removing another member ([#102](https://github.com/sneat-co/contactus/pull/102))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.15 (2026-09-06)
 
 ### 🩹 Fixes
