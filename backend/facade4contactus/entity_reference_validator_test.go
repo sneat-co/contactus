@@ -32,4 +32,10 @@ func TestEntityReferenceValidatorChecksContactRecords(t *testing.T) {
 	if !errors.Is(err, entityreferences.ErrReferenceNotFound) {
 		t.Fatalf("err=%v", err)
 	}
+	err = db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return EntityReferenceValidator{}.ValidateExisting(ctx, tx, entityreferences.ValidationRequest{SpaceID: "otherSpace", IDs: []string{"contact1"}})
+	})
+	if !errors.Is(err, entityreferences.ErrReferenceNotFound) {
+		t.Fatalf("foreign Space reference err=%v", err)
+	}
 }
