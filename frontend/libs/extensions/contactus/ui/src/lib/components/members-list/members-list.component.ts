@@ -43,6 +43,7 @@ import { InviteModalComponent } from '../../modals/invite-modal';
 import { ContactTitlePipe } from '../../pipes';
 import { ContactRoleBadgesComponent } from '../contact-role-badges/contact-role-badges.component';
 import { InlistAgeGroupComponent } from '../inlist-options/inlist-age-group.component';
+import { CONTACTUS_MEMBER_LIST_ACTIONS } from './contactus-member-list-actions';
 
 @Component({
   selector: 'sneat-members-list',
@@ -75,8 +76,11 @@ export class MembersListComponent extends WithSpaceInput {
   private readonly navController = inject(NavController);
   private readonly userService = inject(SneatUserService);
   private readonly contactService = inject(CONTACT_SERVICE);
-  private readonly scheduleNavService =
-    inject<IScheduleNavService>(SCHEDULE_NAV_SERVICE);
+  private readonly memberListActions = inject(CONTACTUS_MEMBER_LIST_ACTIONS);
+  private readonly scheduleNavService = inject<IScheduleNavService>(
+    SCHEDULE_NAV_SERVICE,
+    { optional: true },
+  );
   private readonly modalController = inject(ModalController);
   readonly routerOutlet = inject(IonRouterOutlet);
 
@@ -127,7 +131,15 @@ export class MembersListComponent extends WithSpaceInput {
   }
 
   protected isInviteButtonVisible(contact: IContactWithBrief): boolean {
-    return contact.brief?.type === 'person' && !contact.brief?.userID;
+    return (
+      this.memberListActions.legacyInvite &&
+      contact.brief?.type === 'person' &&
+      !contact.brief?.userID
+    );
+  }
+
+  protected get isScheduleButtonVisible(): boolean {
+    return this.memberListActions.schedule && !!this.scheduleNavService;
   }
 
   public genderIcon(m: IContactWithBrief) {
@@ -161,7 +173,7 @@ export class MembersListComponent extends WithSpaceInput {
     event.stopPropagation();
     event.preventDefault();
     const space = this.$space();
-    if (space) {
+    if (space && this.scheduleNavService) {
       this.scheduleNavService
         .goCalendar(space, { member: contact.id })
         .catch(
