@@ -5,7 +5,34 @@ import {
   INVITE_SERVICE,
 } from '@sneat/extension-contactus-contract';
 import { firstValueFrom, of, Subject, throwError } from 'rxjs';
-import { MemberInvitesService } from './member-invites.service';
+import {
+  MemberInvitesService,
+  memberContactTitle,
+} from './member-invites.service';
+
+describe('memberContactTitle', () => {
+  it('preserves member-list structured name precedence', () => {
+    expect(
+      memberContactTitle({
+        id: 'contact1',
+        brief: {
+          type: 'person',
+          names: {
+            fullName: 'Pat Q. Dobbs',
+            firstName: 'Pat',
+            lastName: 'Dobbs',
+          },
+        },
+      }),
+    ).toBe('Pat Dobbs');
+  });
+
+  it('falls back to the existing contact ID copy', () => {
+    expect(
+      memberContactTitle({ id: 'contact1', brief: { type: 'person' } }),
+    ).toBe('contact1');
+  });
+});
 
 describe('MemberInvitesService', () => {
   const api = { post: vi.fn() };

@@ -5,6 +5,7 @@ import {
   IContactBrief,
   ICreatePersonalInviteResponse,
   INVITE_SERVICE,
+  contactTitle,
 } from '@sneat/extension-contactus-contract';
 import { Observable } from 'rxjs';
 import { map, shareReplay, switchMap, tap } from 'rxjs/operators';
@@ -22,10 +23,6 @@ import { map, shareReplay, switchMap, tap } from 'rxjs/operators';
 // invite-to-document), invitus should get its own repo/contract/UI and this
 // service would split accordingly.
 //
-// NOTE(contracts): the pure helpers below (memberContactTitle,
-// isPendingMember) are contract material; they stay here only until
-// @sneat/extension-contactus-contract moves into the sneat-ext-contracts
-// repo (founder decision 2026-08-26) — move them with it.
 export interface IMemberInviteLink {
   readonly memberID: string;
   readonly inviteID: string;
@@ -151,14 +148,7 @@ export class MemberInvitesService {
 export function memberContactTitle(
   contact: IIdAndBrief<IContactBrief>,
 ): string {
-  const brief = contact.brief;
-  const names = brief.names;
-  return (
-    brief.title ||
-    [names?.firstName, names?.lastName].filter(Boolean).join(' ') ||
-    names?.fullName ||
-    contact.id
-  );
+  return contactTitle(contact, { personNameStyle: 'member' });
 }
 
 // A person contact without a linked userID has not claimed their invite yet.

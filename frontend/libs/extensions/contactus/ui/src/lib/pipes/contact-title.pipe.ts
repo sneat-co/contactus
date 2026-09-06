@@ -1,20 +1,19 @@
 import { Pipe, PipeTransform } from '@angular/core';
-import { personNames } from '@sneat/auth-ui';
 import { IIdAndOptionalBriefAndOptionalDbo } from '@sneat/core';
-import { IContactBrief, IContactDbo } from '@sneat/extension-contactus-contract';
+import {
+  IContactBrief,
+  IContactDbo,
+  contactTitle,
+} from '@sneat/extension-contactus-contract';
 
 export function getContactTitle(
   m: IIdAndOptionalBriefAndOptionalDbo<IContactBrief, IContactDbo>,
   shortTitle?: string,
 ): string {
-  return (
-    shortTitle ||
-    m?.brief?.title ||
-    m?.dbo?.title ||
-    personNames(m?.brief?.names) ||
-    m?.id ||
-    'MEMBER is UNDEFINED'
-  );
+  return contactTitle(m, {
+    preferredTitle: shortTitle,
+    fallback: 'MEMBER is UNDEFINED',
+  });
 }
 
 @Pipe({

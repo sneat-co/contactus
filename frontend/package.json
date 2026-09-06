@@ -29,7 +29,7 @@
     "@sneat/dto": "0.27.14",
     "@sneat/extension-assetus-contract": "0.2.2",
     "@sneat/extension-calendarius-contract": "0.27.3",
-    "@sneat/extension-contactus-contract": "0.12.5",
+    "@sneat/extension-contactus-contract": "0.12.9",
     "@sneat/random": "0.0.4",
     "@sneat/space-components": "0.27.14",
     "@sneat/space-models": "0.27.14",

@@ -20,7 +20,7 @@
     "@sneat/core": "^0.27.14",
     "@sneat/dto": "^0.27.14",
     "@sneat/extension-assetus-contract": "^0.2.2",
-    "@sneat/extension-contactus-contract": "^0.12.5",
+    "@sneat/extension-contactus-contract": "^0.12.9",
     "@sneat/extension-contactus-ui": "^0.14.0",
     "@sneat/random": ">=0.0.4 <0.1.0",
     "@sneat/space-components": "^0.27.14",
