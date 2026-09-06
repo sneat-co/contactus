@@ -1,3 +1,13 @@
+## 0.14.15 (2026-09-06)
+
+### 🩹 Fixes
+
+- configure Contactus member actions ([#101](https://github.com/sneat-co/contactus/pull/101))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.14 (2026-09-06)
 
 ### 🩹 Fixes
