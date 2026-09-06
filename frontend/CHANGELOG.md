@@ -1,3 +1,13 @@
+## 0.14.14 (2026-09-06)
+
+### 🩹 Fixes
+
+- remove Contactus Firebase SDK imports ([#100](https://github.com/sneat-co/contactus/pull/100))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.13 (2026-09-05)
 
 ### 🩹 Fixes
