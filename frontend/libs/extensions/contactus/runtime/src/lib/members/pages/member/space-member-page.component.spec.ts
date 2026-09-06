@@ -9,17 +9,6 @@ import { SneatApiService } from '@sneat/api';
 import { SneatUserService } from '@sneat/auth-core';
 import { of, throwError } from 'rxjs';
 
-// The real ContactService (used by the route suite at the bottom of this file)
-// builds a Firestore collection reference in its constructor, which the mocked
-// Firestore cannot satisfy. Same stub contact-service.spec.ts uses.
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({}),
-  };
-});
-
 interface ITestable {
   removeMember(): void;
   memberContext?: unknown;
@@ -203,10 +192,13 @@ describe('SpaceMemberPageComponent "Leave team" posts to the registered route', 
 
     testable.removeMember();
 
-    expect(apiService.post).toHaveBeenCalledWith('contactus/remove_space_member', {
-      spaceID: 'space1',
-      contactID: ownContactID,
-    });
+    expect(apiService.post).toHaveBeenCalledWith(
+      'contactus/remove_space_member',
+      {
+        spaceID: 'space1',
+        contactID: ownContactID,
+      },
+    );
   });
 
   it('posts to no other route', () => {

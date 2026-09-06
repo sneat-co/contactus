@@ -1,10 +1,13 @@
 import { Injectable, Injector, inject } from '@angular/core';
-import { Firestore as AngularFirestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { ISpaceContext } from '@sneat/space-models';
 import { ModuleSpaceItemService } from '@sneat/space-services';
 import { Observable } from 'rxjs';
-import type { IAssetBrief, IAssetContext, IAssetDbo } from '@sneat/extension-assetus-contract';
+import type {
+  IAssetBrief,
+  IAssetContext,
+  IAssetDbo,
+} from '@sneat/extension-assetus-contract';
 
 // In-repo asset watch seam for contactus.
 //
@@ -22,16 +25,12 @@ export class AssetService extends ModuleSpaceItemService<
   IAssetDbo
 > {
   constructor() {
-    const afs = inject(AngularFirestore);
     const sneatApiService = inject(SneatApiService);
     const injector = inject(Injector);
-    super(injector, 'assetus', 'assets', afs, sneatApiService);
+    super(injector, 'assetus', 'assets', sneatApiService);
   }
 
-  watchAssetByID(
-    space: ISpaceContext,
-    id: string,
-  ): Observable<IAssetContext> {
+  watchAssetByID(space: ISpaceContext, id: string): Observable<IAssetContext> {
     return this.watchSpaceItemByIdWithSpaceRef<IAssetDbo>(space, id);
   }
 }

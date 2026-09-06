@@ -1,5 +1,4 @@
 import { Injectable, inject } from '@angular/core';
-import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { SneatApiService } from '@sneat/api';
 import { SneatAuthStateService } from '@sneat/auth-core';
 import {
@@ -9,7 +8,7 @@ import {
   IJoinSpaceInfoResponse,
 } from '@sneat/extension-contactus-contract';
 import { excludeEmpty } from '@sneat/core';
-import { ErrorLogger, IErrorLogger, SNEAT_FIREBASE_AUTH } from '@sneat/core';
+import { ErrorLogger, IErrorLogger } from '@sneat/core';
 import { RandomIdService } from '@sneat/random';
 import {
   IAcceptInviteResponse,
@@ -23,7 +22,6 @@ export class InviteService {
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
   private readonly sneatAuthService = inject(SneatAuthStateService);
   private readonly sneatApiService = inject(SneatApiService);
-  private readonly afAuth = inject(SNEAT_FIREBASE_AUTH);
   private readonly randomService = inject(RandomIdService);
 
   public createInviteForMember(
@@ -107,22 +105,11 @@ export class InviteService {
       return throwError(() => 'No value in inviteInfo.invite.to.address');
     }
     const password = this.randomService.newRandomId({ len: 12 });
-    const credentialPromise = createUserWithEmailAndPassword(
-      this.afAuth,
-      email,
-      password,
-    );
-    const credentialObserver = from(credentialPromise);
-    return credentialObserver.pipe(
-      switchMap((userCredential) => {
-        if (!userCredential.user) {
-          throw new Error('!userCredential.user');
-        }
-        // We call it to be 100% sure user fully authenticated
-        return from(userCredential.user.getIdToken());
-      }),
-      switchMap((firebaseToken) => {
-        this.sneatApiService.setApiAuthToken(firebaseToken);
+    return from(
+      this.sneatAuthService.createUserWithEmailAndPassword(email, password),
+    ).pipe(
+      switchMap(({ token }) => {
+        this.sneatApiService.setApiAuthToken(token);
         return this.acceptInviteByAuthenticatedUser(inviteInfo);
       }),
     );

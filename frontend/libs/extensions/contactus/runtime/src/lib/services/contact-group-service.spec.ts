@@ -1,26 +1,19 @@
 import { TestBed } from '@angular/core/testing';
-import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
+import { provideSneatFirebase } from '@sneat/app';
 import { firstValueFrom } from 'rxjs';
 import { ContactGroupService } from './contact-group-service';
-
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({}),
-  };
-});
 
 describe('ContactGroupService', () => {
   beforeEach(() =>
     TestBed.configureTestingModule({
       providers: [
         ContactGroupService,
-        {
-          provide: Firestore,
-          useValue: { type: 'Firestore', toJSON: () => ({}) },
-        },
+        provideSneatFirebase({
+          projectId: 'contactus-unit-test',
+          apiKey: 'test-key',
+          appId: 'test-app',
+        }),
         {
           provide: SneatApiService,
           useValue: {
@@ -66,7 +59,9 @@ describe('ContactGroupService', () => {
       const service = TestBed.inject(ContactGroupService);
       const space = { id: 'space1' };
 
-      const group = await firstValueFrom(service.getContactGroupByID('family', space));
+      const group = await firstValueFrom(
+        service.getContactGroupByID('family', space),
+      );
       expect(group).toBeDefined();
       expect(group.id).toBe('family');
       expect(group.dbo.title).toBe('Family');
@@ -77,7 +72,9 @@ describe('ContactGroupService', () => {
       const service = TestBed.inject(ContactGroupService);
       const space = { id: 'space1' };
 
-      const group = await firstValueFrom(service.getContactGroupByID('kid', space));
+      const group = await firstValueFrom(
+        service.getContactGroupByID('kid', space),
+      );
       expect(group).toBeDefined();
       expect(group.id).toBe('kid');
       expect(group.dbo.title).toBe('Kids');
@@ -88,7 +85,9 @@ describe('ContactGroupService', () => {
       const service = TestBed.inject(ContactGroupService);
       const space = { id: 'space1' };
 
-      const group = await firstValueFrom(service.getContactGroupByID('house', space));
+      const group = await firstValueFrom(
+        service.getContactGroupByID('house', space),
+      );
       expect(group).toBeDefined();
       expect(group.id).toBe('house');
       expect(group.dbo.title).toBe('House');
@@ -99,7 +98,9 @@ describe('ContactGroupService', () => {
       const service = TestBed.inject(ContactGroupService);
       const space = { id: 'space1' };
 
-      const group = await firstValueFrom(service.getContactGroupByID('med', space));
+      const group = await firstValueFrom(
+        service.getContactGroupByID('med', space),
+      );
       expect(group).toBeDefined();
       expect(group.id).toBe('med');
       expect(group.dbo.title).toBe('Medical');
@@ -110,7 +111,9 @@ describe('ContactGroupService', () => {
       const service = TestBed.inject(ContactGroupService);
       const space = { id: 'space1' };
 
-      const group = await firstValueFrom(service.getContactGroupByID('vehicle', space));
+      const group = await firstValueFrom(
+        service.getContactGroupByID('vehicle', space),
+      );
       expect(group).toBeDefined();
       expect(group.id).toBe('vehicle');
       expect(group.dbo.title).toBe('Vehicle');
@@ -121,7 +124,9 @@ describe('ContactGroupService', () => {
       const service = TestBed.inject(ContactGroupService);
       const space = { id: 'space1' };
 
-      const group = await firstValueFrom(service.getContactGroupByID('unknown', space));
+      const group = await firstValueFrom(
+        service.getContactGroupByID('unknown', space),
+      );
       expect(group).toBeDefined();
       expect(group.id).toBe('unknown');
       expect(group.dbo.title).toBe('unknown');

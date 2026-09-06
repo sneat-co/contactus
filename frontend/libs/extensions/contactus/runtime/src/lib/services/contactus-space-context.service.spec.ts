@@ -4,15 +4,6 @@ import { SneatUserService } from '@sneat/auth-core';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { ContactusSpaceContextService } from './contactus-space-context.service';
 import { ContactusSpaceService } from './contactus-space.service';
-import { Firestore } from 'firebase/firestore';
-
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({}),
-  };
-});
 
 describe('ContactusSpaceContextService', () => {
   let destroyed$: Subject<void>;
@@ -53,10 +44,6 @@ describe('ContactusSpaceContextService', () => {
             watchContactBriefs: vi.fn(() => of([])),
           },
         },
-        {
-          provide: Firestore,
-          useValue: { type: 'Firestore', toJSON: () => ({}) },
-        },
       ],
     });
   });
@@ -83,11 +70,13 @@ describe('ContactusSpaceContextService', () => {
     const spaceDbo$ = new Subject<object | undefined | null>();
     TestBed.runInInjectionContext(
       () =>
-        new (ContactusSpaceContextService as unknown as new (
-          destroyed: Subject<void>,
-          spaceID: Subject<string | undefined>,
-          spaceDbo: Subject<object | undefined | null>,
-        ) => ContactusSpaceContextService)(destroyed$, spaceID$, spaceDbo$),
+        new (
+          ContactusSpaceContextService as unknown as new (
+            destroyed: Subject<void>,
+            spaceID: Subject<string | undefined>,
+            spaceDbo: Subject<object | undefined | null>,
+          ) => ContactusSpaceContextService
+        )(destroyed$, spaceID$, spaceDbo$),
     );
 
     spaceID$.next('family-space');
@@ -122,11 +111,13 @@ describe('ContactusSpaceContextService', () => {
 
     const service = TestBed.runInInjectionContext(
       () =>
-        new (ContactusSpaceContextService as unknown as new (
-          destroyed: Subject<void>,
-          spaceID: BehaviorSubject<string | undefined>,
-          spaceDbo: BehaviorSubject<object | undefined | null>,
-        ) => ContactusSpaceContextService)(destroyed$, spaceID$, spaceDbo$),
+        new (
+          ContactusSpaceContextService as unknown as new (
+            destroyed: Subject<void>,
+            spaceID: BehaviorSubject<string | undefined>,
+            spaceDbo: BehaviorSubject<object | undefined | null>,
+          ) => ContactusSpaceContextService
+        )(destroyed$, spaceID$, spaceDbo$),
     );
     const received: unknown[] = [];
     service.contactusSpaceContext$.subscribe((record) => received.push(record));
