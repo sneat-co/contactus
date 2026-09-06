@@ -1,3 +1,15 @@
+## 0.14.17 (2026-09-06)
+
+### 🩹 Fixes
+
+- **invites:** align member request contract ([3f64483](https://github.com/sneat-co/contactus/commit/3f64483))
+- **ui:** describe invite email as queued ([76c10d2](https://github.com/sneat-co/contactus/commit/76c10d2))
+- **ui:** distinguish unavailable invites ([021c3c3](https://github.com/sneat-co/contactus/commit/021c3c3))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
 ## 0.14.16 (2026-09-06)
 
 ### 🩹 Fixes
