@@ -24,7 +24,7 @@
       @if ($emailedTo(); as emailedTo) {
         <ion-item lines="full">
           <ion-text color="success"
-            >The invite has been emailed to {{ emailedTo }}. You can also share
+            >The invite email is queued for {{ emailedTo }}. You can also share
             the link directly:</ion-text
           >
         </ion-item>
@@ -32,8 +32,8 @@
       <ion-item lines="full">
         <ion-label class="ion-text-wrap">
           <ion-text color="medium">
-            Share this link with {{ firstName || 'the ' + $role() }} —
-            opening it lets them join as a {{ $role() }}:
+            Share this link with {{ firstName || 'the ' + $role() }} — opening
+            it lets them join as a {{ $role() }}:
           </ion-text>
           <p style="word-break: break-all">
             <code>{{ link }}</code>

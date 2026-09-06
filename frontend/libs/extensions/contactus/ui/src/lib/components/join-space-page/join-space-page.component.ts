@@ -46,6 +46,33 @@ interface IJoinInfo {
 
 const NOT_FOUND =
   'We could not find this invite. It may have been withdrawn or already used.';
+const UNAVAILABLE =
+  'We could not load this invite right now. Check your connection and try again.';
+
+interface IInviteLoadError {
+  readonly title: string;
+  readonly message: string;
+  readonly retryable: boolean;
+}
+
+function inviteLoadError(error: unknown): IInviteLoadError {
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? (error as { status?: unknown }).status
+      : undefined;
+  if (status === 404 || status === 410) {
+    return {
+      title: 'Invite not found',
+      message: NOT_FOUND,
+      retryable: false,
+    };
+  }
+  return {
+    title: 'Invite temporarily unavailable',
+    message: UNAVAILABLE,
+    retryable: true,
+  };
+}
 
 /**
  * The landing for an invite link: /join/:spaceType?id=<inviteID>#pin=<pin>.
@@ -112,7 +139,9 @@ export class JoinSpacePageComponent {
     .trim();
 
   protected readonly $info = signal<IJoinInfo | undefined>(undefined);
-  protected readonly $loadError = signal<string | undefined>(undefined);
+  protected readonly $loadError = signal<IInviteLoadError | undefined>(
+    undefined,
+  );
   protected readonly $joining = signal(false);
   protected readonly $joinError = signal<string | undefined>(undefined);
 
@@ -133,11 +162,20 @@ export class JoinSpacePageComponent {
 
   constructor() {
     if (!this.inviteID || !this.pin) {
-      this.$loadError.set(
-        'This invite link is incomplete. Ask the person who invited you to send it again.',
-      );
+      this.$loadError.set({
+        title: 'Invite link incomplete',
+        message:
+          'This invite link is incomplete. Ask the person who invited you to send it again.',
+        retryable: false,
+      });
       return;
     }
+    this.loadInvite();
+  }
+
+  protected loadInvite(): void {
+    this.$info.set(undefined);
+    this.$loadError.set(undefined);
     this.api
       .postAsAnonymous<IJoinInfo>('space/join_info', {
         inviteID: this.inviteID,
@@ -150,8 +188,14 @@ export class JoinSpacePageComponent {
         // "Loading your invite…" forever. Never trust 200 alone — the page
         // has something to show only once it has a spaceID.
         next: (info) =>
-          info?.spaceID ? this.$info.set(info) : this.$loadError.set(NOT_FOUND),
-        error: () => this.$loadError.set(NOT_FOUND),
+          info?.spaceID
+            ? this.$info.set(info)
+            : this.$loadError.set({
+                title: 'Invite not found',
+                message: NOT_FOUND,
+                retryable: false,
+              }),
+        error: (error: unknown) => this.$loadError.set(inviteLoadError(error)),
       });
   }
 

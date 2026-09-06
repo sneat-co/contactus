@@ -10,10 +10,15 @@
     @if ($loadError(); as loadError) {
       <ion-card>
         <ion-card-header>
-          <ion-card-title>Invite not found</ion-card-title>
+          <ion-card-title>{{ loadError.title }}</ion-card-title>
         </ion-card-header>
         <ion-card-content>
-          <ion-text color="medium">{{ loadError }}</ion-text>
+          <ion-text color="medium">{{ loadError.message }}</ion-text>
+          @if (loadError.retryable) {
+            <ion-button expand="block" fill="outline" (click)="loadInvite()">
+              Try again
+            </ion-button>
+          }
         </ion-card-content>
       </ion-card>
     } @else if ($info(); as info) {

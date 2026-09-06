@@ -50,7 +50,7 @@ describe('InviteService', () => {
   });
 
   describe('createInviteForMember', () => {
-    it('should call API with request', async () => {
+    it('maps the public member ID to the backend contact ID fields', async () => {
       const service = TestBed.inject(InviteService);
       const apiService = TestBed.inject(SneatApiService);
       const request = {
@@ -67,11 +67,12 @@ describe('InviteService', () => {
       );
       expect(apiService.post).toHaveBeenCalledWith(
         'invites/create_invite_for_member',
-        expect.objectContaining({
+        {
           spaceID: 'space1',
-          to: { memberID: 'member1' },
+          contactID: 'member1',
+          to: { contactID: 'member1' },
           message: 'Welcome!',
-        }),
+        },
       );
       expect(result).toEqual(mockResponse);
     });
@@ -90,6 +91,8 @@ describe('InviteService', () => {
       await firstValueFrom(service.createInviteForMember(request));
       const callArgs = (apiService.post as unknown).mock.calls[0][1];
       expect(callArgs.message).toBeUndefined();
+      expect(callArgs.contactID).toBe('member1');
+      expect(callArgs.to).toEqual({ contactID: 'member1' });
     });
   });
 

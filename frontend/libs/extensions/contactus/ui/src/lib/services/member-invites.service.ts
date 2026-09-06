@@ -7,7 +7,7 @@ import {
   INVITE_SERVICE,
 } from '@sneat/extension-contactus-contract';
 import { Observable } from 'rxjs';
-import { map, switchMap } from 'rxjs/operators';
+import { map, shareReplay, switchMap, tap } from 'rxjs/operators';
 
 // MemberInvitesService is the one-call surface products use to invite a
 // person into a Space with a role — proven first on sneat.club (invite a
@@ -43,6 +43,19 @@ export class MemberInvitesService {
   // dependency points the other way); the host binds INVITE_SERVICE via
   // provideContactus().
   private readonly inviteService = inject(INVITE_SERVICE);
+  private pendingMember?: {
+    readonly identity: string;
+    readonly member$: Observable<ICreatedMember>;
+  };
+
+  /**
+   * The service is provided by InviteMemberPageComponent, so this pending
+   * contact belongs to one visible form. Each submission compares the full
+   * form, Space, role, and actor identity before reusing it.
+   */
+  public resetPendingMember(): void {
+    this.pendingMember = undefined;
+  }
 
   // Creates the member contact with the role, then mints the personal invite.
   // When email is given the backend also QUEUES delivery (converged
@@ -54,23 +67,39 @@ export class MemberInvitesService {
     lastName: string,
     message: string,
     email?: string,
+    initiatorUserID?: string,
   ): Observable<IMemberInviteLink> {
-    return this.api
-      .post<ICreatedMember>('contactus/create_member', {
-        spaceID,
-        type: 'person',
-        status: 'active',
-        countryID: '--',
-        roles: [role],
-        names: { firstName, lastName },
-        gender: 'unknown',
-        ageGroup: 'unknown',
-      })
-      .pipe(
-        switchMap((member) =>
-          this.linkForMember(spaceID, member.id, message, email),
-        ),
-      );
+    const identity = JSON.stringify({
+      initiatorUserID: initiatorUserID || '',
+      spaceID,
+      role,
+      firstName,
+      lastName,
+      email: email || '',
+    });
+    if (this.pendingMember?.identity !== identity) {
+      this.pendingMember = {
+        identity,
+        member$: this.api
+          .post<ICreatedMember>('contactus/create_member', {
+            spaceID,
+            type: 'person',
+            status: 'active',
+            countryID: '--',
+            roles: [role],
+            names: { firstName, lastName },
+            gender: 'unknown',
+            ageGroup: 'unknown',
+          })
+          .pipe(shareReplay({ bufferSize: 1, refCount: false })),
+      };
+    }
+    return this.pendingMember.member$.pipe(
+      switchMap((member) =>
+        this.linkForMember(spaceID, member.id, message, email),
+      ),
+      tap(() => this.resetPendingMember()),
+    );
   }
 
   // Get-or-REUSE: calling again for the same member returns the SAME invite,
@@ -148,5 +177,7 @@ export function memberInviteErrorMessage(
     error?: { error?: { message?: string }; message?: string };
     message?: string;
   };
-  return e?.error?.error?.message || e?.error?.message || e?.message || fallback;
+  return (
+    e?.error?.error?.message || e?.error?.message || e?.message || fallback
+  );
 }

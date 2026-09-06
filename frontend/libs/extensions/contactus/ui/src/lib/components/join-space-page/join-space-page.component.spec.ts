@@ -4,7 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { SneatApiService } from '@sneat/api';
 import { SneatAuthStateService } from '@sneat/auth-core';
 import { APP_INFO } from '@sneat/core';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { JoinSpacePageComponent } from './join-space-page.component';
 
@@ -71,22 +71,77 @@ describe('JoinSpacePageComponent', () => {
   it('treats a successful but empty response as a missing invite', () => {
     const { component: c } = setup(() => of(undefined));
     expect(c.$info()).toBeUndefined();
-    expect(c.$loadError()).toContain('could not find this invite');
+    expect(c.$loadError()).toEqual({
+      title: 'Invite not found',
+      message: expect.stringContaining('could not find this invite'),
+      retryable: false,
+    });
   });
 
-  it('reports a failed lookup', () => {
-    const { component: c } = setup(() => ({
-      subscribe: (o: { error: (e: unknown) => void }) =>
-        o.error(new Error('x')),
-    }));
-    expect(c.$loadError()).toContain('could not find this invite');
+  it.each([404, 410])(
+    'reports HTTP status %s as a missing invite without offering retry',
+    (status) => {
+      const { component: c } = setup(() =>
+        throwError(() => ({ status })),
+      );
+      expect(c.$loadError()).toEqual({
+        title: 'Invite not found',
+        message: expect.stringContaining('could not find this invite'),
+        retryable: false,
+      });
+    },
+  );
+
+  it.each([0, 500])(
+    'reports HTTP status %s as temporarily unavailable and retryable',
+    (status) => {
+      const { component: c } = setup(() =>
+        throwError(() => ({ status })),
+      );
+      expect(c.$loadError()).toEqual({
+        title: 'Invite temporarily unavailable',
+        message: expect.stringContaining('could not load this invite right now'),
+        retryable: true,
+      });
+    },
+  );
+
+  it('retries the public lookup and shows the invite after service recovery', () => {
+    const firstLookup = new Subject<unknown>();
+    const info = { spaceID: 's1', space: { type: 'team', title: 'A team' } };
+    const postAsAnonymous = vi
+      .fn()
+      .mockReturnValueOnce(firstLookup)
+      .mockReturnValueOnce(of(info));
+    const { component: c } = setup(postAsAnonymous);
+
+    firstLookup.error({ status: 0 });
+    expect(c.$loadError().retryable).toBe(true);
+
+    c.loadInvite();
+
+    expect(postAsAnonymous).toHaveBeenCalledTimes(2);
+    expect(postAsAnonymous).toHaveBeenNthCalledWith(1, 'space/join_info', {
+      inviteID: 'invite-1',
+      pin: '1234',
+    });
+    expect(postAsAnonymous).toHaveBeenNthCalledWith(2, 'space/join_info', {
+      inviteID: 'invite-1',
+      pin: '1234',
+    });
+    expect(c.$info()).toBe(info);
+    expect(c.$loadError()).toBeUndefined();
   });
 
   it('refuses a link with no pin instead of calling the API', () => {
     const postAsAnonymous = vi.fn();
     const { component: c } = setup(postAsAnonymous, '');
     expect(postAsAnonymous).not.toHaveBeenCalled();
-    expect(c.$loadError()).toContain('incomplete');
+    expect(c.$loadError()).toEqual({
+      title: 'Invite link incomplete',
+      message: expect.stringContaining('incomplete'),
+      retryable: false,
+    });
   });
 
   it('creates an account through the auth facade in sign-up mode', () => {

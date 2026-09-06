@@ -113,6 +113,7 @@ export class InviteMemberPageComponent extends SpaceBaseComponent {
         this.lastName.trim(),
         this.message.trim(),
         this.email.trim() || undefined,
+        this.currentUserId,
       )
       .pipe(this.takeUntilDestroyed())
       .subscribe({
@@ -168,6 +169,7 @@ export class InviteMemberPageComponent extends SpaceBaseComponent {
     typeof navigator !== 'undefined' && !!navigator.share;
 
   protected inviteAnother(): void {
+    this.memberInvites.resetPendingMember();
     this.firstName = '';
     this.lastName = '';
     this.email = '';
