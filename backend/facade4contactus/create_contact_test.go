@@ -131,3 +131,38 @@ func TestCreateContact_SpouseRelationWithParentContactID(t *testing.T) {
 		t.Errorf("self contact AgeGroup = %q, want %q", self.Data.AgeGroup, dbmodels.AgeGroupAdult)
 	}
 }
+
+func TestCreateCompanyWithoutPersonPersistsIdentityAndCountry(t *testing.T) {
+	ctx, db := newTestDBWithSpace(t, testUserID)
+	self := dal4contactus.NewContactEntry(testSpaceID, "selfcompanytest")
+	self.Data.Type = briefs4contactus.ContactTypePerson
+	self.Data.Status = dbmodels.StatusActive
+	self.Data.Gender = dbmodels.GenderTypeOther
+	self.Data.AgeGroup = dbmodels.AgeGroupAdult
+	self.Data.Names = &person.NameFields{FirstName: "Owner"}
+	self.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	self.Data.UserID = testUserID
+	self.Data.Roles = []string{const4contactus.SpaceMemberRoleMember}
+	self.Data.CreatedAt, self.Data.CreatedBy = time.Now(), testUserID
+	insertContactAndBrief(t, db, self, &self.Data.ContactBrief)
+	request := dto4contactus.CreateContactRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID},
+		Status:       dbmodels.StatusActive,
+		Type:         briefs4contactus.ContactTypeCompany,
+		Company:      &dto4contactus.CreateCompanyRequest{Title: "Electric Ireland", CountryID: "IE"},
+	}
+	contact, err := CreateContact(userCtx(ctx, testUserID), false, request)
+	if err != nil {
+		t.Fatalf("CreateContact(company): %v", err)
+	}
+	if contact.ID == "" {
+		t.Fatal("company ID was not generated")
+	}
+	stored := dal4contactus.NewContactEntry(testSpaceID, contact.ID)
+	if err := db.Get(context.Background(), stored.Record); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Data.Type != briefs4contactus.ContactTypeCompany || stored.Data.Title != "Electric Ireland" || stored.Data.ShortTitle != "Electric Ireland" || stored.Data.CountryID != "IE" || stored.Data.Names != nil {
+		t.Fatalf("company fields were not preserved: %#v", stored.Data.ContactBrief)
+	}
+}

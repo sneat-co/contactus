@@ -227,6 +227,7 @@ func CreateContactTx(
 	} else if request.Company != nil {
 		contactDbo.Type = briefs4contactus.ContactTypeCompany
 		contactDbo.Title = request.Company.Title
+		contactDbo.CountryID = request.Company.CountryID
 		contactDbo.VATNumber = request.Company.VATNumber
 		contactDbo.Address = request.Company.Address
 	} else if request.Location != nil {
@@ -245,11 +246,14 @@ func CreateContactTx(
 	if len(request.Accounts) > 0 {
 		contactDbo.Accounts = request.Accounts
 	}
-	contactDbo.ShortTitle = contactDbo.DetermineShortTitle(request.Person.Title, params.SpaceModuleEntry.Data.Contacts)
+	contactDbo.ShortTitle = contactDbo.Title
+	if contactDbo.Names != nil {
+		contactDbo.ShortTitle = contactDbo.DetermineShortTitle(contactDbo.Title, params.SpaceModuleEntry.Data.Contacts)
+	}
 	var contactID string
 	if request.ContactID == "" {
 		contactIDs := params.SpaceModuleEntry.Data.ContactIDs()
-		if contactID, err = person.GenerateIDFromNameOrRandom(request.Person.Names, contactIDs); err != nil {
+		if contactID, err = person.GenerateIDFromNameOrRandom(contactDbo.Names, contactIDs); err != nil {
 			return contact, fmt.Errorf("failed to generate contact ContactID: %w", err)
 		}
 	} else {
