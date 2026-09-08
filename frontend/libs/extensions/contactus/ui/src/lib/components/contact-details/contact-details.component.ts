@@ -7,6 +7,7 @@ import {
   Output,
   ChangeDetectionStrategy,
 } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import {
   IonBadge,
@@ -26,7 +27,7 @@ import {
   IonText,
   ModalController,
 } from '@ionic/angular';
-import { IMediaRef, IMediaTarget } from '@sneat/extension-media-contract';
+import { IMediaTarget } from '@sneat/extension-media-contract';
 import { MediaEditorComponent, MediaImageComponent } from '@sneat/media';
 import { SneatUserService } from '@sneat/auth-core';
 import { Gender, IIdAndBriefAndOptionalDbo } from '@sneat/core';
@@ -57,6 +58,7 @@ import { ContactRolesInputComponent } from '../contact-roles-input';
 import { GenderFormComponent } from '../contact-forms';
 import { RelatedContactsComponent } from './related-contacts.component';
 import { effectiveContactAvatarMedia } from '../../contact-avatar-media';
+import { catchError, of, switchMap } from 'rxjs';
 
 @Component({
   imports: [
@@ -97,16 +99,34 @@ import { effectiveContactAvatarMedia } from '../../contact-avatar-media';
   ],
 })
 export class ContactDetailsComponent extends WithSpaceInput {
+  private readonly userService = inject(SneatUserService);
   public readonly $contact = input.required<IContactContext>();
-  // The root profile lookup belongs to the host/user extension. Contactus
-  // accepts it when known and never persists a duplicate on the contact.
-  public readonly $linkedUserAvatarMedia = input<IMediaRef>();
   protected readonly $contactID = computed(() => this.$contact()?.id);
+  private readonly $linkedUserID = computed(
+    () => this.$contact()?.brief?.userID,
+  );
+  private readonly $linkedUserRecord = toSignal(
+    toObservable(this.$linkedUserID).pipe(
+      switchMap((userID) =>
+        userID
+          ? this.userService
+              .watchUserRecordByID(userID)
+              .pipe(catchError(() => of(null)))
+          : of(null),
+      ),
+    ),
+  );
+  protected readonly $linkedUserAvatarMedia = computed(
+    () => this.$linkedUserRecord()?.avatarMedia,
+  );
+
+  protected readonly $contactAvatarOverrideMedia = computed(
+    () => this.$contact()?.dbo?.avatarMedia,
+  );
 
   protected readonly $contactAvatarMedia = computed(() =>
     effectiveContactAvatarMedia(
-      this.$contact()?.dbo as
-        (IContactDbo & { readonly avatarMedia?: IMediaRef }) | undefined,
+      this.$contact()?.dbo,
       this.$linkedUserAvatarMedia(),
     ),
   );
@@ -124,10 +144,7 @@ export class ContactDetailsComponent extends WithSpaceInput {
   protected readonly $contactAvatarAccessTarget = computed<
     IMediaTarget | undefined
   >(() => {
-    const contactAvatar = (
-      this.$contact()?.dbo as
-        (IContactDbo & { readonly avatarMedia?: IMediaRef }) | undefined
-    )?.avatarMedia;
+    const contactAvatar = this.$contactAvatarOverrideMedia();
     return contactAvatar?.mediaID ? this.$contactAvatarTarget() : undefined;
   });
 
@@ -187,8 +204,6 @@ export class ContactDetailsComponent extends WithSpaceInput {
 
   protected tab: 'communicationChannels' | 'roles' | 'peers' | 'locations' =
     'peers';
-
-  private readonly userService = inject(SneatUserService);
 
   // this.setRelatedToCurrentUser();
   // this.setRelatedAs(spaceID, this.userContactID);

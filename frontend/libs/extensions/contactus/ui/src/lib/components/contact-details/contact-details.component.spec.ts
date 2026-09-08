@@ -12,8 +12,23 @@ import { ContactDetailsComponent } from './contact-details.component';
 describe('ContactDetailsComponent', () => {
   let component: ContactDetailsComponent;
   let fixture: ComponentFixture<ContactDetailsComponent>;
+  let userService: {
+    watchUserRecordByID: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(async () => {
+    userService = {
+      watchUserRecordByID: vi.fn((userID: string) =>
+        of(
+          userID === 'linked-user'
+            ? {
+                title: 'Linked user',
+                avatarMedia: { mediaID: 'global-avatar' },
+              }
+            : null,
+        ),
+      ),
+    };
     await TestBed.configureTestingModule({
       imports: [ContactDetailsComponent],
       providers: [
@@ -33,6 +48,7 @@ describe('ContactDetailsComponent', () => {
         {
           provide: SneatUserService,
           useValue: {
+            ...userService,
             userState: of({}),
             userChanged: of(undefined),
             currentUserID: undefined,
@@ -97,6 +113,27 @@ describe('ContactDetailsComponent', () => {
     expect(c().$contactWithBriefAndOptionalDbo()).toBeUndefined();
     setContact({ id: 'c1', space: { id: 's1' }, brief: { type: 'person' } });
     expect(c().$contactWithBriefAndOptionalDbo()).toBeTruthy();
+  });
+
+  it('uses a linked user avatar dynamically and keeps a space override first', async () => {
+    setContact({
+      id: 'c1',
+      space: { id: 's1' },
+      brief: { type: 'person', userID: 'linked-user' },
+      dbo: {},
+    });
+    await fixture.whenStable();
+    expect(userService.watchUserRecordByID).toHaveBeenCalledWith('linked-user');
+    expect(c().$contactAvatarMedia()?.mediaID).toBe('global-avatar');
+
+    setContact({
+      id: 'c1',
+      space: { id: 's1' },
+      brief: { type: 'person', userID: 'linked-user' },
+      dbo: { avatarMedia: { mediaID: 'space-avatar' } },
+    });
+    expect(c().$contactAvatarMedia()?.mediaID).toBe('space-avatar');
+    expect(c().$contactAvatarOverrideMedia()?.mediaID).toBe('space-avatar');
   });
 
   describe('onGenderChanged', () => {

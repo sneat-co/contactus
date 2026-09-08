@@ -67,7 +67,7 @@
             <sneat-media-editor
               [target]="avatarTarget"
               role="avatar"
-              [mediaID]="$contactAvatarMedia()?.mediaID"
+              [mediaID]="$contactAvatarOverrideMedia()?.mediaID"
               (changed)="onAvatarMediaChanged($event)"
             />
           </div>

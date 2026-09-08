@@ -17,8 +17,8 @@ overrides:
   '@sneat/app-ionic': 0.27.14
   '@sneat/app-public': 0.27.14
   '@sneat/app': 0.27.14
-  '@sneat/auth-core': 0.27.14
-  '@sneat/auth-models': 0.27.14
+  '@sneat/auth-core': 0.27.19
+  '@sneat/auth-models': 0.27.19
   '@sneat/auth-ui': 0.27.14
   '@sneat/components': 0.27.14
   '@sneat/core-public': 0.27.14
