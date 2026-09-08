@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import {
   IonBadge,
+  IonAvatar,
   IonButton,
   IonButtons,
   IonCard,
@@ -25,6 +26,8 @@ import {
   IonText,
   ModalController,
 } from '@ionic/angular';
+import { IMediaRef, IMediaTarget } from '@sneat/extension-media-contract';
+import { MediaEditorComponent, MediaImageComponent } from '@sneat/media';
 import { SneatUserService } from '@sneat/auth-core';
 import { Gender, IIdAndBriefAndOptionalDbo } from '@sneat/core';
 import {
@@ -53,6 +56,7 @@ import { ContactModulesMenuComponent } from '../contact-modules-menu';
 import { ContactRolesInputComponent } from '../contact-roles-input';
 import { GenderFormComponent } from '../contact-forms';
 import { RelatedContactsComponent } from './related-contacts.component';
+import { effectiveContactAvatarMedia } from '../../contact-avatar-media';
 
 @Component({
   imports: [
@@ -78,8 +82,11 @@ import { RelatedContactsComponent } from './related-contacts.component';
     FormsModule,
     RelatedContactsComponent,
     IonBadge,
+    IonAvatar,
     IonText,
     ContactRelationshipFormComponent,
+    MediaEditorComponent,
+    MediaImageComponent,
   ],
   selector: 'sneat-contact-details',
   templateUrl: './contact-details.component.html',
@@ -91,7 +98,29 @@ import { RelatedContactsComponent } from './related-contacts.component';
 })
 export class ContactDetailsComponent extends WithSpaceInput {
   public readonly $contact = input.required<IContactContext>();
+  // The root profile lookup belongs to the host/user extension. Contactus
+  // accepts it when known and never persists a duplicate on the contact.
+  public readonly $linkedUserAvatarMedia = input<IMediaRef>();
   protected readonly $contactID = computed(() => this.$contact()?.id);
+
+  protected readonly $contactAvatarMedia = computed(() =>
+    effectiveContactAvatarMedia(
+      this.$contact()?.dbo as
+        | (IContactDbo & { readonly avatarMedia?: IMediaRef })
+        | undefined,
+      this.$linkedUserAvatarMedia(),
+    ),
+  );
+
+  protected readonly $contactAvatarTarget = computed<IMediaTarget | undefined>(
+    () => {
+      const spaceID = this.$spaceID();
+      const contactID = this.$contactID();
+      return spaceID && contactID
+        ? { scope: 'space', spaceID, type: 'contact', id: contactID }
+        : undefined;
+    },
+  );
 
   @Output() readonly contactChange = new EventEmitter<
     IContactContext | undefined
@@ -299,6 +328,20 @@ export class ContactDetailsComponent extends WithSpaceInput {
         dbo: { ...contact.dbo, gender },
       });
     }
+  }
+
+  protected onAvatarMediaChanged(mediaID: string | undefined): void {
+    const contact = this.$contact();
+    if (!contact?.dbo) {
+      return;
+    }
+    this.contactChange.emit({
+      ...contact,
+      dbo: {
+        ...contact.dbo,
+        avatarMedia: mediaID ? { mediaID } : undefined,
+      } as IContactDbo,
+    });
   }
 
   // changeGender(event: Event): void {

@@ -6,6 +6,7 @@ toolchain go1.27.0
 
 require (
 	github.com/dal-go/dalgo v0.79.3
+	github.com/sneat-co/sneat-ext-contracts/media v0.1.0
 	github.com/sneat-co/sneat-core-modules v0.69.0
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.8
 	github.com/sneat-co/sneat-go-core v0.67.10-0.20260906163259-ae0ddbe770a8
