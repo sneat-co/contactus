@@ -13,6 +13,9 @@
             <ion-avatar slot="start">
               <sneat-media-image
                 [mediaID]="avatarMedia.mediaID"
+                [crop]="avatarMedia.crop"
+                [target]="$contactAvatarAccessTarget()"
+                role="avatar"
                 variant="avatar-lg"
                 alt="Contact avatar"
               />

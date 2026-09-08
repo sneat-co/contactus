@@ -106,8 +106,7 @@ export class ContactDetailsComponent extends WithSpaceInput {
   protected readonly $contactAvatarMedia = computed(() =>
     effectiveContactAvatarMedia(
       this.$contact()?.dbo as
-        | (IContactDbo & { readonly avatarMedia?: IMediaRef })
-        | undefined,
+        (IContactDbo & { readonly avatarMedia?: IMediaRef }) | undefined,
       this.$linkedUserAvatarMedia(),
     ),
   );
@@ -121,6 +120,16 @@ export class ContactDetailsComponent extends WithSpaceInput {
         : undefined;
     },
   );
+
+  protected readonly $contactAvatarAccessTarget = computed<
+    IMediaTarget | undefined
+  >(() => {
+    const contactAvatar = (
+      this.$contact()?.dbo as
+        (IContactDbo & { readonly avatarMedia?: IMediaRef }) | undefined
+    )?.avatarMedia;
+    return contactAvatar?.mediaID ? this.$contactAvatarTarget() : undefined;
+  });
 
   @Output() readonly contactChange = new EventEmitter<
     IContactContext | undefined
