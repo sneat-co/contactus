@@ -1,4 +1,5 @@
 overrides:
+  browserslist: 4.28.9
   '@angular-devkit/core': 22.1.6
   '@angular-devkit/schematics': 22.1.6
   '@angular/router': 22.1.4
@@ -38,29 +39,4 @@ overrides:
   '@sneat/space-services': 0.27.14
   '@sneat/ui': 0.27.14
   '@sneat/wizard': 0.27.14
-allowBuilds:
-  '@firebase/util': true
-  '@parcel/watcher': true
-  '@swc/core': true
-  core-js: true
-  esbuild: true
-  less: true
-  lmdb: true
-  msgpackr-extract: true
-  nx: true
-  protobufjs: true
-  unrs-resolver: true
-minimumReleaseAgeExclude:
-  - '@sneat/*'
-onlyBuiltDependencies:
-  - '@firebase/util'
-  - '@parcel/watcher'
-  - '@swc/core'
-  - core-js
-  - esbuild
-  - less
-  - lmdb
-  - msgpackr-extract
-  - nx
-  - protobufjs
-  - unrs-resolver
+  js-yaml: ">=4.3.2"
