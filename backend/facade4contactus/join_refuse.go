@@ -18,7 +18,7 @@ func (v *RefuseToJoinSpaceRequest) Validate() error {
 	if v.SpaceID == "" {
 		return validation.NewErrRecordIsMissingRequiredField("space")
 	}
-	if v.SpaceID == "" {
+	if v.Pin == 0 {
 		return validation.NewErrRecordIsMissingRequiredField("pin")
 	}
 	return nil

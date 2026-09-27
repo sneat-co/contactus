@@ -13,20 +13,20 @@ import (
 	"github.com/sneat-co/sneat-go-core/extension"
 )
 
+var contactDboFactory = facade4linkage.NewDboFactory(
+	func() facade4linkage.SpaceItemDboWithRelatedAndIDs {
+		return new(dbo4contactus.ContactDbo)
+	},
+	func() dal4spaceus.SpaceModuleDbo {
+		return new(dbo4contactus.ContactusSpaceDbo)
+	},
+)
+
 func Extension() extension.Config {
 	facade4spaceus.RegisterContactusSpaceContributor(spaceusContactusContributor{})
 	facade4userus.RegisterContactusCountryUpdater(userusContactusContributor{})
 	facade4invitus.RegisterContactusAccess(invitusContactusAccess{})
-	facade4linkage.RegisterDboFactory(const4contactus.ExtensionID, const4contactus.ContactsCollection,
-		facade4linkage.NewDboFactory(
-			func() facade4linkage.SpaceItemDboWithRelatedAndIDs {
-				return new(dbo4contactus.ContactDbo)
-			},
-			func() dal4spaceus.SpaceModuleDbo {
-				return new(dbo4contactus.ContactusSpaceDbo)
-			},
-		),
-	)
+	facade4linkage.RegisterDboFactory(const4contactus.ExtensionID, const4contactus.ContactsCollection, contactDboFactory)
 	return extension.NewExtension(const4contactus.ExtensionID,
 		extension.RegisterRoutes(api4contactus.RegisterHttpRoutes),
 		extension.RegisterDelays(delays4contactus.InitDelays4contactus),

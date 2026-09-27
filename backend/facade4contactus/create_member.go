@@ -11,6 +11,8 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
+var createContact = CreateContact
+
 // CreateMember adds members to a space
 func CreateMember(
 	ctx facade.ContextWithUser,
@@ -32,7 +34,7 @@ func CreateMember(
 	if !checks4contactus.IsSpaceMember(request.Roles) {
 		createContactRequest.Roles = append(createContactRequest.Roles, const4contactus.SpaceMemberRoleMember)
 	}
-	if contact, err = CreateContact(ctx, false, createContactRequest); err != nil {
+	if contact, err = createContact(ctx, false, createContactRequest); err != nil {
 		return contact, err
 	}
 	if contact.Data == nil {

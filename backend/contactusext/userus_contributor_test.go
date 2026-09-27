@@ -7,6 +7,7 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -149,4 +150,75 @@ func TestSetUserCountry_MultiSpace_AllReadsBeforeAnyWrite(t *testing.T) {
 		require.NoError(t, db.Get(context.Background(), contact.Record))
 		require.Equal(t, "GB", contact.Data.CountryID, "contact record for %s must get the country", spaceID)
 	}
+}
+
+func TestUserusContactusContributor_Errors(t *testing.T) {
+	contributor := userusContactusContributor{}
+	db := sneatcoretesting.NewMemoryDB()
+	spaceID := coretypes.SpaceID("space_err")
+	userID := "user_err"
+
+	t.Run("collect_get_records_error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		facadeCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, db), userID)
+		_ = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			_, err := contributor.CollectUserContactCountryUpdates(facadeCtx, tx, spaceID, userID, "US")
+			require.Error(t, err)
+			return nil
+		})
+	})
+
+	t.Run("collect_contact_get_error", func(t *testing.T) {
+		space := dbo4spaceus.NewSpaceEntry(spaceID)
+		space.Data.Type = coretypes.SpaceTypeGroup
+		space.Data.Status = dbmodels.StatusActive
+		space.Data.CountryID = "US"
+		space.Data.UserIDs = []string{userID}
+		space.Data.CreatedAt = time.Now()
+		space.Data.CreatedBy = userID
+		space.Data.IncreaseVersion(time.Now(), userID)
+		require.NoError(t, space.Data.Validate())
+
+		module := dal4contactus.NewContactusSpaceEntry(spaceID)
+		brief := &briefs4contactus.ContactBrief{
+			Type:  briefs4contactus.ContactTypePerson,
+			Names: &person.NameFields{FirstName: "Test"},
+		}
+		brief.CountryID = with.UnknownCountryID
+		brief.UserID = userID
+		module.Data.AddContact("contact_missing", brief)
+		module.Data.UserIDs = []string{userID}
+		require.NoError(t, module.Data.Validate())
+
+		require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.InsertMulti(ctx, []record.Record{space.Record, module.Record})
+		}))
+
+		facadeCtx := facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), userID)
+		_ = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			_, err := contributor.CollectUserContactCountryUpdates(facadeCtx, tx, spaceID, userID, "US")
+			require.Error(t, err)
+			return nil
+		})
+	})
+
+	t.Run("apply_update_error", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		facadeCtx := facade.NewContextWithUserID(facade.WithSneatDB(ctx, db), userID)
+		_ = db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			key := dal4contactus.NewContactKey(spaceID, "contact1")
+			updates := []facade4userus.ContactusCountryPendingUpdate{
+				{
+					Key:     key,
+					Updates: []update.Update{update.ByFieldName("countryID", "US")},
+				},
+			}
+			err := contributor.ApplyUserContactCountryUpdates(facadeCtx, tx, updates)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "failed to update record")
+			return nil
+		})
+	})
 }

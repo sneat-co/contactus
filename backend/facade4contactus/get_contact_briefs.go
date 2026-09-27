@@ -17,9 +17,6 @@ func GetContactBriefs(ctx facade.ContextWithUser, request dto4spaceus.SpaceReque
 	}
 	err = dal4contactus.RunContactusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams) (err error) {
-			if err = params.GetRecords(ctx, tx); err != nil {
-				return
-			}
 			contacts = params.SpaceModuleEntry.Data.Contacts
 			return nil
 		},

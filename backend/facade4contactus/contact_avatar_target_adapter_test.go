@@ -4,9 +4,12 @@ package facade4contactus
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/sneat-ext-contracts/media/models4media"
 	"github.com/stretchr/testify/require"
 )
@@ -62,4 +65,89 @@ func TestContactAvatarTargetAdapter_RejectsOtherTargetsAndRoles(t *testing.T) {
 	validTarget.Type = "asset"
 	_, err = adapter.Current(context.Background(), nil, validTarget, "avatar")
 	require.Error(t, err)
+
+	invalidTarget := models4media.Target{}
+	_, err = adapter.Current(context.Background(), nil, invalidTarget, "avatar")
+	require.Error(t, err)
+
+	t.Run("Current get error", func(t *testing.T) {
+		tx := &mockAvatarTx{getErr: errors.New("get failed")}
+		target := models4media.Target{
+			Scope:   models4media.TargetScopeSpace,
+			SpaceID: "space1",
+			Type:    "contact",
+			ID:      "c1",
+		}
+		_, err := adapter.Current(context.Background(), tx, target, "avatar")
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "get contact avatar target")
+	})
+
+	t.Run("Set invalid target", func(t *testing.T) {
+		err := adapter.Set(context.Background(), nil, invalidTarget, "avatar", nil)
+		require.Error(t, err)
+	})
+
+	t.Run("Set invalid ref", func(t *testing.T) {
+		target := models4media.Target{
+			Scope:   models4media.TargetScopeSpace,
+			SpaceID: "space1",
+			Type:    "contact",
+			ID:      "c1",
+		}
+		invalidRef := &models4media.Ref{MediaID: ""}
+		err := adapter.Set(context.Background(), nil, target, "avatar", invalidRef)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "validate contact avatar media ref")
+	})
+
+	t.Run("Set first update fails", func(t *testing.T) {
+		tx := &mockAvatarTx{failOnUpdateCall: 1}
+		target := models4media.Target{
+			Scope:   models4media.TargetScopeSpace,
+			SpaceID: "space1",
+			Type:    "contact",
+			ID:      "c1",
+		}
+		ref := &models4media.Ref{MediaID: "media1"}
+		err := adapter.Set(context.Background(), tx, target, "avatar", ref)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "set contact avatar media ref")
+	})
+
+	t.Run("Set second update fails", func(t *testing.T) {
+		tx := &mockAvatarTx{failOnUpdateCall: 2}
+		target := models4media.Target{
+			Scope:   models4media.TargetScopeSpace,
+			SpaceID: "space1",
+			Type:    "contact",
+			ID:      "c1",
+		}
+		ref := &models4media.Ref{MediaID: "media1"}
+		err := adapter.Set(context.Background(), tx, target, "avatar", ref)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "set contact avatar brief ref")
+	})
+}
+
+type mockAvatarTx struct {
+	dal.ReadwriteTransaction
+	getErr           error
+	updateCalls      int
+	failOnUpdateCall int
+}
+
+func (m *mockAvatarTx) Get(ctx context.Context, record record.Record) error {
+	if m.getErr != nil {
+		return m.getErr
+	}
+	return nil
+}
+
+func (m *mockAvatarTx) Update(ctx context.Context, key *record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	m.updateCalls++
+	if m.updateCalls == m.failOnUpdateCall {
+		return errors.New("simulated update failure")
+	}
+	return nil
 }

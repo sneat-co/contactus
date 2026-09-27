@@ -66,13 +66,7 @@ func removeSpaceMemberTx(
 		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
 	}
 
-	var memberUserID string
-	var membersCount int
-
-	memberUserID, membersCount, err = removeContactBrief(params)
-	if err != nil {
-		return
-	}
+	memberUserID, membersCount := removeContactBrief(params)
 
 	removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount)
 
@@ -225,7 +219,7 @@ func removeMemberFromSpaceRecord(
 
 func removeContactBrief(
 	params *dal4contactus.ContactWorkerParams,
-) (contactUserID string, membersCount int, err error) {
+) (contactUserID string, membersCount int) {
 
 	for id, contactBrief := range params.SpaceModuleEntry.Data.Contacts {
 		if id == params.Contact.ID {

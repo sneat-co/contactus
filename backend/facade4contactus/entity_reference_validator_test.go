@@ -38,4 +38,54 @@ func TestEntityReferenceValidatorChecksContactRecords(t *testing.T) {
 	if !errors.Is(err, entityreferences.ErrReferenceNotFound) {
 		t.Fatalf("foreign Space reference err=%v", err)
 	}
+
+	t.Run("invalid validation request fails validation", func(t *testing.T) {
+		err := EntityReferenceValidator{}.ValidateExisting(ctx, db, entityreferences.ValidationRequest{})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
+	t.Run("non alphanumeric id returns error", func(t *testing.T) {
+		err := EntityReferenceValidator{}.ValidateExisting(ctx, db, entityreferences.ValidationRequest{
+			SpaceID: space,
+			IDs:     []string{"contact-with-hyphens"},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
+	t.Run("empty ids returns nil", func(t *testing.T) {
+		err := EntityReferenceValidator{}.ValidateExisting(ctx, db, entityreferences.ValidationRequest{
+			SpaceID: space,
+			IDs:     []string{},
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("reader GetMulti error returns error", func(t *testing.T) {
+		reader := mockMultiReader{getMultiErr: errors.New("getmulti failure")}
+		err := EntityReferenceValidator{}.ValidateExisting(ctx, reader, entityreferences.ValidationRequest{
+			SpaceID: space,
+			IDs:     []string{"contact1"},
+		})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+}
+
+type mockMultiReader struct {
+	dal.ReadSession
+	getMultiErr error
+}
+
+func (m mockMultiReader) GetMulti(ctx context.Context, records []record.Record) error {
+	if m.getMultiErr != nil {
+		return m.getMultiErr
+	}
+	return nil
 }

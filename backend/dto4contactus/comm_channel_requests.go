@@ -42,8 +42,8 @@ func (v *AddCommChannelRequest) Validate() (err error) {
 	if err = v.CommChannelRequest.Validate(); err != nil {
 		return
 	}
-	switch v.ChannelType {
-	case with.CommChannelTypeEmail, with.CommChannelTypePhone: // ok
+	switch v.Type {
+	case "personal", "work": // ok
 	case "":
 		return validation.NewErrRequestIsMissingRequiredField("type")
 	default:

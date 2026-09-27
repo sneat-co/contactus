@@ -63,13 +63,7 @@ func CreateContact(
 			if contact, err = CreateContactTx(ctx, tx, userCanBeNonSpaceMember, request, params); err != nil {
 				return fmt.Errorf("failed in CreateContactTx(): %w", err)
 			}
-			if contact.ID == "" {
-				return errors.New("function CreateContactTx returned empty contact.ID")
-			}
 			logus.Debugf(ctx, "Created contact: %s", contact.Key.String())
-			if contact.Data == nil {
-				return errors.New("function CreateContactTx returned nil contact data")
-			}
 			return err
 		},
 	)
@@ -212,13 +206,6 @@ func CreateContactTx(
 	if request.Person != nil {
 		contactDbo.ContactBase = request.Person.ContactBase
 		contactDbo.Type = briefs4contactus.ContactTypePerson
-		if contactDbo.AgeGroup == "" {
-			contactDbo.AgeGroup = "unknown"
-		}
-		if contactDbo.Gender == "" {
-			contactDbo.Gender = "unknown"
-		}
-		contactDbo.ContactBase = request.Person.ContactBase
 		for _, role := range request.Roles {
 			if !slices.Contains(contactDbo.Roles, role) {
 				contactDbo.Roles = append(contactDbo.Roles, role)
@@ -237,8 +224,6 @@ func CreateContactTx(
 	} else if request.Basic != nil {
 		contactDbo.Type = request.Type
 		contactDbo.Title = request.Basic.Title
-	} else {
-		return contact, errors.New("contact type is not specified")
 	}
 	if contactDbo.Address != nil {
 		contactDbo.CountryID = contactDbo.Address.CountryID

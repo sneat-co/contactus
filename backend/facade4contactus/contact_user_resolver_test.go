@@ -2,10 +2,12 @@ package facade4contactus
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
@@ -93,4 +95,44 @@ func TestContactUserResolver_ResolveContactUserID(t *testing.T) {
 			t.Errorf("userID=%q, want empty", userID)
 		}
 	})
+
+	t.Run("get contact error returns wrapped error", func(t *testing.T) {
+		reader := mockReadSession{
+			getFunc: func(ctx context.Context, record record.Record) error {
+				return errors.New("underlying get error")
+			},
+		}
+		_, err := ContactUserResolver{}.ResolveContactUserID(ctx, reader, testSpaceID, "c1")
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
+	t.Run("record does not exist returns empty userID", func(t *testing.T) {
+		reader := mockReadSession{
+			getFunc: func(ctx context.Context, rec record.Record) error {
+				rec.SetError(record.ErrRecordNotFound)
+				return nil
+			},
+		}
+		userID, err := ContactUserResolver{}.ResolveContactUserID(ctx, reader, testSpaceID, "c1")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if userID != "" {
+			t.Errorf("expected empty userID, got %q", userID)
+		}
+	})
+}
+
+type mockReadSession struct {
+	dal.ReadSession
+	getFunc func(ctx context.Context, record record.Record) error
+}
+
+func (m mockReadSession) Get(ctx context.Context, record record.Record) error {
+	if m.getFunc != nil {
+		return m.getFunc(ctx, record)
+	}
+	return nil
 }
