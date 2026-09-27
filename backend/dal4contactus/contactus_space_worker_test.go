@@ -40,10 +40,8 @@ func seedTestSpace(t *testing.T, db dal.DB, spaceID coretypes.SpaceID, userID st
 }
 
 func TestContactusSpaceWorker(t *testing.T) {
-	const (
-		spaceID coretypes.SpaceID = "space_worker_test"
-		userID                    = "user_worker_test"
-	)
+	const spaceID coretypes.SpaceID = "space_worker_test"
+	const userID = "user_worker_test"
 
 	db := sneatcoretesting.NewMemoryDB()
 	seedTestSpace(t, db, spaceID, userID)

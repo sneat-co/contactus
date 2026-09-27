@@ -100,7 +100,7 @@ func TestContactusUserDbo(t *testing.T) {
 	}
 
 	// Invalid WithRelated
-	u.WithRelated.Related = dbo4linkage.RelatedModules{
+	u.Related = dbo4linkage.RelatedModules{
 		"": dbo4linkage.RelatedCollections{},
 	}
 	if err := u.Validate(); err == nil {
