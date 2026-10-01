@@ -1,3 +1,19 @@
+## 0.14.19 (2026-10-01)
+
+### 🚀 Features
+
+- **backend:** bring all contactus/backend packages to 100.0% statement coverage ([0f5a824](https://github.com/sneat-co/contactus/commit/0f5a824))
+
+### 🩹 Fixes
+
+- **backend:** resolve staticcheck SA9004 and QF1008 linter issues ([8c09fd6](https://github.com/sneat-co/contactus/commit/8c09fd6))
+- **space:** ensure contactus space context subscribes properly and members card shows loading state ([56d79fd](https://github.com/sneat-co/contactus/commit/56d79fd))
+- **space:** ensure contactus space context subscribes properly and members card shows loading state ([49a4d45](https://github.com/sneat-co/contactus/commit/49a4d45))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.18 (2026-09-08)
 
 ### 🚀 Features
