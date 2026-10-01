@@ -17,7 +17,9 @@ export class ContactusSpaceContextService {
     this.contactusSpaceContext.asObservable();
 
   private spaceID?: string;
-  private isRootSpaceLoaded = false;
+  private spaceDbo?: ISpaceDbo | null;
+  private currentUserID?: string;
+  private currentSubscribedSpaceID?: string;
   private spaceModuleRecordSub?: Subscription;
 
   private readonly errorLogger = inject(ErrorLogger);
@@ -29,6 +31,8 @@ export class ContactusSpaceContextService {
     private readonly spaceID$: Observable<string | undefined>,
     private readonly spaceDbo$: Observable<ISpaceDbo | undefined | null>,
   ) {
+    this.currentUserID = this.userService.currentUserID;
+
     destroyed$.subscribe({
       next: () => {
         this.contactusSpaceContext.complete();
@@ -36,36 +40,44 @@ export class ContactusSpaceContextService {
     });
     spaceID$.pipe(takeUntil(destroyed$)).subscribe({
       next: (spaceID) => {
-        this.spaceModuleRecordSub?.unsubscribe();
-        this.spaceModuleRecordSub = undefined;
-        this.contactusSpaceContext.next(undefined);
+        if (this.spaceID === spaceID && this.spaceDbo) {
+          return;
+        }
         this.spaceID = spaceID;
-        this.isRootSpaceLoaded = false;
+        this.spaceDbo = undefined;
+        this.checkAndSubscribe();
       },
     });
     spaceDbo$.pipe(takeUntil(destroyed$)).subscribe({
       next: (spaceDbo) => {
-        this.isRootSpaceLoaded = !!spaceDbo;
-        if (spaceDbo && this.userService.currentUserID) {
-          this.subscribeForContactusSpaceChanges(this.spaceID);
-        } else {
-          this.spaceModuleRecordSub?.unsubscribe();
-          this.spaceModuleRecordSub = undefined;
-          this.contactusSpaceContext.next(undefined);
-        }
+        this.spaceDbo = spaceDbo;
+        this.checkAndSubscribe();
       },
     });
     this.userService.userChanged.pipe(takeUntil(destroyed$)).subscribe({
       next: (uid) => {
-        if (uid && this.isRootSpaceLoaded) {
-          this.subscribeForContactusSpaceChanges(this.spaceID);
-        } else {
-          this.spaceModuleRecordSub?.unsubscribe();
-          this.spaceModuleRecordSub = undefined;
-          this.contactusSpaceContext.next(undefined);
-        }
+        this.currentUserID = uid;
+        this.checkAndSubscribe();
       },
     });
+  }
+
+  private checkAndSubscribe(): void {
+    const shouldSubscribe = !!(
+      this.spaceID &&
+      this.spaceDbo &&
+      (this.currentUserID || this.userService.currentUserID)
+    );
+    if (shouldSubscribe) {
+      if (this.currentSubscribedSpaceID !== this.spaceID) {
+        this.subscribeForContactusSpaceChanges(this.spaceID);
+      }
+    } else {
+      this.currentSubscribedSpaceID = undefined;
+      this.spaceModuleRecordSub?.unsubscribe();
+      this.spaceModuleRecordSub = undefined;
+      this.contactusSpaceContext.next(undefined);
+    }
   }
 
   private readonly subscribeForContactusSpaceChanges = (
@@ -73,8 +85,10 @@ export class ContactusSpaceContextService {
   ): void => {
     this.spaceModuleRecordSub?.unsubscribe();
     if (!spaceID) {
+      this.currentSubscribedSpaceID = undefined;
       return;
     }
+    this.currentSubscribedSpaceID = spaceID;
     this.spaceModuleRecordSub = this.contactusSpaceService
       .watchSpaceModuleRecord(spaceID)
       .pipe(takeUntil(this.destroyed$))
