@@ -62,6 +62,7 @@
   "release": {
     "projects": ["ext-contactus-runtime", "ext-contactus-ui"],
     "projectsRelationship": "fixed",
+    "git": { "commit": false, "tag": false, "push": false },
     "version": {
       "conventionalCommits": true,
       "fallbackCurrentVersionResolver": "disk",
