@@ -110,6 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node frontend/tools/peer-range-guard/check.mjs
+      - run: node --test frontend/tools/verify-release-candidate.test.mjs
 
   frontend:
     uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main

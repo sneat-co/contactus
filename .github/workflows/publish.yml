@@ -1,20 +1,155 @@
 name: Publish packages
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths:
-      - frontend/**
-      - .github/workflows/publish.yml
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Exact CI-checked merged release SHA for partial-publication recovery
+        type: string
+        required: true
 
 permissions:
-  contents: write
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: contactus-frontend-release
+  cancel-in-progress: false
 
 jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.candidate.outputs.release }}
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.candidate.outputs.version }}
+    steps:
+      - name: Bind exact main CI source
+        id: source
+        env:
+          EVENT: ${{ github.event_name }}
+          MANUAL_SHA: ${{ inputs.source_ref }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+          CI_ID: ${{ github.event.workflow_run.id }}
+          CI_NAME: ${{ github.event.workflow_run.name }}
+          CI_REPO: ${{ github.event.workflow_run.repository.full_name }}
+          CI_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          CI_EVENT: ${{ github.event.workflow_run.event }}
+          CI_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          sha="$MANUAL_SHA"
+          if [[ "$EVENT" == workflow_run ]]; then
+            [[ "$CI_REPO" == "$GITHUB_REPOSITORY" && "$CI_HEAD_REPO" == "$GITHUB_REPOSITORY" && "$CI_EVENT" == push && "$CI_BRANCH" == main ]] || exit 1
+            [[ "$CI_ID" =~ ^[0-9]+$ && "$CI_NAME" == CI ]] || exit 1
+            sha="$CI_SHA"
+          else
+            [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify checked release candidate
+        id: candidate
+        working-directory: frontend
+        env:
+          SOURCE: ${{ steps.source.outputs.sha }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$SOURCE" ]] || exit 1
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$SOURCE" origin/main || exit 1
+          if [[ "$EVENT" == workflow_run ]]; then
+            [[ "$(git rev-parse origin/main)" == "$SOURCE" ]] || { echo '::error::Newer main CI owns publication'; exit 1; }
+          fi
+          count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=${SOURCE}" --jq '.workflow_runs | map(select(.head_sha == "'"$SOURCE"'" and .head_repository.full_name == "'"$GITHUB_REPOSITORY"'" and .conclusion == "success")) | length')"
+          [[ "$count" -gt 0 ]] || exit 1
+          version="$(node tools/verify-release-candidate.mjs --committed)"
+          [[ -n "$version" ]] || { echo 'release=false' >> "$GITHUB_OUTPUT"; exit 0; }
+          pr="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SOURCE}/pulls" --jq '[.[] | select(.merged_at != null and .merge_commit_sha == "'"$SOURCE"'" and .base.ref == "main" and .head.repo.full_name == "'"$GITHUB_REPOSITORY"'" and (.head.ref | startswith("release/contactus-")))] | if length == 1 then .[0].number else empty end')"
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo '::error::Source must be the merged protected release PR'; exit 1; }
+          [[ "$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" --jq '.commits')" == 1 ]] || { echo '::error::Release PR must contain one generated release commit; use merge or squash'; exit 1; }
+          echo 'release=true' >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v4
+        if: steps.candidate.outputs.release == 'true'
+        with:
+          version: "11.20.0"
+      - uses: actions/setup-node@v6
+        if: steps.candidate.outputs.release == 'true'
+        with:
+          node-version: 22
+      - name: Verify both exact release artifacts before reserving the tag
+        if: steps.candidate.outputs.release == 'true'
+        working-directory: frontend
+        env:
+          SOURCE: ${{ steps.source.outputs.sha }}
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui --skip-nx-cache
+          node tools/verify-release-candidate.mjs --artifact-plan "$SOURCE"
+      - name: Mint repository-scoped version tag token
+        if: steps.candidate.outputs.release == 'true'
+        id: tag-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: Iv23li26w131Kv6u3IdM
+          private-key: ${{ secrets.SNEAT_RELEASER_PRIVATE_KEY }}
+          owner: sneat-co
+          repositories: contactus
+          permission-contents: write
+          skip-token-revoke: false
+      - name: Reserve immutable checked source before any npm write
+        if: steps.candidate.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ steps.tag-token.outputs.token }}
+          SOURCE: ${{ steps.source.outputs.sha }}
+          VERSION: ${{ steps.candidate.outputs.version }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$NPM_TOKEN"
+          [[ "$(git rev-parse HEAD)" == "$SOURCE" ]] || exit 1
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$SOURCE" origin/main || exit 1
+          gh auth setup-git
+          tag="v${VERSION}"
+          remote="$(git ls-remote origin "refs/tags/${tag}" "refs/tags/${tag}^{}")"
+          if [[ -n "$remote" ]]; then
+            [[ "$(awk '$2 ~ /\^\{\}$/ {print $1}' <<< "$remote")" == "$SOURCE" ]] || { echo '::error::Reserved tag conflicts with checked source'; exit 1; }
+            exit 0
+          fi
+          git config user.email ci@sneat.co
+          git config user.name 'Sneat CI'
+          git tag --annotate "$tag" --message "chore(release): reserve ${VERSION} checked source; package publication must be verified separately" "$SOURCE"
+          git push origin "refs/tags/${tag}:refs/tags/${tag}"
+          echo "Reserved ${tag} at checked source ${SOURCE}; this does not prove npm publication."
+
   publish:
-    uses: sneat-co/cicd/.github/workflows/npm-publish.yml@main
+    needs: candidate
+    if: needs.candidate.outputs.release == 'true'
+    permissions:
+      contents: write
+    uses: sneat-co/cicd/.github/workflows/npm-publish.yml@81b1c28fabd5d6cbf0976ef074261e7300b1c1c8
     with:
       working-directory: frontend
-      build-command: pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui
-      publish-command: pnpm exec nx release --yes && git push --follow-tags
+      ref: ${{ needs.candidate.outputs.sha }}
+      build-command: pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui --skip-nx-cache
+      publish-command: |
+        set -euo pipefail
+        export RELEASE_RECEIPT_PATH="${RUNNER_TEMP}/contactus-release-attempt.json"
+        node tools/verify-release-candidate.mjs --publish '${{ needs.candidate.outputs.sha }}'
     secrets: inherit
