@@ -6,23 +6,16 @@
   "projectType": "library",
   "release": {
     "version": {
-      "manifestRootsToUpdate": [
-        "dist/{projectRoot}"
-      ],
+      "manifestRootsToUpdate": ["{projectRoot}"],
       "currentVersionResolver": "git-tag",
       "fallbackCurrentVersionResolver": "disk"
     }
   },
-  "tags": [
-    "layer:runtime",
-    "domain:contactus"
-  ],
+  "tags": ["layer:runtime", "domain:contactus"],
   "targets": {
     "build": {
       "executor": "@nx/angular:package",
-      "outputs": [
-        "{workspaceRoot}/dist/{projectRoot}"
-      ],
+      "outputs": ["{workspaceRoot}/dist/{projectRoot}"],
       "options": {
         "project": "libs/extensions/contactus/runtime/ng-package.json",
         "tsConfig": "libs/extensions/contactus/runtime/tsconfig.lib.json"
@@ -42,9 +35,7 @@
     },
     "test": {
       "executor": "@nx/vitest:test",
-      "outputs": [
-        "{workspaceRoot}/coverage/libs/extensions/contactus/runtime"
-      ],
+      "outputs": ["{workspaceRoot}/coverage/libs/extensions/contactus/runtime"],
       "options": {
         "tsConfig": "libs/extensions/contactus/runtime/tsconfig.spec.json"
       }
