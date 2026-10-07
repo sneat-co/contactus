@@ -1,6 +1,6 @@
 {
   "name": "@sneat/extension-contactus-ui",
-  "version": "0.14.13",
+  "version": "0.14.20",
   "publishConfig": {
     "access": "public"
   },

@@ -1,3 +1,25 @@
+## 0.14.20 (2026-10-07)
+
+### 🚀 Features
+
+- **backend:** bring all contactus/backend packages to 100.0% statement coverage ([0f5a824](https://github.com/sneat-co/contactus/commit/0f5a824))
+
+### 🩹 Fixes
+
+- **backend:** resolve staticcheck SA9004 and QF1008 linter issues ([8c09fd6](https://github.com/sneat-co/contactus/commit/8c09fd6))
+- **ci:** authenticate private Git reads during frontend release ([520c526](https://github.com/sneat-co/contactus/commit/520c526))
+- **contact-selector:** preserve existing-only selection flows ([610f70c](https://github.com/sneat-co/contactus/commit/610f70c))
+- **contactus:** support selector modal input props ([1860ad8](https://github.com/sneat-co/contactus/commit/1860ad8))
+- **contactus:** publish checked protected releases ([cbed846](https://github.com/sneat-co/contactus/commit/cbed846))
+- **contactus:** publish checked protected releases ([#110](https://github.com/sneat-co/contactus/pull/110))
+- **contactus:** harden existing-only selection and release auth ([#109](https://github.com/sneat-co/contactus/pull/109))
+- **space:** ensure contactus space context subscribes properly and members card shows loading state ([56d79fd](https://github.com/sneat-co/contactus/commit/56d79fd))
+- **space:** ensure contactus space context subscribes properly and members card shows loading state ([49a4d45](https://github.com/sneat-co/contactus/commit/49a4d45))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.18 (2026-09-08)
 
 ### 🚀 Features
