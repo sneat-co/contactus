@@ -43,10 +43,9 @@ func (v UpdateContactRequest) Validate() error {
 	}
 	if v.VatNumber != nil {
 		vat := *v.VatNumber
-		if strings.TrimSpace(vat) == vat {
+		if strings.TrimSpace(vat) != vat {
 			return validation.NewErrBadRequestFieldValue("vatNumber", "must not have leading or trailing spaces")
 		}
-
 	}
 	if v.Names != nil {
 		if err := v.Names.Validate(); err != nil {

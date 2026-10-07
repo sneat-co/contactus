@@ -1,3 +1,73 @@
+## 0.14.18 (2026-09-08)
+
+### 🚀 Features
+
+- add Contactus media avatar integration ([a0305bd](https://github.com/sneat-co/contactus/commit/a0305bd))
+- add Contactus media avatar integration ([#106](https://github.com/sneat-co/contactus/pull/106))
+- **contactus:** validate Space contact references ([048b15f](https://github.com/sneat-co/contactus/commit/048b15f))
+- **facade4contactus:** add ContactUserResolver for financial-agreement contact parties ([0d6acc7](https://github.com/sneat-co/contactus/commit/0d6acc7))
+
+### 🩹 Fixes
+
+- create company contacts without person fields ([ad85ec0](https://github.com/sneat-co/contactus/commit/ad85ec0))
+- complete contact avatar presentation ([29702a6](https://github.com/sneat-co/contactus/commit/29702a6))
+- complete contact avatar media integration ([8f5d597](https://github.com/sneat-co/contactus/commit/8f5d597))
+- make frontend build self-contained ([9df61c5](https://github.com/sneat-co/contactus/commit/9df61c5))
+- **facade4contactus:** reject non-alphanumeric entity reference IDs ([8349a19](https://github.com/sneat-co/contactus/commit/8349a19))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+- Claude Fable 5.1
+
+## 0.14.17 (2026-09-06)
+
+### 🩹 Fixes
+
+- **invites:** align member request contract ([3f64483](https://github.com/sneat-co/contactus/commit/3f64483))
+- **ui:** describe invite email as queued ([76c10d2](https://github.com/sneat-co/contactus/commit/76c10d2))
+- **ui:** distinguish unavailable invites ([021c3c3](https://github.com/sneat-co/contactus/commit/021c3c3))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok
+
+## 0.14.16 (2026-09-06)
+
+### 🩹 Fixes
+
+- preserve Space after removing another member ([#102](https://github.com/sneat-co/contactus/pull/102))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
+## 0.14.15 (2026-09-06)
+
+### 🩹 Fixes
+
+- configure Contactus member actions ([#101](https://github.com/sneat-co/contactus/pull/101))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
+## 0.14.14 (2026-09-06)
+
+### 🩹 Fixes
+
+- remove Contactus Firebase SDK imports ([#100](https://github.com/sneat-co/contactus/pull/100))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
+## 0.14.13 (2026-09-05)
+
+### 🩹 Fixes
+
+- **contactus:** accept plain Ionic modal inputs without replacing the selector's Angular signal state ([#98](https://github.com/sneat-co/contactus/pull/98))
+
 ## 0.14.12 (2026-09-03)
 
 ### 🩹 Fixes

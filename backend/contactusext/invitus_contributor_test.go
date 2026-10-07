@@ -9,7 +9,9 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/dbo4invitus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
@@ -20,6 +22,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/require"
 	"github.com/strongo/strongoapp/person"
+	"github.com/strongo/strongoapp/with"
 )
 
 const (
@@ -229,4 +232,142 @@ func TestInvitusSpaceContactsSession_AddContact_NewContactIsPersisted(t *testing
 
 	_, ok = contactsRaw["B"]
 	require.True(t, ok, "new contact B's own brief is missing from the space module record: %#v", contactsRaw)
+}
+
+func TestMemberContact_Methods(t *testing.T) {
+	entry := dal4contactus.NewContactEntry("space1", "contact1")
+	entry.Data.Emails = map[string]*with.CommunicationChannelProps{"test@example.com": {}}
+	entry.Data.Phones = map[string]*with.CommunicationChannelProps{"+1234567890": {}}
+	m := memberContact{entry: entry}
+	require.Equal(t, "contact1", m.ID())
+	require.Equal(t, entry.Key, m.Key())
+	require.Equal(t, entry.Record, m.Record())
+	require.Equal(t, &entry.Data.ContactBase, m.ContactBase())
+	require.Equal(t, entry.Data.Emails, m.Emails())
+	require.Equal(t, entry.Data.Phones, m.Phones())
+}
+
+func TestSpaceContactsSession_Methods(t *testing.T) {
+	briefA := newInvitusTestBrief("SessionTester")
+	ctx, db, _ := newInvitusFixture(t, briefA)
+
+	contactA := dal4contactus.NewContactEntry(invitusSpaceID, "A")
+	contactA.Data.ContactBrief = *briefA
+	contactA.Data.Status = dbmodels.StatusActive
+	contactA.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	contactA.Data.CreatedAt = time.Now()
+	contactA.Data.CreatedBy = invitusUserID
+	contactA.Data.IncreaseVersion(time.Now(), invitusUserID)
+	require.NoError(t, contactA.Data.Validate())
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, contactA.Record)
+	}))
+
+	access := invitusContactusAccess{}
+	err := access.RunSpaceContactsTx(ctx, dto4spaceus.SpaceRequest{SpaceID: invitusSpaceID}, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, session facade4invitus.SpaceContactsSession) error {
+		require.NoError(t, session.GetRecords(ctx, tx))
+		require.NotNil(t, session.Space())
+		require.Equal(t, invitusSpaceID, session.Space().ID)
+
+		session.AddSpaceModuleUserID(invitusUserID)
+		id, brief := session.GetContactBriefByUserID(invitusUserID)
+		_ = id
+		_ = brief
+
+		require.ElementsMatch(t, []string{invitusUserID}, session.SpaceModuleUserIDs())
+		require.True(t, session.SpaceModuleRecordExists())
+		require.NotNil(t, session.SpaceModuleKey())
+		require.NoError(t, session.SpaceModuleRecordError())
+
+		session.AppendSpaceUpdates(update.ByFieldName("title", "Updated title"))
+
+		newMember := session.NewMemberContact("contact_new")
+		require.Equal(t, "contact_new", newMember.ID())
+
+		loaded, err := session.LoadMemberContact(ctx, tx, "A")
+		require.NoError(t, err)
+		require.Equal(t, "A", loaded.ID())
+
+		_, err = session.LoadMemberContact(ctx, tx, "non_existent")
+		require.Error(t, err)
+
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func TestInvitusContactusAccess_RunReadonlySpaceContactsTx(t *testing.T) {
+	briefA := newInvitusTestBrief("ReadOnlyTester")
+	ctx, _, _ := newInvitusFixture(t, briefA)
+
+	access := invitusContactusAccess{}
+	userCtx := facade.NewUserContext(invitusUserID)
+	err := access.RunReadonlySpaceContactsTx(ctx, userCtx, dto4spaceus.SpaceRequest{SpaceID: invitusSpaceID}, func(ctx context.Context, tx dal.ReadTransaction, session facade4invitus.SpaceContactsSession) error {
+		require.NotNil(t, session)
+		require.Equal(t, invitusSpaceID, session.Space().ID)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func TestInvitusContactusAccess_RunContactTx(t *testing.T) {
+	briefA := newInvitusTestBrief("ContactTxTester")
+	ctx, db, _ := newInvitusFixture(t, briefA)
+
+	contactA := dal4contactus.NewContactEntry(invitusSpaceID, "A")
+	contactA.Data.ContactBrief = *briefA
+	contactA.Data.Status = dbmodels.StatusActive
+	contactA.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	contactA.Data.CreatedAt = time.Now()
+	contactA.Data.CreatedBy = invitusUserID
+	contactA.Data.IncreaseVersion(time.Now(), invitusUserID)
+	require.NoError(t, contactA.Data.Validate())
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, contactA.Record)
+	}))
+
+	access := invitusContactusAccess{}
+	req := facade4invitus.ContactRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: invitusSpaceID},
+		ContactID:    "A",
+	}
+	err := access.RunContactTx(ctx, req, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, session facade4invitus.ContactSession) error {
+		require.NotNil(t, session.Contact())
+		require.Equal(t, "A", session.Contact().ID())
+
+		inviteID := "invite123"
+		channel := dbo4invitus.InviteChannel("email")
+		session.AppendContactAddInviteBrief(inviteID, invitusUserID, channel, time.Now())
+
+		_ = session.GetContactInviteBriefByChannelAndInviterUserID(channel, invitusUserID)
+		session.AppendContactDeleteInviteBrief(inviteID)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func TestInvitusContactusAccess_GetSpaceMemberContactBrief(t *testing.T) {
+	briefA := newInvitusTestBrief("BriefGetter")
+	_, db, _ := newInvitusFixture(t, briefA)
+
+	contactA := dal4contactus.NewContactEntry(invitusSpaceID, "A")
+	contactA.Data.ContactBrief = *briefA
+	contactA.Data.Status = dbmodels.StatusActive
+	contactA.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	contactA.Data.CreatedAt = time.Now()
+	contactA.Data.CreatedBy = invitusUserID
+	contactA.Data.IncreaseVersion(time.Now(), invitusUserID)
+	require.NoError(t, contactA.Data.Validate())
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Insert(ctx, contactA.Record)
+	}))
+
+	access := invitusContactusAccess{}
+	brief, err := access.GetSpaceMemberContactBrief(context.Background(), db, invitusSpaceID, "A")
+	require.NoError(t, err)
+	require.NotNil(t, brief)
+	require.Equal(t, "BriefGetter", brief.Names.FirstName)
+
+	_, err = access.GetSpaceMemberContactBrief(context.Background(), db, invitusSpaceID, "missing")
+	require.Error(t, err)
 }

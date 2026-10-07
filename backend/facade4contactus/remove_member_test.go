@@ -2,12 +2,16 @@ package facade4contactus
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -343,4 +347,69 @@ func TestRemoveSpaceMember_AllowsMembershipManager(t *testing.T) {
 
 	require.NotContains(t, readRawContactusSpaceModule(t, db)["contacts"].(map[string]any),
 		roleGateOtherContactID)
+}
+
+func TestRemoveSpaceMember_InvalidRequest(t *testing.T) {
+	ctx, _ := newRemoveMemberFixture(t)
+	err := RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), dto4contactus.ContactRequest{})
+	require.Error(t, err)
+}
+
+func TestRemoveSpaceMember_GetRecordsError(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	errDB := failOnSecondGetMultiDB{DB: db}
+	errCtx := userCtx(facade.WithSneatDB(ctx, errDB), roleGateOwnerUserID)
+	err := RemoveSpaceMember(errCtx, removeMemberRequest(roleGateMemberContactID))
+	require.Error(t, err)
+}
+
+func TestRemoveSpaceMember_GetUserError(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	// Seed a contact whose brief has UserID "unseeded_user" which does not exist in userus
+	now := time.Now()
+	contact := dal4contactus.NewContactEntry(testSpaceID, "unseeded_contact")
+	contact.Data.Type = briefs4contactus.ContactTypePerson
+	contact.Data.Status = dbmodels.StatusActive
+	contact.Data.Gender = dbmodels.GenderUnknown
+	contact.Data.AgeGroup = dbmodels.AgeGroupAdult
+	contact.Data.Names = &person.NameFields{FirstName: "Unseeded"}
+	contact.Data.CountryID = with.UnknownCountryID
+	contact.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	contact.Data.CreatedAt = now
+	contact.Data.CreatedBy = "seed"
+	contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember}
+	brief := &briefs4contactus.ContactBrief{
+		Type:   briefs4contactus.ContactTypePerson,
+		Gender: dbmodels.GenderUnknown,
+		Names:  contact.Data.Names,
+	}
+	brief.Roles = []string{const4contactus.SpaceMemberRoleMember}
+	brief.UserID = "unseeded_user"
+	insertContactAndBrief(t, db, contact, brief)
+
+	// Add unseeded_user to space.Data.UserIDs so refuseRemovalOfLastSpaceUser passes
+	err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		spaceEntry := dbo4spaceus.NewSpaceEntry(testSpaceID)
+		if err := tx.Get(ctx, spaceEntry.Record); err != nil {
+			return err
+		}
+		spaceEntry.Data.UserIDs = append(spaceEntry.Data.UserIDs, "unseeded_user")
+		return tx.Set(ctx, spaceEntry.Record)
+	})
+	require.NoError(t, err)
+
+	err = RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), removeMemberRequest("unseeded_contact"))
+	require.Error(t, err)
+}
+
+func TestRemoveSpaceMember_TxUpdateError(t *testing.T) {
+	ctx, _ := newRemoveMemberFixture(t)
+	origTxUpdate := txUpdate
+	defer func() { txUpdate = origTxUpdate }()
+	txUpdate = func(ctx context.Context, tx dal.ReadwriteTransaction, key *record.Key, data []update.Update, opts ...dal.Precondition) error {
+		return errors.New("simulated txUpdate failure")
+	}
+	err := RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), removeMemberRequest(roleGateMemberContactID))
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "simulated txUpdate failure")
 }

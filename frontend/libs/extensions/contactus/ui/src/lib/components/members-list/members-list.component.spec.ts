@@ -22,8 +22,14 @@ import { MembersListComponent } from './members-list.component';
 describe('MembersListComponent', () => {
   let component: MembersListComponent;
   let fixture: ComponentFixture<MembersListComponent>;
+  let contactService: { removeSpaceMember: ReturnType<typeof vi.fn> };
+  let navService: { navigateToSpaces: ReturnType<typeof vi.fn> };
+  let userService: { currentUserID: string | undefined; userState: unknown };
 
   beforeEach(async () => {
+    contactService = { removeSpaceMember: vi.fn(() => of(undefined)) };
+    navService = { navigateToSpaces: vi.fn() };
+    userService = { userState: of({}), currentUserID: 'u1' };
     await TestBed.configureTestingModule({
       imports: [
         MembersListComponent,
@@ -31,18 +37,12 @@ describe('MembersListComponent', () => {
         NoopAnimationsModule,
       ],
       providers: [
-        { provide: SpaceNavService, useValue: { navigateToSpaces: vi.fn() } },
+        { provide: SpaceNavService, useValue: navService },
         { provide: NavController, useValue: {} },
-        {
-          provide: SneatUserService,
-          useValue: { userState: of({}), currentUserID: 'u1' },
-        },
+        { provide: SneatUserService, useValue: userService },
         {
           provide: CONTACT_SERVICE,
-          useValue: {
-            setContactsStatus: vi.fn(),
-            removeSpaceMember: vi.fn(() => of({ id: 'test-space' })),
-          },
+          useValue: contactService,
         },
         {
           provide: SCHEDULE_NAV_SERVICE,
@@ -195,12 +195,57 @@ describe('MembersListComponent', () => {
 
   it('removeMember calls the service to remove the member', () => {
     component.removeMember(stop(), { id: 'm1', brief: {} } as never);
-    expect(
-      (
-        TestBed.inject(CONTACT_SERVICE) as unknown as {
-          removeSpaceMember: ReturnType<typeof vi.fn>;
-        }
-      ).removeSpaceMember,
-    ).toHaveBeenCalledWith({ spaceID: 'test-space', contactID: 'm1' });
+    expect(contactService.removeSpaceMember).toHaveBeenCalledWith({
+      spaceID: 'test-space',
+      contactID: 'm1',
+    });
+  });
+
+  it('stays on the Space page after removing another member', () => {
+    const selfRemoved = vi.fn();
+    component.selfRemoved.subscribe(selfRemoved);
+
+    component.removeMember(stop(), {
+      id: 'm2',
+      brief: { userID: 'u2' },
+    } as never);
+
+    expect(navService.navigateToSpaces).not.toHaveBeenCalled();
+    expect(selfRemoved).not.toHaveBeenCalled();
+  });
+
+  it('navigates away and emits when the current user leaves the Space', () => {
+    const selfRemoved = vi.fn();
+    component.selfRemoved.subscribe(selfRemoved);
+
+    component.removeMember(stop(), {
+      id: 'm1',
+      brief: { userID: 'u1' },
+    } as never);
+
+    expect(selfRemoved).toHaveBeenCalledOnce();
+    expect(navService.navigateToSpaces).toHaveBeenCalledWith('back');
+  });
+
+  it('navigates away when no current user can retain Space membership', () => {
+    userService.currentUserID = undefined;
+
+    component.removeMember(stop(), {
+      id: 'm2',
+      brief: { userID: 'u2' },
+    } as never);
+
+    expect(navService.navigateToSpaces).toHaveBeenCalledWith('back');
+  });
+
+  it('does not request removal or navigate without a Space', () => {
+    Object.defineProperty(component, '$space', {
+      value: () => undefined,
+    });
+
+    component.removeMember(stop(), { id: 'm1', brief: {} } as never);
+
+    expect(contactService.removeSpaceMember).not.toHaveBeenCalled();
+    expect(navService.navigateToSpaces).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
-import { Provider } from '@angular/core';
+import { EnvironmentProviders, Provider } from '@angular/core';
+import { provideSneatFirebase } from '@sneat/app';
 import { ContactService, ContactusSpaceService } from '../services';
 import { SneatAuthStateService, SneatUserService } from '@sneat/auth-core';
 import { of } from 'rxjs';
@@ -13,7 +14,6 @@ import {
 } from '@sneat/core';
 import { ErrorLogger } from '@sneat/core';
 import { SpaceNavService, SpaceService } from '@sneat/space-services';
-import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { NavController } from '@ionic/angular';
 
@@ -60,7 +60,7 @@ export const mockSneatApiService = {
   delete: vi.fn(() => of({})),
 };
 
-export function provideContactusMocks(): Provider[] {
+export function provideContactusMocks(): (Provider | EnvironmentProviders)[] {
   return [
     { provide: ClassName, useValue: 'TestComponent' },
     { provide: ContactService, useValue: mockContactService },
@@ -101,16 +101,17 @@ export function provideContactusMocks(): Provider[] {
       useValue: {
         authState: of({ status: 'notAuthenticated' }),
         authStatus: of('notAuthenticated'),
+        authUser: of(null),
+        createUserWithEmailAndPassword: vi.fn(),
+        signInWithEmailAndPassword: vi.fn(),
       },
     },
     { provide: NavController, useValue: {} },
-    {
-      provide: Firestore,
-      useValue: {
-        type: 'Firestore',
-        toJSON: () => ({}),
-      },
-    },
+    provideSneatFirebase({
+      projectId: 'contactus-unit-test',
+      apiKey: 'test-key',
+      appId: 'test-app',
+    }),
     SpaceComponentBaseParams,
   ];
 }

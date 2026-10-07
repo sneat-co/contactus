@@ -1,19 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { Firestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
+import { provideSneatFirebase } from '@sneat/app';
 import { ISpaceContext } from '@sneat/space-models';
 import { of } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
 import { AssetService } from './asset.service';
-
-vi.mock('firebase/firestore', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('firebase/firestore')>();
-  return {
-    ...actual,
-    collection: vi.fn().mockReturnValue({ id: 'space1' }),
-  };
-});
 
 describe('AssetService (contactus UI in-repo seam)', () => {
   beforeEach(() => {
@@ -21,10 +12,11 @@ describe('AssetService (contactus UI in-repo seam)', () => {
     TestBed.configureTestingModule({
       providers: [
         AssetService,
-        {
-          provide: Firestore,
-          useValue: { type: 'Firestore', toJSON: () => ({}) },
-        },
+        provideSneatFirebase({
+          projectId: 'contactus-unit-test',
+          apiKey: 'test-key',
+          appId: 'test-app',
+        }),
         {
           provide: SneatApiService,
           useValue: { post: vi.fn(), get: vi.fn(), delete: vi.fn() },

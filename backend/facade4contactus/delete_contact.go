@@ -35,7 +35,7 @@ func deleteContactTxWorker(
 		return validation.NewErrBadRequestFieldValue("contactID", "cannot delete contact that represents space/company itself")
 	}
 	contact := dal4contactus.NewContactEntry(params.Space.ID, contactID)
-	if err = params.GetRecords(ctx, tx, params.Space.Record); err != nil {
+	if err = params.GetRecords(ctx, tx, contact.Record); err != nil {
 		return err
 	}
 

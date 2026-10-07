@@ -90,10 +90,12 @@
               >
             </ion-button>
           }
-          <ion-button (click)="goSchedule($event, member)">
-            <ion-icon name="calendar-outline" />
-          </ion-button>
-          @if (!member.brief.userID && member.brief.invitesCount) {
+          @if (isScheduleButtonVisible) {
+            <ion-button title="Calendar" (click)="goSchedule($event, member)">
+              <ion-icon name="calendar-outline" />
+            </ion-button>
+          }
+          @if (isInviteButtonVisible(member) && member.brief.invitesCount) {
             <ion-button color="danger"> Resend invite</ion-button>
           }
         </ion-buttons>

@@ -1,5 +1,4 @@
 import { Injectable, Injector, inject } from '@angular/core';
-import { Firestore as AngularFirestore } from 'firebase/firestore';
 import { SneatApiService } from '@sneat/api';
 import { IIdAndDbo, ISpaceRef } from '@sneat/core';
 import {
@@ -11,7 +10,6 @@ import {
 import { ModuleSpaceItemService } from '@sneat/space-services';
 import { Observable, of } from 'rxjs';
 
-
 @Injectable()
 export class ContactGroupService {
   private readonly spaceItemService: ModuleSpaceItemService<
@@ -20,7 +18,6 @@ export class ContactGroupService {
   >;
 
   constructor() {
-    const afs = inject(AngularFirestore);
     const sneatApiService = inject(SneatApiService);
     const injector = inject(Injector);
 
@@ -28,7 +25,6 @@ export class ContactGroupService {
       injector,
       'contactus',
       'contact_groups',
-      afs,
       sneatApiService,
     );
   }

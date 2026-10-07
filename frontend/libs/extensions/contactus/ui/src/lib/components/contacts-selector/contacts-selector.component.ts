@@ -155,10 +155,18 @@ export class ContactsSelectorComponent
   //  Your application code writes to the input. This prevents migration.
   @Input({ required: true }) space?: ISpaceContext;
 
-  // Ionic modal componentProps assign values directly. Keep dynamically supplied
-  // modal inputs as plain fields so the assignment cannot replace a signal
-  // function with its value.
-  @Input() okButtonLabel = 'OK';
+  // Ionic modal componentProps assign values directly; setters preserve reactivity.
+  private readonly $okButtonLabel = signal('OK');
+
+  @Input()
+  set okButtonLabel(value: string | undefined) {
+    this.$okButtonLabel.set(value || 'OK');
+  }
+
+  get okButtonLabel(): string {
+    return this.$okButtonLabel();
+  }
+
   private readonly $allowCreate = signal(true);
   @Input()
   set allowCreate(value: boolean) {
@@ -215,14 +223,55 @@ export class ContactsSelectorComponent
   // TODO: Skipped for migration because:
   //  Your application code writes to the input. This prevents migration.
   @Input() contactRoleID?: ContactRole;
-  @Input() parentType?: ContactType;
+  private readonly $parentType = signal<ContactType | undefined>(undefined);
+
+  @Input()
+  set parentType(value: ContactType | undefined) {
+    this.$parentType.set(value);
+  }
+
+  get parentType(): ContactType | undefined {
+    return this.$parentType();
+  }
   // TODO: Skipped for migration because:
   //  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
   //  and migrating would break narrowing currently.
   @Input() parentRole?: ContactRole;
-  @Input() contactType?: ContactType;
-  @Input() excludeContactIDs?: readonly string[];
-  @Input() excludeParentIDs?: readonly string[];
+  private readonly $contactType = signal<ContactType | undefined>(undefined);
+
+  @Input()
+  set contactType(value: ContactType | undefined) {
+    this.$contactType.set(value);
+  }
+
+  get contactType(): ContactType | undefined {
+    return this.$contactType();
+  }
+
+  private readonly $excludeContactIDs = signal<readonly string[] | undefined>(
+    undefined,
+  );
+
+  @Input()
+  set excludeContactIDs(value: readonly string[] | undefined) {
+    this.$excludeContactIDs.set(value);
+  }
+
+  get excludeContactIDs(): readonly string[] | undefined {
+    return this.$excludeContactIDs();
+  }
+  private readonly $excludeParentIDs = signal<readonly string[] | undefined>(
+    undefined,
+  );
+
+  @Input()
+  set excludeParentIDs(value: readonly string[] | undefined) {
+    this.$excludeParentIDs.set(value);
+  }
+
+  get excludeParentIDs(): readonly string[] | undefined {
+    return this.$excludeParentIDs();
+  }
 
   protected readonly $contact = signal<IContactContext>({} as IContactContext);
   protected readonly $contactWithDbo = computed<ContactIdAndDboWithSpaceRef>(

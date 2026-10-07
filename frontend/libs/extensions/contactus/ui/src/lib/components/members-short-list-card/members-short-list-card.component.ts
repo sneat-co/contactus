@@ -27,6 +27,7 @@ import { MembersListComponent } from '../members-list';
       <sneat-members-list
         [$space]="$space()"
         [$members]="$spaceContacts()"
+        [$role]="role()"
       ></sneat-members-list>
     </ion-card>
   `,
@@ -41,6 +42,10 @@ export class MembersShortListCardComponent {
   >();
 
   protected readonly $spaceContacts = computed(() => {
+    const space = this.$space();
+    if (space && 'dbo' in space && space.dbo === undefined) {
+      return undefined;
+    }
     const contactusSpaceDbo = this.$contactusSpaceDbo();
     if (contactusSpaceDbo === undefined) {
       return undefined;
