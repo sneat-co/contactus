@@ -11,6 +11,10 @@ on:
         description: Exact CI-checked merged release SHA for partial-publication recovery
         type: string
         required: true
+      diagnostic_only:
+        description: Read-only npm authentication and account-access diagnosis; never publishes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,8 +26,74 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  auth-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && inputs.diagnostic_only && github.repository == 'sneat-co/contactus'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Bind diagnostic to the reviewed release
+        env:
+          SOURCE: ${{ inputs.source_ref }}
+        run: |
+          [[ "$SOURCE" == e8632fbdae6e3f9e44794c01729edc7831eb0984 ]] || exit 1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Read npm identity and account access without publishing
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node <<'NODE'
+          const { spawnSync } = require('node:child_process');
+          const registry = 'https://registry.npmjs.org';
+          const safeCodes = new Set(['E401', 'E403', 'E404', 'EOTP', 'ENEEDAUTH', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOBUFS', 'ENOENT']);
+          const evidence = { authenticated: null, runtime_account_write: null, ui_account_write: null, error_codes: [] };
+          const fail = (code) => evidence.error_codes.push(safeCodes.has(code) ? code : 'EUNKNOWN');
+          function query(args) {
+            const result = spawnSync('npm', [...args, '--json', '--registry', registry], {
+              encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 20000, maxBuffer: 1048576,
+            });
+            let data;
+            try { data = JSON.parse(result.stdout || ''); } catch {}
+            if (result.error || result.status !== 0) {
+              const code = result.error?.code || data?.error?.code || result.stderr?.match(/(?:npm error code|npm ERR! code) ([A-Z0-9_]+)/)?.[1];
+              fail(code);
+              return { code, ok: false };
+            }
+            if (data === undefined) { evidence.error_codes.push('EINVALIDJSON'); return { ok: false }; }
+            return { ok: true, data };
+          }
+          // Raw subprocess results and account identity stay only in process memory.
+          // Account access does not prove granular-token publication/2FA/IP authority.
+          if (!process.env.NODE_AUTH_TOKEN || process.env.NODE_AUTH_TOKEN === 'XXXXX-XXXXX-XXXXX-XXXXX') {
+            evidence.error_codes.push('ENOCREDENTIAL');
+          } else {
+            const identity = query(['whoami']);
+            if (!identity.ok) {
+              if (['E401', 'E403'].includes(identity.code)) evidence.authenticated = false;
+            } else if (typeof identity.data !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(identity.data)) {
+              evidence.error_codes.push('EINVALIDIDENTITY');
+            } else {
+              evidence.authenticated = true;
+              const access = query(['access', 'list', 'packages', identity.data]);
+              if (access.ok) {
+                if (!access.data || typeof access.data !== 'object' || Array.isArray(access.data) || Object.values(access.data).some((v) => !['read-only', 'read-write'].includes(v))) {
+                  evidence.error_codes.push('EINVALIDACCESS');
+                } else {
+                  evidence.runtime_account_write = access.data['@sneat/extension-contactus'] === 'read-write';
+                  evidence.ui_account_write = access.data['@sneat/extension-contactus-ui'] === 'read-write';
+                }
+              }
+            }
+          }
+          console.log(JSON.stringify(evidence));
+          NODE
+
   candidate:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: (github.event_name != 'workflow_dispatch' || !inputs.diagnostic_only) && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.candidate.outputs.release }}
