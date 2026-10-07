@@ -261,6 +261,7 @@ export class NamesFormComponent implements OnChanges, AfterViewInit {
   }
 
   onNameChanged(_event?: Event): void {
+    void _event; // The callback accepts this argument but does not use it.
     // 'onNameChanged()',
     // this.isFullNameChanged,
     // this.firstName.value,
@@ -315,6 +316,7 @@ export class NamesFormComponent implements OnChanges, AfterViewInit {
   }
 
   protected onFullNameChanged(_event?: Event): void {
+    void _event; // The callback accepts this argument but does not use it.
     // 'onFullNameChanged()',
     // this.firstName.value,
     // this.lastName.value,
