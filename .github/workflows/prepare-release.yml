@@ -36,6 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           source="$(git rev-parse HEAD)"
+          gh auth setup-git
           git fetch --no-tags origin main
           [[ "$(git rev-parse origin/main)" == "$source" ]] || exit 1
           count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=${source}" --jq '.workflow_runs | map(select(.head_sha == "'"$source"'" and .head_repository.full_name == "'"$GITHUB_REPOSITORY"'" and .conclusion == "success")) | length')"
@@ -53,8 +54,10 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           SOURCE: ${{ steps.source.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh auth setup-git
           node tools/verify-release-candidate.mjs --validate-next "$VERSION"
           pnpm exec nx release "$VERSION" --skip-publish
           [[ "$(git rev-parse HEAD)" == "$SOURCE" ]] || { echo '::error::Nx must not commit, tag or push release preparation'; exit 1; }
