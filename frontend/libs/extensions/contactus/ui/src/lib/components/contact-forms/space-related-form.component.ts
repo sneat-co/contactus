@@ -34,6 +34,7 @@ export abstract class SpaceRelatedFormComponent
   }
 
   protected onSpaceTypeChanged(_space?: ISpaceContext): void {
+    void _space; // The callback accepts this argument but does not use it.
     // TODO: remove in favor of $spaceType?
     // console.log('SpaceRelatedFormComponent.onSpaceTypeChanged()', team);
   }

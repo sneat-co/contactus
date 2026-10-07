@@ -83,6 +83,15 @@ describe('ContactsFamilyComponent', () => {
   });
 
   describe('addContact', () => {
+    it('refuses both navigation and modal creation events when existing-only', () => {
+      fixture.componentRef.setInput('allowAdd', false);
+      const emit = vi.spyOn(component.addContactClick, 'emit');
+      c().addContact(stopEvent(), { id: 'family' }, { id: 'parent' });
+      component.goToNewContactPage = false;
+      c().addContact(stopEvent(), { id: 'family' }, { id: 'parent' });
+      expect(contactNav.goNewContactPage).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+    });
     it('emits addContactClick when not navigating to the new page', () => {
       component.goToNewContactPage = false;
       const emit = vi.spyOn(component.addContactClick, 'emit');

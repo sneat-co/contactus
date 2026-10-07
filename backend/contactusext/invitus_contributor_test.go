@@ -371,4 +371,3 @@ func TestInvitusContactusAccess_GetSpaceMemberContactBrief(t *testing.T) {
 	_, err = access.GetSpaceMemberContactBrief(context.Background(), db, invitusSpaceID, "missing")
 	require.Error(t, err)
 }
-

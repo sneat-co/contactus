@@ -69,6 +69,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$SOURCE" ]] || exit 1
+          gh auth setup-git
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$SOURCE" origin/main || exit 1
           if [[ "$EVENT" == workflow_run ]]; then
@@ -96,8 +97,10 @@ jobs:
         working-directory: frontend
         env:
           SOURCE: ${{ steps.source.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          gh auth setup-git
           pnpm install --frozen-lockfile
           pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui --skip-nx-cache
           node tools/verify-release-candidate.mjs --artifact-plan "$SOURCE"
@@ -123,9 +126,9 @@ jobs:
           set -euo pipefail
           test -n "$NPM_TOKEN"
           [[ "$(git rev-parse HEAD)" == "$SOURCE" ]] || exit 1
+          gh auth setup-git
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$SOURCE" origin/main || exit 1
-          gh auth setup-git
           tag="v${VERSION}"
           remote="$(git ls-remote origin "refs/tags/${tag}" "refs/tags/${tag}^{}")"
           if [[ -n "$remote" ]]; then
@@ -150,6 +153,7 @@ jobs:
       build-command: pnpm exec nx run-many -t build --projects=ext-contactus-runtime,ext-contactus-ui --skip-nx-cache
       publish-command: |
         set -euo pipefail
+        gh auth setup-git
         export RELEASE_RECEIPT_PATH="${RUNNER_TEMP}/contactus-release-attempt.json"
         node tools/verify-release-candidate.mjs --publish '${{ needs.candidate.outputs.sha }}'
     secrets: inherit

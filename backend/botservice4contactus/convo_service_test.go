@@ -193,4 +193,3 @@ func TestConvoServiceMoreBranches(t *testing.T) {
 		}
 	}
 }
-

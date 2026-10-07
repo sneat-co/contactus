@@ -49,8 +49,6 @@ describe('SubcontactInputComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const c = () => component as any;
   const stop = () =>
     ({ stopPropagation: vi.fn(), preventDefault: vi.fn() }) as unknown as Event;
   const selectorSvc = () =>

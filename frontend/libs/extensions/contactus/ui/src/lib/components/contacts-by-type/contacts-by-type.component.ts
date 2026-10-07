@@ -118,6 +118,7 @@ export class ContactsByTypeComponent
   //  Your application code writes to the input. This prevents migration.
   @Input() goToNewContactPage = true;
   @Output() readonly addContactClick = new EventEmitter<IContactAddEventArgs>();
+  readonly allowAdd = input(true);
 
   constructor() {
     super();
@@ -239,6 +240,7 @@ export class ContactsByTypeComponent
     role?: IContactRoleWithIdAndBrief,
   ): void {
     event.stopPropagation();
+    if (!this.allowAdd()) return;
     if (!this.goToNewContactPage) {
       this.addContactClick.emit({
         event,

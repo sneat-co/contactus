@@ -70,7 +70,10 @@ describe('ContactsComponent', () => {
       goNewContactPage: ReturnType<typeof vi.fn>;
     };
 
-  const withContacts = (contacts: unknown[], space = { id: 's1', type: 'family' }) => {
+  const withContacts = (
+    contacts: unknown[],
+    space = { id: 's1', type: 'family' },
+  ) => {
     fixture.componentRef.setInput('$space', space);
     fixture.componentRef.setInput('$allContacts', contacts);
     fixture.detectChanges();
@@ -91,6 +94,50 @@ describe('ContactsComponent', () => {
     fixture.componentRef.setInput('$roleID', 'buyer');
     fixture.detectChanges();
     expect(c().$canAdd()).toBe(true);
+  });
+
+  it('$canAdd respects callers that allow existing contacts only', () => {
+    fixture.componentRef.setInput('allowAdd', false);
+    fixture.detectChanges();
+    expect(c().$canAdd()).toBe(false);
+  });
+
+  it('forwards checkbox selection through contactsChange', () => {
+    withContacts([
+      { id: 'alice', brief: { title: 'Alice' }, isChecked: false },
+      { id: 'bob', brief: { title: 'Bob' }, isChecked: false },
+    ]);
+    const emit = vi.spyOn(component.contactsChange, 'emit');
+
+    c().onContactCheckChanged({ id: 'bob', checked: true });
+
+    expect(emit).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'alice', isChecked: false }),
+      expect.objectContaining({ id: 'bob', isChecked: true }),
+    ]);
+  });
+  it('retains hidden contacts when checking a filtered result', () => {
+    withContacts([
+      { id: 'alice', brief: { title: 'Alice' }, isChecked: false },
+      { id: 'bob', brief: { title: 'Bob' }, isChecked: true },
+    ]);
+    c().onFilterChanged('alice');
+    expect(c().$contacts()).toHaveLength(1);
+    const emit = vi.spyOn(component.contactsChange, 'emit');
+    c().onContactCheckChanged({ id: 'alice', checked: true });
+    expect(emit).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'alice', isChecked: true }),
+      expect.objectContaining({ id: 'bob', isChecked: true }),
+    ]);
+  });
+  it('refuses add handlers when only existing contacts are allowed', async () => {
+    fixture.componentRef.setInput('allowAdd', false);
+    const emit = vi.spyOn(component.addContactClick, 'emit');
+    await c().addNewContact(stopEvent());
+    expect(contactNav().goNewContactPage).not.toHaveBeenCalled();
+    component.goToNewContactPage = false;
+    await c().addNewContact(stopEvent());
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('contactsNumber counts contacts per role', () => {
@@ -172,6 +219,7 @@ describe('ContactsComponent', () => {
     const emit = vi.spyOn(component.addContactClick, 'emit');
     await c().addNewContact(stopEvent());
     expect(emit).toHaveBeenCalled();
+    expect(contactNav().goNewContactPage).not.toHaveBeenCalled();
   });
 
   describe('ngOnInit command handling', () => {

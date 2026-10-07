@@ -455,4 +455,3 @@ func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) 
 	}
 	return nil
 }
-

@@ -15,9 +15,9 @@ import (
 
 type mockRelatedTx struct {
 	dal.ReadTransaction
-	calls        int
-	failOnCall   int
-	getMultiErr  error
+	calls       int
+	failOnCall  int
+	getMultiErr error
 }
 
 func (m *mockRelatedTx) GetMulti(ctx context.Context, records []record.Record) error {
