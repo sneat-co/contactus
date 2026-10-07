@@ -203,7 +203,7 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
 
   protected onContactCheckChanged(args: ICheckChangedArgs): void {
     this.contactsChange.emit(
-      this.$contacts()?.map((contact) =>
+      this.$allContacts()?.map((contact) =>
         contact.id === args.id
           ? { ...contact, isChecked: args.checked }
           : contact,
@@ -226,36 +226,39 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
     );
   });
 
-  public readonly contactClicked = input((
-    event: Event,
-    contact: IContactWithBrief,
-  ): void => {
-    this.console.log(
-      `ContactsComponent.contactClicked(contact{id=${contact.id})`,
-    );
-    event.stopPropagation();
-    event.preventDefault();
-    const space = this.$space();
-    this.spaceNavService
-      .navigateForwardToSpacePage(space, `contact/${contact.id}`, {
-        state: { contact },
-      })
-      .catch(
-        this.errorLogger.logErrorHandler('failed to navigate to contact page'),
+  public readonly contactClicked = input(
+    (event: Event, contact: IContactWithBrief): void => {
+      this.console.log(
+        `ContactsComponent.contactClicked(contact{id=${contact.id})`,
       );
-  });
+      event.stopPropagation();
+      event.preventDefault();
+      const space = this.$space();
+      this.spaceNavService
+        .navigateForwardToSpacePage(space, `contact/${contact.id}`, {
+          state: { contact },
+        })
+        .catch(
+          this.errorLogger.logErrorHandler(
+            'failed to navigate to contact page',
+          ),
+        );
+    },
+  );
 
   @Output() readonly addContactClick = new EventEmitter<IContactAddEventArgs>();
 
   protected readonly addNewContact = async (event: Event): Promise<void> => {
     event.stopPropagation();
     event.preventDefault();
+    if (!this.allowAdd()) return;
     if (!this.goToNewContactPage) {
       const role = this.$role();
       this.addContactClick.emit({
         event,
         role,
       });
+      return;
     }
     const space = this.$space();
     if (!space.id && !space.type) {

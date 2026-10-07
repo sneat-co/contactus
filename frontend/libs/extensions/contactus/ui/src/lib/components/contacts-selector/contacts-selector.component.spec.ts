@@ -91,6 +91,18 @@ describe('ContactsSelectorComponent', () => {
     c().switchToNewContact({ event });
     expect(c().$contactTab()).toBe('existing');
   });
+  it('refuses a programmatic parent creation transition when disabled', () => {
+    component.allowCreate = false;
+    c().onParentTabChanged({ detail: { value: 'new' } });
+    expect(c().$parentTab()).toBe('existing');
+  });
+  it('immediately resets already selected creation tabs when disabled through modal props', () => {
+    c().$parentTab.set('new');
+    c().$contactTab.set('new');
+    Object.assign(component, { allowCreate: false });
+    expect(c().$parentTab()).toBe('existing');
+    expect(c().$contactTab()).toBe('existing');
+  });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const c = () => component as any;

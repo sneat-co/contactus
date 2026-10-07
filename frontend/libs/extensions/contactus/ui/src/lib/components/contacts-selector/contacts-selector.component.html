@@ -62,7 +62,7 @@
         </ion-segment>
       }
 
-      @switch ($parentTab()) {
+      @switch (allowCreate ? $parentTab() : 'existing') {
         @case ('existing') {
           <sneat-select-from-list
             [label]="(selectedParent() ? parentRole : '') | titlecase"
@@ -109,7 +109,7 @@
       </ion-segment>
     }
 
-    @switch ($contactTab()) {
+    @switch (allowCreate ? $contactTab() : 'existing') {
       @case ('existing') {
         @if ($contacts(); as contacts) {
           @if (selectedParent() && !contacts.length) {
@@ -180,7 +180,7 @@
         <ion-spinner name="lines-small" slot="end" />
       }
       <ion-buttons slot="end">
-        @switch ($contactTab()) {
+        @switch (allowCreate ? $contactTab() : 'existing') {
           @case ('existing') {
             <ion-button
               fill="solid"

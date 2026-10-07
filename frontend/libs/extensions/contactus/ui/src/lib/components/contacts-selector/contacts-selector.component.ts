@@ -125,6 +125,7 @@ export class ContactsSelectorComponent
   protected readonly $parentTab = signal<'existing' | 'new'>('existing');
 
   protected onParentTabChanged = (event: CustomEvent) => {
+    if (!this.allowCreate && event.detail.value === 'new') return;
     this.$parentTab.set(event.detail.value);
   };
 
@@ -158,7 +159,18 @@ export class ContactsSelectorComponent
   // modal inputs as plain fields so the assignment cannot replace a signal
   // function with its value.
   @Input() okButtonLabel = 'OK';
-  @Input() allowCreate = true;
+  private readonly $allowCreate = signal(true);
+  @Input()
+  set allowCreate(value: boolean) {
+    this.$allowCreate.set(value);
+    if (!value) {
+      this.$parentTab.set('existing');
+      this.$contactTab.set('existing');
+    }
+  }
+  get allowCreate(): boolean {
+    return this.$allowCreate();
+  }
 
   private effects?: readonly EffectRef[];
 
@@ -387,8 +399,9 @@ export class ContactsSelectorComponent
       ),
     );
 
-    const removeExcluded = (ids?: readonly string[]) => (c: IContactWithBrief) =>
-      !ids?.includes(c.id);
+    const removeExcluded =
+      (ids?: readonly string[]) => (c: IContactWithBrief) =>
+        !ids?.includes(c.id);
     this.contactItems = this.$contacts()
       ?.filter(removeExcluded(this.excludeContactIDs))
       .map(this.getChildItem);
@@ -453,6 +466,7 @@ export class ContactsSelectorComponent
   }
 
   protected onParentContactCreated(contact: ContactIdAndDboWithSpaceRef): void {
+    if (!this.allowCreate) return;
     const parentContact: IContactWithBriefAndSpace = {
       ...contact,
       brief: contact.dbo,
@@ -466,6 +480,7 @@ export class ContactsSelectorComponent
   }
 
   protected onNewContactChanged(contact: NewContactBaseDboAndSpaceRef): void {
+    if (!this.allowCreate) return;
     this.$contact.set(contact as IContactContext);
   }
 
