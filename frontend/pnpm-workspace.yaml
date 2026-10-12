@@ -38,6 +38,10 @@ overrides:
   '@sneat/space-services': 0.27.14
   '@sneat/ui': 0.27.14
   '@sneat/wizard': 0.27.14
+  'browserslist': ^4.28.7
+  'js-yaml@3': ^3.15.2
+  'js-yaml@4': ^4.3.2
+  'svgo@4': ^4.1.0
 allowBuilds:
   '@firebase/util': true
   '@parcel/watcher': true
