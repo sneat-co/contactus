@@ -96,7 +96,7 @@ jobs:
       # backend/. A frontend-only, spec-only or CI-only push to main still
       # runs the full Go CI above but must not stamp a version: the Go module
       # bytes are identical, so a new tag would be pure noise for consumers.
-      disable-version-bumping: ${{ needs.changes.outputs.backend != 'true' }}
+      disable-version-bumping: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend != 'true' }}
 
   # REQ peer-range-no-exact-pins: no published libs/**/package.json may
   # declare a bare exact @sneat/* peer/dependency. @nx/angular:package
