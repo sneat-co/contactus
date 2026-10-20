@@ -234,11 +234,13 @@ export class JoinSpacePageComponent {
     this.api
       // A brand-new invitee has no users/{uid} record yet, and joining runs a
       // user worker that requires one. init_user_record is idempotent
-      // (create-if-missing).
+      // (create-if-missing). No authProvider is sent: the server derives the
+      // account from the verified token, and Firebase reports providerId
+      // "firebase" for an account with several linked providers, which the
+      // endpoint rejects with 400.
       .post('users/init_user_record', {
         email: user?.email || undefined,
         emailIsVerified: user?.emailVerified ?? false,
-        authProvider: user?.providerId || 'password',
         names: user?.displayName ? { fullName: user.displayName } : undefined,
       })
       .pipe(
