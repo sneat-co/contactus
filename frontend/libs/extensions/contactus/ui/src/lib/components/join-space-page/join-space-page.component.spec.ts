@@ -12,10 +12,17 @@ import { JoinSpacePageComponent } from './join-space-page.component';
 // SILENT one: with nothing to render it shows "Loading your invite…" and never
 // stops, so these specs pin what happens when the invite cannot be loaded.
 describe('JoinSpacePageComponent', () => {
-  const setup = (postAsAnonymous: () => unknown, fragment = 'pin=1234') => {
+  const post = vi.fn();
+  beforeEach(() => post.mockReset());
+
+  const setup = (
+    postAsAnonymous: () => unknown,
+    fragment = 'pin=1234',
+    authUser: unknown = null,
+  ) => {
     const authState = {
       authStatus: of('notAuthenticated'),
-      authUser: of(null),
+      authUser: of(authUser),
       createUserWithEmailAndPassword: vi.fn().mockResolvedValue({
         userID: 'new-user',
         token: 'new-user-token',
@@ -41,7 +48,7 @@ describe('JoinSpacePageComponent', () => {
         },
         {
           provide: SneatApiService,
-          useValue: { postAsAnonymous, post: vi.fn() },
+          useValue: { postAsAnonymous, post },
         },
         {
           provide: SneatAuthStateService,
@@ -55,7 +62,7 @@ describe('JoinSpacePageComponent', () => {
     const fixture = TestBed.createComponent(JoinSpacePageComponent);
     fixture.detectChanges();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return { component: fixture.componentInstance as any, authState };
+    return { component: fixture.componentInstance as any, authState, post };
   };
 
   it('shows the invite once the API returns one', () => {
@@ -81,9 +88,7 @@ describe('JoinSpacePageComponent', () => {
   it.each([404, 410])(
     'reports HTTP status %s as a missing invite without offering retry',
     (status) => {
-      const { component: c } = setup(() =>
-        throwError(() => ({ status })),
-      );
+      const { component: c } = setup(() => throwError(() => ({ status })));
       expect(c.$loadError()).toEqual({
         title: 'Invite not found',
         message: expect.stringContaining('could not find this invite'),
@@ -95,12 +100,12 @@ describe('JoinSpacePageComponent', () => {
   it.each([0, 500])(
     'reports HTTP status %s as temporarily unavailable and retryable',
     (status) => {
-      const { component: c } = setup(() =>
-        throwError(() => ({ status })),
-      );
+      const { component: c } = setup(() => throwError(() => ({ status })));
       expect(c.$loadError()).toEqual({
         title: 'Invite temporarily unavailable',
-        message: expect.stringContaining('could not load this invite right now'),
+        message: expect.stringContaining(
+          'could not load this invite right now',
+        ),
         retryable: true,
       });
     },
@@ -181,5 +186,35 @@ describe('JoinSpacePageComponent', () => {
       'secret',
     );
     expect(authState.createUserWithEmailAndPassword).not.toHaveBeenCalled();
+  });
+
+  // Firebase reports providerId "firebase" for an account with several linked
+  // providers; init_user_record answers 400 to any provider it does not know.
+  it('does not send the Firebase providerId to init_user_record when joining', () => {
+    const { component, post } = setup(
+      () => of({ spaceID: 's1', space: { type: 'team', title: 'A team' } }),
+      'pin=1234',
+      {
+        email: 'member@example.com',
+        emailVerified: true,
+        displayName: 'Member One',
+        providerId: 'firebase',
+      },
+    );
+    post.mockReturnValue(of({}));
+
+    component.join();
+
+    expect(post).toHaveBeenNthCalledWith(1, 'users/init_user_record', {
+      email: 'member@example.com',
+      emailIsVerified: true,
+      names: { fullName: 'Member One' },
+    });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('authProvider');
+    expect(post).toHaveBeenNthCalledWith(
+      2,
+      'invites/accept_personal_invite',
+      expect.objectContaining({ inviteID: 'invite-1', operation: 'accept' }),
+    );
   });
 });

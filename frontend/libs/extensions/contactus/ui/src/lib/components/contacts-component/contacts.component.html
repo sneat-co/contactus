@@ -1,7 +1,7 @@
 @let space = $space();
 @let role = $roleID();
 
-@if (space.type === "company") {
+@if (space.type === 'company') {
   <ion-segment [value]="role" (ionChange)="onRoleChanged($event)">
     <!--		<ion-segment-button>All</ion-segment-button>-->
     @for (r of roles; track r.id) {
@@ -59,7 +59,7 @@
     </ion-row>
   </ion-grid>
 
-  @if (segment === "list" || space.type !== "family") {
+  @if (segment === 'list' || space.type !== 'family') {
     <ion-list>
       @for (contact of $contacts(); track contact.id) {
         <ion-item-sliding @listItem>
@@ -68,6 +68,7 @@
             [$contact]="contact"
             [contactClicked]="contactClicked()"
             [excludeRole]="$roleID()"
+            (checkChange)="onContactCheckChanged($event)"
           />
         </ion-item-sliding>
       }
@@ -80,10 +81,11 @@
     </ion-list>
   }
 
-  @if (segment === "groups") {
+  @if (segment === 'groups') {
     <ion-list>
-      @if (space.type === "family") {
+      @if (space.type === 'family') {
         <sneat-contacts-by-type
+          [allowAdd]="allowAdd()"
           [$contacts]="$contactsWithSpace()"
           [$contactGroupDefinitions]="familyGroupDefinitions"
           [$space]="space"

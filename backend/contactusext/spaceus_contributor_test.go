@@ -1,0 +1,96 @@
+package contactusext
+
+import (
+	"testing"
+	"time"
+
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/person"
+)
+
+func TestSpaceusContactusContributor_BuildSpaceCreationRecords(t *testing.T) {
+	contributor := spaceusContactusContributor{}
+	now := time.Now()
+	spaceID := coretypes.SpaceID("space1")
+	userContactID := "contact1"
+	byUserID := "user1"
+
+	validBrief := briefs4contactus.ContactBrief{
+		Type:     briefs4contactus.ContactTypePerson,
+		Gender:   dbmodels.GenderFemale,
+		AgeGroup: dbmodels.AgeGroupAdult,
+		Names:    &person.NameFields{FirstName: "Alice"},
+	}
+
+	t.Run("success", func(t *testing.T) {
+		records, err := contributor.BuildSpaceCreationRecords(spaceID, userContactID, validBrief, now, byUserID)
+		require.NoError(t, err)
+		require.Len(t, records, 2)
+		require.NotNil(t, records[0])
+		require.NotNil(t, records[1])
+	})
+
+	t.Run("invalid_space_record", func(t *testing.T) {
+		invalidBrief := briefs4contactus.ContactBrief{
+			Type: "invalid_type",
+		}
+		records, err := contributor.BuildSpaceCreationRecords(spaceID, userContactID, invalidBrief, now, byUserID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "newly created contactus space record is not valid")
+		require.Nil(t, records)
+	})
+
+	t.Run("member_validation_failure", func(t *testing.T) {
+		// Valid brief so contactusSpace.Data.Validate() passes, but empty byUserID
+		// causes member.Data.Validate() to fail on CreatedFields.Validate().
+		records, err := contributor.BuildSpaceCreationRecords(spaceID, userContactID, validBrief, now, "")
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "failed to create member's record")
+		require.Nil(t, records)
+	})
+}
+
+func TestNewMemberContactEntryFromContactBrief(t *testing.T) {
+	now := time.Now()
+	spaceID := coretypes.SpaceID("space1")
+	contactID := "contact1"
+	byUserID := "user1"
+
+	t.Run("invalid_brief", func(t *testing.T) {
+		invalidBrief := briefs4contactus.ContactBrief{
+			Type: "invalid",
+		}
+		_, err := newMemberContactEntryFromContactBrief(spaceID, contactID, invalidBrief, now, byUserID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "supplied member brief is not valid")
+	})
+
+	t.Run("invalid_member_data", func(t *testing.T) {
+		validBrief := briefs4contactus.ContactBrief{
+			Type:     briefs4contactus.ContactTypePerson,
+			Gender:   dbmodels.GenderFemale,
+			AgeGroup: dbmodels.AgeGroupAdult,
+			Names:    &person.NameFields{FirstName: "Alice"},
+		}
+		// Zero time causes CreatedFields.Validate to fail
+		_, err := newMemberContactEntryFromContactBrief(spaceID, contactID, validBrief, time.Time{}, byUserID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "failed to validate member data")
+	})
+
+	t.Run("success", func(t *testing.T) {
+		validBrief := briefs4contactus.ContactBrief{
+			Type:     briefs4contactus.ContactTypePerson,
+			Gender:   dbmodels.GenderFemale,
+			AgeGroup: dbmodels.AgeGroupAdult,
+			Names:    &person.NameFields{FirstName: "Alice"},
+		}
+		entry, err := newMemberContactEntryFromContactBrief(spaceID, contactID, validBrief, now, byUserID)
+		require.NoError(t, err)
+		require.Equal(t, contactID, entry.ID)
+		require.Equal(t, dbmodels.StatusActive, entry.Data.Status)
+	})
+}

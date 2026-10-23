@@ -1,6 +1,7 @@
 package dto4contactus
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
@@ -18,6 +19,42 @@ func TestEnsureSpaceMemberRequestValidate(t *testing.T) {
 		Authorisation: SpaceMembershipByManager,
 	}
 	require.NoError(t, base.Validate())
+
+	t.Run("invalid_contact_request", func(t *testing.T) {
+		r := base
+		r.ContactID = ""
+		require.Error(t, r.Validate())
+	})
+
+	t.Run("empty_request_id", func(t *testing.T) {
+		r := base
+		r.RequestID = ""
+		require.Error(t, r.Validate())
+	})
+
+	t.Run("whitespace_request_id", func(t *testing.T) {
+		r := base
+		r.RequestID = " operation-1 "
+		require.Error(t, r.Validate())
+	})
+
+	t.Run("too_long_request_id", func(t *testing.T) {
+		r := base
+		r.RequestID = strings.Repeat("a", 101)
+		require.Error(t, r.Validate())
+	})
+
+	t.Run("whitespace_user_id", func(t *testing.T) {
+		r := base
+		r.UserID = " user1 "
+		require.Error(t, r.Validate())
+	})
+
+	t.Run("unknown_authorisation", func(t *testing.T) {
+		r := base
+		r.Authorisation = "unknown"
+		require.Error(t, r.Validate())
+	})
 
 	selfJoin := base
 	selfJoin.Authorisation = SpaceMembershipBySelfJoin

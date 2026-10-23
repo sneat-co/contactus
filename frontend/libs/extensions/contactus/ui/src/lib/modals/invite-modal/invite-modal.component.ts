@@ -263,18 +263,20 @@ export class InviteModalComponent {
   }
 
   async copyLinkToClipboard() {
-    if (!this.link()) {
+    const link = this.link();
+    if (!link) {
       return;
     }
-    await navigator.clipboard.writeText(this.link()!);
+    await navigator.clipboard.writeText(link);
     await this.showToast('Invite link has been copied to your clipboard');
   }
 
   async copyLinkWithInviteTextToClipboard() {
-    if (!this.link()) {
+    const link = this.link();
+    if (!link) {
       return;
     }
-    await navigator.clipboard.writeText(this.link()!);
+    await navigator.clipboard.writeText(link);
     await this.showToast(
       'Invite text with a link has been copied to your clipboard',
     );

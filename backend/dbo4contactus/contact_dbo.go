@@ -34,9 +34,6 @@ func (v ContactDbo) Validate() error {
 	if err := v.CreatedFields.Validate(); err != nil {
 		return err
 	}
-	if err := v.RolesField.Validate(); err != nil {
-		return err
-	}
 	if err := v.TagsField.Validate(); err != nil {
 		return err
 	}

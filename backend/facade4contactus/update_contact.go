@@ -66,7 +66,7 @@ func UpdateContactTx(
 		if fullName != "" {
 			names := *request.Names
 			names.FullName = ""
-			if fullName == request.Names.GetFullName() {
+			if fullName == names.GetFullName() {
 				request.Names.FullName = ""
 			}
 		}

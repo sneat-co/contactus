@@ -278,3 +278,180 @@ func TestCanManageMembershipDelegatesToTheSharedTable(t *testing.T) {
 		require.False(t, canManageMembership(brief))
 	})
 }
+
+func TestEnsureSpaceMember_EdgeCasesAndErrors(t *testing.T) {
+	ctx, db := newMembershipFixture(t, true)
+
+	t.Run("nil ctx panics", func(t *testing.T) {
+		require.Panics(t, func() {
+			_ = EnsureSpaceMember(nil, dto4contactus.EnsureSpaceMemberRequest{})
+		})
+	})
+
+	t.Run("invalid request returns error", func(t *testing.T) {
+		err := EnsureSpaceMember(userCtx(ctx, membershipManagerID), dto4contactus.EnsureSpaceMemberRequest{})
+		require.Error(t, err)
+	})
+
+	t.Run("GetRecords failure returns error", func(t *testing.T) {
+		errDB := failOnSecondGetMultiDB{DB: db}
+		errCtx := userCtx(facade.WithSneatDB(ctx, errDB), membershipManagerID)
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, membershipTargetID)
+		err := EnsureSpaceMember(errCtx, req)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "failed to load membership records")
+	})
+
+	t.Run("contact does not exist", func(t *testing.T) {
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, membershipTargetID)
+		req.ContactID = "nonexistent"
+		err := EnsureSpaceMember(userCtx(ctx, membershipManagerID), req)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "contact does not exist")
+	})
+
+	t.Run("contact brief does not exist", func(t *testing.T) {
+		// Seed a contact document without a brief in the module
+		contact := dal4contactus.NewContactEntry(testSpaceID, "nobrief")
+		contact.Data.Type = briefs4contactus.ContactTypePerson
+		contact.Data.Status = dbmodels.StatusActive
+		contact.Data.Gender = dbmodels.GenderUnknown
+		contact.Data.AgeGroup = dbmodels.AgeGroupAdult
+		contact.Data.Names = &person.NameFields{FirstName: "NoBrief"}
+		contact.Data.CountryID = with.UnknownCountryID
+		contact.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+		contact.Data.CreatedAt = time.Now()
+		contact.Data.CreatedBy = "seed"
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Insert(ctx, contact.Record)
+		}))
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, membershipTargetID)
+		req.ContactID = "nobrief"
+		err := EnsureSpaceMember(userCtx(ctx, membershipManagerID), req)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "contact brief does not exist")
+	})
+
+	t.Run("Owner promotion", func(t *testing.T) {
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, membershipTargetID)
+		req.Owner = true
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipManagerID), req))
+		contact := readMembershipContact(t, db)
+		require.Contains(t, contact.Data.Roles, const4contactus.SpaceMemberRoleOwner)
+	})
+
+	t.Run("target user does not exist", func(t *testing.T) {
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "missinguser")
+		err := EnsureSpaceMember(userCtx(ctx, membershipManagerID), req)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "target user does not exist")
+	})
+
+	t.Run("contact already bound to another user", func(t *testing.T) {
+		params := newMembershipWorkerParams(membershipContactID)
+		params.Contact.Data.UserID = "userA"
+		contactBrief := &briefs4contactus.ContactBrief{}
+		params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+		err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "contact is already bound to another user")
+	})
+
+	t.Run("contact brief already bound to another user", func(t *testing.T) {
+		params := newMembershipWorkerParams(membershipContactID)
+		contactBrief := &briefs4contactus.ContactBrief{}
+		contactBrief.UserID = "userA"
+		params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+		err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "contact brief is already bound to another user")
+	})
+
+	t.Run("user already represented by another contact", func(t *testing.T) {
+		params := newMembershipWorkerParams(membershipContactID)
+		contactBrief := &briefs4contactus.ContactBrief{}
+		params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+		otherBrief := &briefs4contactus.ContactBrief{}
+		otherBrief.UserID = "userB"
+		params.SpaceModuleEntry.Data.AddContact("other_contact", otherBrief)
+
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+		err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "user is already represented by another contact")
+	})
+
+	t.Run("user space brief points to another contact", func(t *testing.T) {
+		params := newMembershipWorkerParams(membershipContactID)
+		contactBrief := &briefs4contactus.ContactBrief{}
+		params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+
+		tx := mockTxForEnsure{
+			modifyUser: func(user *dbo4userus.UserDbo) {
+				user.SetSpaceBrief(testSpaceID, &dbo4userus.UserSpaceBrief{
+					UserContactID: "different_contact",
+				})
+			},
+		}
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+		err := ensureSpaceMemberTx(ctx, tx, params, req, membershipManagerID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "user's space brief points to another contact")
+	})
+
+	t.Run("target user invalid after adding membership", func(t *testing.T) {
+		params := newMembershipWorkerParams(membershipContactID)
+		contactBrief := &briefs4contactus.ContactBrief{}
+		params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+
+		tx := mockTxForEnsure{
+			modifyUser: func(user *dbo4userus.UserDbo) {
+				// Setting Type = "" makes user.Validate() fail
+				user.Type = ""
+			},
+		}
+		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+		err := ensureSpaceMemberTx(ctx, tx, params, req, membershipManagerID)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "target user is invalid after adding space membership")
+	})
+}
+
+func newMembershipWorkerParams(contactID string) *dal4contactus.ContactWorkerParams {
+	moduleParams := dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(membershipManagerID), testSpaceID)
+	moduleParams.Space.Data.Type = coretypes.SpaceTypeFamily
+	moduleParams.Space.Data.UserIDs = []string{membershipManagerID}
+	managerBrief := &briefs4contactus.ContactBrief{}
+	managerBrief.UserID = membershipManagerID
+	managerBrief.Roles = []string{const4contactus.SpaceMemberRoleOwner}
+	moduleParams.SpaceModuleEntry.Data.AddContact("managercontact", managerBrief)
+	return dal4contactus.NewContactWorkerParams(moduleParams, contactID)
+}
+
+type mockTxForEnsure struct {
+	dal.ReadwriteTransaction
+	modifyUser func(user *dbo4userus.UserDbo)
+}
+
+func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) error {
+	for _, r := range records {
+		r.SetError(record.ErrNoError)
+		if u, ok := r.Data().(*dbo4userus.UserDbo); ok {
+			u.Type = briefs4contactus.ContactTypePerson
+			u.Status = dbmodels.StatusActive
+			u.Gender = dbmodels.GenderUnknown
+			u.AgeGroup = dbmodels.AgeGroupAdult
+			u.Names = &person.NameFields{FirstName: "User"}
+			u.CountryID = with.UnknownCountryID
+			u.Created = dbmodels.CreatedInfo{Client: dbmodels.RemoteClientInfo{HostOrApp: "test"}}
+			if m.modifyUser != nil {
+				m.modifyUser(u)
+			}
+		}
+	}
+	return nil
+}

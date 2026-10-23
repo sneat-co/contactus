@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -39,22 +40,32 @@ jobs:
             backend:
               - 'backend/**'
 
-  contactus_convo_coverage:
-    name: Contactus conversation adapter coverage
+  backend_coverage:
+    name: 100% backend statement coverage
     runs-on: ubuntu-latest
     env:
       GOPRIVATE: github.com/sneat-co
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - name: Authenticate private Go modules
         env:
           GH_TOKEN: ${{ secrets.SNEAT_CI_READWRITE_TOKEN }}
         run: git config --global url."https://x-access-token:${GH_TOKEN}@github.com/".insteadOf "https://github.com/"
-      - name: Enforce focused coverage floor
-        run: scripts/check-contactus-convo-coverage.sh
+      - name: Enforce 100% statement coverage
+        run: |
+          go test -race -count=1 -coverprofile=cover.out ./...
+          awk 'NR>1 && $NF==0 {print; bad=1} END{exit bad}' cover.out
+      - name: Verify module files are tidy
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum
 
   # Backend and frontend run in parallel via shared reusable workflows.
   # The backend uses strongo/cicd (same as sneat-go) because it depends
@@ -67,7 +78,7 @@ jobs:
   # this job passed disable-version-bumping: true, so no tag was ever cut and
   # every backend/vX.Y.Z through backend/v0.3.1 was tagged by hand.
   backend:
-    needs: [contactus_convo_coverage, changes]
+    needs: [backend_coverage, changes]
     uses: strongo/cicd/.github/workflows/workflow.yml@main
     permissions:
       contents: write
@@ -85,7 +96,7 @@ jobs:
       # backend/. A frontend-only, spec-only or CI-only push to main still
       # runs the full Go CI above but must not stamp a version: the Go module
       # bytes are identical, so a new tag would be pure noise for consumers.
-      disable-version-bumping: ${{ needs.changes.outputs.backend != 'true' }}
+      disable-version-bumping: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend != 'true' }}
 
   # REQ peer-range-no-exact-pins: no published libs/**/package.json may
   # declare a bare exact @sneat/* peer/dependency. @nx/angular:package
@@ -100,6 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node frontend/tools/peer-range-guard/check.mjs
+      - run: node --test frontend/tools/verify-release-candidate.test.mjs
 
   frontend:
     uses: sneat-co/cicd/.github/workflows/nx-ci.yml@main

@@ -33,3 +33,11 @@ func TestGetContactBriefs_nonMemberIsRejected(t *testing.T) {
 		t.Errorf("GetContactBriefs() error = %q, want it to mention 'not a member'", err.Error())
 	}
 }
+
+func TestGetContactBriefs_invalidRequest(t *testing.T) {
+	ctx, _ := newTestDBWithSpace(t, testUserID)
+	_, err := GetContactBriefs(userCtx(ctx, testUserID), dto4spaceus.SpaceRequest{})
+	if err == nil {
+		t.Fatal("GetContactBriefs() expected error for invalid request, got nil")
+	}
+}

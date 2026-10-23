@@ -418,4 +418,24 @@ func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
 		require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID),
 			const4contactus.SpaceMemberRoleMember)
 	})
+
+	t.Run("invalid request fails validation", func(t *testing.T) {
+		ctx, _ := newArchiveFixture(t)
+		err := ArchiveContact(userCtx(ctx, roleGateMemberUserID), dto4contactus.ContactRequest{})
+		require.Error(t, err)
+	})
+
+	t.Run("get records failure returns error", func(t *testing.T) {
+		ctx, db := newArchiveFixture(t)
+		errDB := failOnSecondGetMultiDB{DB: db}
+		errCtx := userCtx(facade.WithSneatDB(ctx, errDB), roleGateOwnerUserID)
+		err := ArchiveContact(errCtx, archiveRequest(roleGateMemberContactID))
+		require.Error(t, err)
+	})
+
+	t.Run("removeContactRoles with missing contact brief returns early", func(t *testing.T) {
+		moduleParams := dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext("user1"), "space1")
+		params := dal4contactus.NewContactWorkerParams(moduleParams, "c999")
+		removeContactRoles(params)
+	})
 }

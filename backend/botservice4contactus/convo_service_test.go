@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	dalrecord "github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -128,4 +129,67 @@ func newTestContext(t *testing.T) (facade.ContextWithUser, dal.DB) {
 		t.Fatalf("seed Contactus data: %v", err)
 	}
 	return facade.NewContextWithUserID(facade.WithSneatDB(context.Background(), db), testUserID), db
+}
+
+func TestConvoServiceMoreBranches(t *testing.T) {
+	ctx, db := newTestContext(t)
+	service := New()
+
+	// 1. Single name (no space)
+	c1, err := service.CreateContact(ctx, contract4contactus.CreateContactRequest{
+		SpaceID: string(testSpaceID),
+		Name:    "Alice",
+	})
+	if err != nil {
+		t.Fatalf("CreateContact single name: %v", err)
+	}
+	if c1.Name != "Alice" {
+		t.Fatalf("expected Alice, got %q", c1.Name)
+	}
+
+	// 2. CreateContact error (space not found)
+	_, err = service.CreateContact(ctx, contract4contactus.CreateContactRequest{
+		SpaceID: "nonexistent_space",
+		Name:    "Bob",
+	})
+	if err == nil {
+		t.Fatal("expected error for nonexistent space")
+	}
+
+	// 3. contactName(nil)
+	if n := contactName(nil); n != "" {
+		t.Fatalf("expected empty string for nil name, got %q", n)
+	}
+
+	// 4. ListContacts error (space not found)
+	_, err = service.ListContacts(ctx, "nonexistent_space")
+	if err == nil {
+		t.Fatal("expected error for nonexistent space in ListContacts")
+	}
+
+	// 5. ListContacts with nil brief in module space
+	err = db.RunReadwriteTransaction(context.Background(), func(c context.Context, tx dal.ReadwriteTransaction) error {
+		type unvalidatedSpaceDbo struct {
+			Contacts map[string]*briefs4contactus.ContactBrief `firestore:"contacts"`
+		}
+		mod := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+		raw := dalrecord.NewDataWithID(mod.ID, mod.Key, &unvalidatedSpaceDbo{
+			Contacts: map[string]*briefs4contactus.ContactBrief{
+				"null_brief": nil,
+			},
+		})
+		return tx.Set(c, raw.Record)
+	})
+	if err != nil {
+		t.Fatalf("insert nil brief: %v", err)
+	}
+	list, err := service.ListContacts(ctx, string(testSpaceID))
+	if err != nil {
+		t.Fatalf("ListContacts with nil brief: %v", err)
+	}
+	for _, c := range list {
+		if c.ID == "null_brief" {
+			t.Fatal("expected null_brief to be skipped")
+		}
+	}
 }
