@@ -5,40 +5,41 @@ go 1.26.0
 toolchain go1.27.3
 
 require (
-	github.com/dal-go/dalgo v0.79.4
+	github.com/dal-go/dalgo v0.95.1
 	github.com/sneat-co/sneat-core-modules v0.74.0
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.10
-	github.com/sneat-co/sneat-ext-contracts/media v0.1.1
-	github.com/sneat-co/sneat-go-core v0.69.1
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.12
+	github.com/sneat-co/sneat-ext-contracts/media v0.1.2
+	github.com/sneat-co/sneat-go-core v0.72.0
 	github.com/stretchr/testify v1.12.1
-	github.com/strongo/delaying v0.2.6
-	github.com/strongo/logus v0.4.4
-	github.com/strongo/slice v0.3.10
-	github.com/strongo/strongoapp v0.31.58
-	github.com/strongo/validation v0.0.13
+	github.com/strongo/delaying v0.2.10
+	github.com/strongo/logus v0.4.8
+	github.com/strongo/slice v0.3.14
+	github.com/strongo/strongoapp v0.31.71
+	github.com/strongo/validation v0.0.16
 	go.uber.org/mock v0.6.0
 )
 
 require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.41.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
+	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
 require (
-	github.com/RoaringBitmap/roaring/v2 v2.27.0 // indirect
+	github.com/RoaringBitmap/roaring/v2 v2.29.0 // indirect
 	github.com/alexsergivan/transliterator v1.0.1 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.1 // indirect
-	github.com/crediterra/money v0.4.0 // indirect
+	github.com/crediterra/money v0.4.2 // indirect
 	github.com/dal-go/record v0.1.5
 	github.com/gosimple/slug v1.15.0 // indirect
 	github.com/gosimple/unidecode v1.0.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/sneat-co/sneat-translations v0.10.6 // indirect
-	github.com/strongo/analytics v0.2.8 // indirect
+	github.com/strongo/analytics v0.2.10 // indirect
 	github.com/strongo/decimal v0.1.2 // indirect
 	github.com/strongo/i18n v0.8.20 // indirect
-	github.com/strongo/random v0.0.2 // indirect
+	github.com/strongo/random v0.0.3 // indirect
 	golang.org/x/crypto v0.56.0 // indirect
 )
