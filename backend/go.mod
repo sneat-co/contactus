@@ -31,7 +31,7 @@ require (
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/bots-go-framework/bots-fw-store v0.14.1 // indirect
 	github.com/crediterra/money v0.4.0 // indirect
-	github.com/dal-go/record v0.1.3
+	github.com/dal-go/record v0.1.5
 	github.com/gosimple/slug v1.15.0 // indirect
 	github.com/gosimple/unidecode v1.0.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
