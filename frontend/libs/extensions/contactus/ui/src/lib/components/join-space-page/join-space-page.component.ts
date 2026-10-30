@@ -71,9 +71,11 @@ const INVITE_TOO_MANY_ATTEMPTS: IInviteLoadError = {
     'This invite was locked after too many wrong PINs. Please ask for a new invite.',
   retryable: false,
 };
+// Neutral on purpose: this library is shared, and neither the refusal nor
+// join_info says which product's gate applied.
 const INVITE_GATED: IInviteLoadError = {
-  title: 'Open this invite in DataTug',
-  message: 'This invite can only be accepted in DataTug.',
+  title: 'Open this invite in the app it was sent from',
+  message: 'This invite can only be accepted there.',
   retryable: false,
 };
 

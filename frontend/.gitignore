@@ -28,6 +28,7 @@ node_modules
 /.sass-cache
 /connect.lock
 /coverage
+/libs/extensions/contactus/ui/coverage/
 /libpeerconnection.log
 npm-debug.log
 yarn-error.log

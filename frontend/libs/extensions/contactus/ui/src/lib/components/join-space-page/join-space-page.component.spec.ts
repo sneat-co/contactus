@@ -252,7 +252,7 @@ describe('JoinSpacePageComponent', () => {
       'forbidden: invite_attempts_exceeded: too many wrong PINs for this invite, ask for a new invite',
       'Too many attempts',
     ],
-    [GATED.error.error.message, 'Open this invite in DataTug'],
+    [GATED.error.error.message, 'Open this invite in the app it was sent from'],
   ])('explains the 403 "%s" without a retry', (message, title) => {
     const { component: c } = setup(() =>
       throwError(() => apiError(403, message)),
@@ -295,7 +295,7 @@ describe('JoinSpacePageComponent', () => {
 
   // join_info describes a gated invite; only accepting it is refused, and the
   // raw message used to land on the page.
-  it('shows the DataTug hint when accepting is refused as gated', () => {
+  it('sends the invitee to the issuing app when accepting is refused as gated', () => {
     const { component: c, post: apiPost } = setup(() => of(joinInfo()));
     apiPost
       .mockReturnValueOnce(of({}))
@@ -304,7 +304,10 @@ describe('JoinSpacePageComponent', () => {
     c.join();
 
     expect(c.$joinError()).toBeUndefined();
-    expect(c.$loadError().title).toBe('Open this invite in DataTug');
+    expect(c.$loadError().title).toBe(
+      'Open this invite in the app it was sent from',
+    );
+    expect(JSON.stringify(c.$loadError())).not.toContain('DataTug');
   });
 
   it('keeps the invite and shows the message for any other join failure', () => {
