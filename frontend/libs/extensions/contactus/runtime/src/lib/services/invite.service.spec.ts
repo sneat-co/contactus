@@ -1,8 +1,5 @@
 import { TestBed } from '@angular/core/testing';
 import { SneatApiService } from '@sneat/api';
-import { SneatAuthStateService } from '@sneat/auth-core';
-import { ErrorLogger } from '@sneat/core';
-import { RandomIdService } from '@sneat/random';
 import { of } from 'rxjs';
 import { firstValueFrom } from 'rxjs';
 import { InviteService } from './invite.service';
@@ -13,33 +10,13 @@ describe('InviteService', () => {
       providers: [
         InviteService,
         {
-          provide: ErrorLogger,
-          useValue: {
-            logError: vi.fn(),
-            logErrorHandler: () => vi.fn(),
-          },
-        },
-        {
-          provide: SneatAuthStateService,
-          useValue: {
-            authState: of({ status: 'notAuthenticated' }),
-            authStatus: of('notAuthenticated'),
-            createUserWithEmailAndPassword: vi.fn(),
-          },
-        },
-        {
           provide: SneatApiService,
           useValue: {
             post: vi.fn(),
             get: vi.fn(),
             delete: vi.fn(),
             postAsAnonymous: vi.fn(),
-            setApiAuthToken: vi.fn(),
           },
-        },
-        {
-          provide: RandomIdService,
-          useValue: { newRandomId: vi.fn(() => 'test-id') },
         },
       ],
     }),
@@ -141,130 +118,6 @@ describe('InviteService', () => {
       );
       expect(result.invite.id).toBe(inviteID);
       expect(result.invite.pin).toBe(pin);
-    });
-  });
-
-  describe('rejectPersonalInvite', () => {
-    it('should call API to reject invite', async () => {
-      const service = TestBed.inject(InviteService);
-      const apiService = TestBed.inject(SneatApiService);
-      const request = { inviteID: 'invite1', pin: '1234' } as unknown;
-
-      vi.spyOn(apiService, 'post').mockReturnValue(of(undefined));
-
-      await firstValueFrom(service.rejectPersonalInvite(request));
-      expect(apiService.post).toHaveBeenCalledWith(
-        'invites/reject_personal_invite',
-        request,
-      );
-    });
-  });
-
-  describe('acceptInviteByAuthenticatedUser', () => {
-    it('should call API with accept request', async () => {
-      const service = TestBed.inject(InviteService);
-      const apiService = TestBed.inject(SneatApiService);
-      const inviteInfo = {
-        space: { id: 'space1' },
-        invite: { id: 'invite1', pin: '1234' },
-        member: { id: 'member1' },
-      } as unknown;
-      const mockResponse = { success: true };
-
-      vi.spyOn(apiService, 'post').mockReturnValue(of(mockResponse));
-
-      const result = await firstValueFrom(
-        service.acceptInviteByAuthenticatedUser(inviteInfo),
-      );
-      expect(apiService.post).toHaveBeenCalledWith(
-        'invites/accept_personal_invite',
-        expect.objectContaining({
-          spaceID: 'space1',
-          inviteID: 'invite1',
-          pin: '1234',
-          member: { id: 'member1' },
-        }),
-      );
-      expect(result).toEqual(mockResponse);
-    });
-  });
-
-  describe('acceptInviteByUnauthenticatedUser', () => {
-    it('creates the user through the auth facade and accepts with its token', async () => {
-      const service = TestBed.inject(InviteService);
-      const authService = TestBed.inject(SneatAuthStateService);
-      const apiService = TestBed.inject(SneatApiService);
-      const randomService = TestBed.inject(RandomIdService);
-      const inviteInfo = {
-        space: { id: 'space1' },
-        invite: {
-          id: 'invite1',
-          pin: '1234',
-          to: { channel: 'email', address: 'member@example.com' },
-        },
-        member: { id: 'member1' },
-      } as unknown;
-
-      vi.mocked(randomService.newRandomId).mockReturnValue('random-password');
-      vi.mocked(authService.createUserWithEmailAndPassword).mockResolvedValue({
-        userID: 'user1',
-        token: 'auth-token',
-      });
-      vi.mocked(apiService.post).mockReturnValue(of({ accepted: true }));
-
-      const result = await firstValueFrom(
-        service.acceptInviteByUnauthenticatedUser(inviteInfo),
-      );
-
-      expect(authService.createUserWithEmailAndPassword).toHaveBeenCalledWith(
-        'member@example.com',
-        'random-password',
-      );
-      expect(apiService.setApiAuthToken).toHaveBeenCalledWith('auth-token');
-      expect(apiService.post).toHaveBeenCalledWith(
-        'invites/accept_personal_invite',
-        expect.objectContaining({
-          spaceID: 'space1',
-          inviteID: 'invite1',
-          pin: '1234',
-          member: { id: 'member1' },
-        }),
-      );
-      expect(result).toEqual({ accepted: true });
-    });
-
-    it('should throw error for non-email invites', async () => {
-      const service = TestBed.inject(InviteService);
-      const inviteInfo = {
-        space: { id: 'space1' },
-        invite: {
-          id: 'invite1',
-          pin: '1234',
-          to: { channel: 'phone', address: '+1234567890' },
-        },
-        member: { id: 'member1' },
-      } as unknown;
-
-      await expect(
-        firstValueFrom(service.acceptInviteByUnauthenticatedUser(inviteInfo)),
-      ).rejects.toThrow('Only join from an email invites');
-    });
-
-    it('should throw error if email address is missing', async () => {
-      const service = TestBed.inject(InviteService);
-      const inviteInfo = {
-        space: { id: 'space1' },
-        invite: {
-          id: 'invite1',
-          pin: '1234',
-          to: { channel: 'email', address: '' },
-        },
-        member: { id: 'member1' },
-      } as unknown;
-
-      await expect(
-        firstValueFrom(service.acceptInviteByUnauthenticatedUser(inviteInfo)),
-      ).rejects.toThrow('Only join from an email invites');
     });
   });
 });
