@@ -1,4 +1,9 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Directive, forwardRef } from '@angular/core';
+import {
+  ControlValueAccessor,
+  FormsModule,
+  NG_VALUE_ACCESSOR,
+} from '@angular/forms';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SneatApiService } from '@sneat/api';
@@ -9,15 +14,41 @@ import { HttpErrorResponse } from '@angular/common/http';
 
 import { JoinSpacePageComponent } from './join-space-page.component';
 
+// Stands in for Ionic's value accessor, so the real template's ngModel works
+// on the stubbed ion-input.
+@Directive({
+  selector: 'ion-input',
+  providers: [
+    {
+      provide: NG_VALUE_ACCESSOR,
+      useExisting: forwardRef(() => IonInputStubDirective),
+      multi: true,
+    },
+  ],
+})
+class IonInputStubDirective implements ControlValueAccessor {
+  writeValue(): void {
+    // nothing to render in a stub
+  }
+  registerOnChange(): void {
+    // the specs do not type into the form
+  }
+  registerOnTouched(): void {
+    // the specs do not type into the form
+  }
+}
+
 // The invitee's very first screen. Its failure mode is not a crash but a
 // SILENT one: with nothing to render it shows "Loading your invite…" and never
 // stops, so these specs pin what happens when the invite cannot be loaded.
 describe('JoinSpacePageComponent', () => {
   const post = vi.fn();
   const navigate = vi.fn();
+  const navigateByUrl = vi.fn();
   beforeEach(() => {
     post.mockReset();
     navigate.mockReset();
+    navigateByUrl.mockReset();
   });
 
   const setup = (
@@ -25,9 +56,10 @@ describe('JoinSpacePageComponent', () => {
     fragment = 'pin=1234',
     authUser: unknown = null,
     realTemplate = false,
+    authStatus = 'notAuthenticated',
   ) => {
     const authState = {
-      authStatus: of('notAuthenticated'),
+      authStatus: of(authStatus),
       authUser: of(authUser),
       createUserWithEmailAndPassword: vi.fn().mockResolvedValue({
         userID: 'new-user',
@@ -42,7 +74,7 @@ describe('JoinSpacePageComponent', () => {
       imports: [JoinSpacePageComponent],
       providers: [
         { provide: APP_INFO, useValue: { appTitle: 'Test App' } },
-        { provide: Router, useValue: { navigate } },
+        { provide: Router, useValue: { navigate, navigateByUrl } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -64,7 +96,11 @@ describe('JoinSpacePageComponent', () => {
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     }).overrideComponent(JoinSpacePageComponent, {
       set: realTemplate
-        ? { imports: [], providers: [] }
+        ? {
+            imports: [FormsModule, IonInputStubDirective],
+            providers: [],
+            schemas: [CUSTOM_ELEMENTS_SCHEMA],
+          }
         : { imports: [], template: '', providers: [] },
     });
     const fixture = TestBed.createComponent(JoinSpacePageComponent);
@@ -358,12 +394,13 @@ describe('JoinSpacePageComponent', () => {
       const { component: c } = setup(() => of(joinInfo('accepted')));
       expect(c.$info()).toBeUndefined();
       expect(c.$loadError()).toEqual({
-        title: 'You already accepted this invite',
-        message: expect.any(String),
+        title: 'This invite has already been accepted',
+        message: 'If it was you, open the space.',
         retryable: false,
         action: {
           label: 'Open A team',
           commands: ['space', 'team', 's1'],
+          requiresSignIn: true,
         },
       });
     });
@@ -500,7 +537,7 @@ describe('JoinSpacePageComponent', () => {
       expect(button(root, 'Try again')).toBeUndefined();
     });
 
-    it('renders the action button and follows it', async () => {
+    it('sends a signed-out visitor through sign-in to the space', async () => {
       const lookup = new Subject<unknown>();
       const { fixture } = setup(() => lookup, 'pin=1234', null, true);
       const root: HTMLElement = fixture.nativeElement;
@@ -509,10 +546,66 @@ describe('JoinSpacePageComponent', () => {
       lookup.next(joinInfo('accepted'));
       await fixture.whenStable();
 
-      expect(root.textContent).toContain('You already accepted this invite');
+      expect(root.textContent).toContain(
+        'This invite has already been accepted',
+      );
+      expect(root.textContent).toContain('If it was you, open the space.');
       expect(button(root, 'Try again')).toBeUndefined();
       button(root, 'Open A team')?.click();
+      expect(navigateByUrl).toHaveBeenCalledWith('/login#/space/team/s1');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('opens the space directly for a signed-in member', async () => {
+      const lookup = new Subject<unknown>();
+      const { fixture } = setup(
+        () => lookup,
+        'pin=1234',
+        { email: 'member@example.com' },
+        true,
+        'authenticated',
+      );
+      const root: HTMLElement = fixture.nativeElement;
+      await fixture.whenStable();
+
+      lookup.next(joinInfo('accepted'));
+      await fixture.whenStable();
+
+      button(root, 'Open A team')?.click();
       expect(navigate).toHaveBeenCalledWith(['space', 'team', 's1']);
+      expect(navigateByUrl).not.toHaveBeenCalled();
+    });
+
+    it('renders the Join button and a failure to join for a signed-in invitee', async () => {
+      const lookup = new Subject<unknown>();
+      const { fixture, post: apiPost } = setup(
+        () => lookup,
+        'pin=1234',
+        { email: 'member@example.com' },
+        true,
+        'authenticated',
+      );
+      const root: HTMLElement = fixture.nativeElement;
+      await fixture.whenStable();
+
+      lookup.next(joinInfo());
+      await fixture.whenStable();
+      expect(root.textContent).toContain('Signed in as member@example.com');
+      expect(root.querySelector('ion-input')).toBeNull();
+
+      const claim = new Subject<unknown>();
+      apiPost.mockReturnValueOnce(of({})).mockReturnValueOnce(claim);
+      button(root, 'Join A team')?.click();
+      await fixture.whenStable();
+      expect(apiPost).toHaveBeenCalledTimes(2);
+
+      claim.error(apiError(500, 'failed to update space record'));
+      await fixture.whenStable();
+      expect(root.textContent).toContain(
+        'We could not join you. Please try again.',
+      );
+      expect(root.textContent).not.toContain('failed to update space record');
+      expect(button(root, 'Join A team')).toBeDefined();
     });
 
     it('renders the app-root action for invite_unavailable', async () => {

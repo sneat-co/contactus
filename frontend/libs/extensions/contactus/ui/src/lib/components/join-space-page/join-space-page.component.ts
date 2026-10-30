@@ -26,7 +26,7 @@ import {
   IonToolbar,
 } from '@ionic/angular';
 import { SneatApiService } from '@sneat/api';
-import { SneatAuthStateService } from '@sneat/auth-core';
+import { loginRedirectPath, SneatAuthStateService } from '@sneat/auth-core';
 import { APP_INFO } from '@sneat/core';
 import { switchMap } from 'rxjs/operators';
 
@@ -51,7 +51,10 @@ const UNAVAILABLE =
 
 interface IInviteAction {
   readonly label: string;
-  readonly commands: readonly unknown[];
+  readonly commands: readonly string[];
+  // Space routes are not guarded in every host, so a signed-out visitor is sent
+  // through sign-in instead of landing on a page they cannot use.
+  readonly requiresSignIn?: boolean;
 }
 
 interface IInviteLoadError {
@@ -117,6 +120,7 @@ const FINISHED_INVITE_STATUSES: readonly (string | undefined)[] = [
 const openSpaceAction = (info: IJoinInfo): IInviteAction => ({
   label: `Open ${info.space.title || 'space'}`,
   commands: ['space', info.space.type, info.spaceID],
+  requiresSignIn: true,
 });
 
 function apiErrorStatus(error: unknown): unknown {
@@ -322,10 +326,12 @@ export class JoinSpacePageComponent {
           if (!info?.spaceID) {
             this.$loadError.set(INVITE_NOT_FOUND);
           } else if (info.invite?.status === 'accepted') {
-            // Reopening your own link, which joining used to absorb as a no-op.
+            // Usually the invitee reopening their link, which joining used to
+            // absorb as a no-op. A forwarded link reads the same, so the copy
+            // does not assume who this is.
             this.$loadError.set({
-              title: 'You already accepted this invite',
-              message: 'Your space is ready.',
+              title: 'This invite has already been accepted',
+              message: 'If it was you, open the space.',
               retryable: false,
               action: openSpaceAction(info),
             });
@@ -340,6 +346,11 @@ export class JoinSpacePageComponent {
   }
 
   protected takeAction(action: IInviteAction): void {
+    if (action.requiresSignIn && !this.isAuthenticated()) {
+      const path = action.commands.map(encodeURIComponent).join('/');
+      void this.router.navigateByUrl(loginRedirectPath(`/${path}`));
+      return;
+    }
     void this.router.navigate([...action.commands]);
   }
 
