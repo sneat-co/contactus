@@ -19,6 +19,11 @@
               Try again
             </ion-button>
           }
+          @if (loadError.action; as action) {
+            <ion-button expand="block" (click)="takeAction(action)">
+              {{ action.label }}
+            </ion-button>
+          }
         </ion-card-content>
       </ion-card>
     } @else if ($info(); as info) {
@@ -69,7 +74,9 @@
                 label="Password"
                 labelPlacement="stacked"
                 type="password"
-                [autocomplete]="signUpMode() ? 'new-password' : 'current-password'"
+                [autocomplete]="
+                  signUpMode() ? 'new-password' : 'current-password'
+                "
                 [(ngModel)]="password"
               />
             </ion-item>

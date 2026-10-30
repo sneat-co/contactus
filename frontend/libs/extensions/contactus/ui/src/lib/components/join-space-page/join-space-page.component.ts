@@ -49,10 +49,16 @@ const NOT_FOUND =
 const UNAVAILABLE =
   'We could not load this invite right now. Check your connection and try again.';
 
+interface IInviteAction {
+  readonly label: string;
+  readonly commands: readonly unknown[];
+}
+
 interface IInviteLoadError {
   readonly title: string;
   readonly message: string;
   readonly retryable: boolean;
+  readonly action?: IInviteAction;
 }
 
 const INVITE_NOT_FOUND: IInviteLoadError = {
@@ -64,6 +70,15 @@ const INVITE_NO_LONGER_VALID: IInviteLoadError = {
   title: 'This invite is no longer valid',
   message: 'Please ask for a new invite.',
   retryable: false,
+};
+// invite_unavailable covers an invite the invitee accepted earlier too, and it
+// carries no spaceID to link to.
+const INVITE_UNAVAILABLE: IInviteLoadError = {
+  title: 'This invite is no longer valid',
+  message:
+    'If you already joined, open it from your spaces. Otherwise, ask for a new invite.',
+  retryable: false,
+  action: { label: 'Go to my spaces', commands: ['/'] },
 };
 const INVITE_TOO_MANY_ATTEMPTS: IInviteLoadError = {
   title: 'Too many attempts',
@@ -78,15 +93,37 @@ const INVITE_GATED: IInviteLoadError = {
   message: 'This invite can only be accepted there.',
   retryable: false,
 };
+const INVITE_NOT_ACCEPTED: IInviteLoadError = {
+  title: 'We could not accept this invite',
+  message: 'This link may be out of date. Please ask for a new invite.',
+  retryable: false,
+};
+const INVITE_NOT_FOR_THIS_ACCOUNT: IInviteLoadError = {
+  title: 'You can not join with this invite',
+  message:
+    'It may belong to someone else. Ask the person who invited you to send a new one.',
+  retryable: false,
+};
 
 // join_info described finished invites with a 200 before invite_unavailable
-// existed, so the status has to be read as well as the error codes.
+// existed, so the status has to be read as well as the error codes. `accepted`
+// is not here: that invitee is a member, so it gets a way into the space.
 const FINISHED_INVITE_STATUSES: readonly (string | undefined)[] = [
-  'accepted',
   'declined',
   'revoked',
   'expired',
 ];
+
+const openSpaceAction = (info: IJoinInfo): IInviteAction => ({
+  label: `Open ${info.space.title || 'space'}`,
+  commands: ['space', info.space.type, info.spaceID],
+});
+
+function apiErrorStatus(error: unknown): unknown {
+  return typeof error === 'object' && error !== null && 'status' in error
+    ? (error as { status?: unknown }).status
+    : undefined;
+}
 
 function apiErrorMessage(error: unknown): string {
   const e = error as { error?: { error?: { message?: unknown } } } | null;
@@ -94,11 +131,13 @@ function apiErrorMessage(error: unknown): string {
   return typeof message === 'string' ? message : '';
 }
 
-// A refusal that will repeat whatever the invitee does, or undefined for any
-// other failure. The codes follow "forbidden: " in the message, so they are
-// searched for, not expected at its start. The plain sentences are what the
-// accept route answers for a finished invite.
-function terminalInviteError(error: unknown): IInviteLoadError | undefined {
+// The stable refusal codes. They follow "forbidden: " in the message, so they
+// are searched for, but only on a 403: other statuses can echo the caller's
+// inviteID, and a link with ?id=invite_gated must not read as a gated invite.
+function inviteRefusalByCode(error: unknown): IInviteLoadError | undefined {
+  if (apiErrorStatus(error) !== 403) {
+    return undefined;
+  }
   const message = apiErrorMessage(error);
   if (message.includes('invite_gated')) {
     return INVITE_GATED;
@@ -106,25 +145,18 @@ function terminalInviteError(error: unknown): IInviteLoadError | undefined {
   if (message.includes('invite_attempts_exceeded')) {
     return INVITE_TOO_MANY_ATTEMPTS;
   }
-  if (
-    /invite_unavailable|invite is revoked|invite is expired|invite is already accepted/.test(
-      message,
-    )
-  ) {
-    return INVITE_NO_LONGER_VALID;
+  if (message.includes('invite_unavailable')) {
+    return INVITE_UNAVAILABLE;
   }
   return undefined;
 }
 
 function inviteLoadError(error: unknown): IInviteLoadError {
-  const terminal = terminalInviteError(error);
-  if (terminal) {
-    return terminal;
+  const refusal = inviteRefusalByCode(error);
+  if (refusal) {
+    return refusal;
   }
-  const status =
-    typeof error === 'object' && error !== null && 'status' in error
-      ? (error as { status?: unknown }).status
-      : undefined;
+  const status = apiErrorStatus(error);
   // 400 is an unknown invite ID and a 403 with no code is a wrong PIN. Neither
   // gets better on retry, and retrying a wrong PIN spends the invite's attempts.
   if (status === 400 || status === 403 || status === 404 || status === 410) {
@@ -136,6 +168,42 @@ function inviteLoadError(error: unknown): IInviteLoadError {
     retryable: true,
   };
 }
+
+// What accept_personal_invite's refusals mean to the invitee, or undefined for
+// a failure that may pass, such as a 5xx or a dropped connection. The server's
+// messages are for logs: "forbidden: the claiming user is ..." never reaches
+// the page.
+function inviteAcceptError(
+  error: unknown,
+  info: IJoinInfo,
+): IInviteLoadError | undefined {
+  const refusal = inviteRefusalByCode(error);
+  if (refusal) {
+    return refusal;
+  }
+  const message = apiErrorMessage(error);
+  // Plain errors on the server, so these two arrive as a 500.
+  if (/invite is (revoked|expired)/.test(message)) {
+    return INVITE_NO_LONGER_VALID;
+  }
+  switch (apiErrorStatus(error)) {
+    case 400:
+      return INVITE_NOT_ACCEPTED;
+    case 403:
+      return message.includes('already represented')
+        ? {
+            title: 'You are already in this space',
+            message: 'Your account is already a member here.',
+            retryable: false,
+            action: openSpaceAction(info),
+          }
+        : INVITE_NOT_FOR_THIS_ACCOUNT;
+    default:
+      return undefined;
+  }
+}
+
+const JOIN_FAILED = 'We could not join you. Please try again.';
 
 /**
  * The landing for an invite link: /join/:spaceType?id=<inviteID>#pin=<pin>.
@@ -253,6 +321,14 @@ export class JoinSpacePageComponent {
         next: (info) => {
           if (!info?.spaceID) {
             this.$loadError.set(INVITE_NOT_FOUND);
+          } else if (info.invite?.status === 'accepted') {
+            // Reopening your own link, which joining used to absorb as a no-op.
+            this.$loadError.set({
+              title: 'You already accepted this invite',
+              message: 'Your space is ready.',
+              retryable: false,
+              action: openSpaceAction(info),
+            });
           } else if (FINISHED_INVITE_STATUSES.includes(info.invite?.status)) {
             this.$loadError.set(INVITE_NO_LONGER_VALID);
           } else {
@@ -261,6 +337,10 @@ export class JoinSpacePageComponent {
         },
         error: (error: unknown) => this.$loadError.set(inviteLoadError(error)),
       });
+  }
+
+  protected takeAction(action: IInviteAction): void {
+    void this.router.navigate([...action.commands]);
   }
 
   protected signInWithGoogle(): void {
@@ -295,6 +375,8 @@ export class JoinSpacePageComponent {
     this.$joining.set(true);
     this.$joinError.set(undefined);
     const user = this.authUser();
+    // A refusal only speaks about the invite once the claim itself was sent.
+    let claimSent = false;
     this.api
       // A brand-new invitee has no users/{uid} record yet, and joining runs a
       // user worker that requires one. init_user_record is idempotent
@@ -302,24 +384,37 @@ export class JoinSpacePageComponent {
       // account from the verified token, and Firebase reports providerId
       // "firebase" for an account with several linked providers, which the
       // endpoint rejects with 400.
-      .post('users/init_user_record', {
-        email: user?.email || undefined,
-        emailIsVerified: user?.emailVerified ?? false,
-        names: user?.displayName ? { fullName: user.displayName } : undefined,
-      })
+      //
+      // Both calls refresh a stale token and retry once on a 401. Both are safe
+      // to repeat: a 401 is answered before anything is written, and neither
+      // the record nor a claim at the same status changes twice.
+      .post(
+        'users/init_user_record',
+        {
+          email: user?.email || undefined,
+          emailIsVerified: user?.emailVerified ?? false,
+          names: user?.displayName ? { fullName: user.displayName } : undefined,
+        },
+        { retryUnauthorizedOnce: true },
+      )
       .pipe(
-        switchMap(() =>
+        switchMap(() => {
+          claimSent = true;
           // accept_personal_invite is the CLAIM path: it links the invitee's
           // account to the invite's member contact (roles included) and adds
           // them to the space. space/join_space is a members-only operation
           // and 401s for the invitee.
-          this.api.post('invites/accept_personal_invite', {
-            spaceID: info.spaceID,
-            inviteID: this.inviteID,
-            pin: this.pin,
-            operation: 'accept',
-          }),
-        ),
+          return this.api.post(
+            'invites/accept_personal_invite',
+            {
+              spaceID: info.spaceID,
+              inviteID: this.inviteID,
+              pin: this.pin,
+              operation: 'accept',
+            },
+            { retryUnauthorizedOnce: true },
+          );
+        }),
       )
       .subscribe({
         next: () => {
@@ -327,21 +422,12 @@ export class JoinSpacePageComponent {
         },
         error: (err: unknown) => {
           this.$joining.set(false);
-          const terminal = terminalInviteError(err);
-          if (terminal) {
-            this.$loadError.set(terminal);
+          const refusal = claimSent ? inviteAcceptError(err, info) : undefined;
+          if (refusal) {
+            this.$loadError.set(refusal);
             return;
           }
-          const e = err as {
-            error?: { error?: { message?: string }; message?: string };
-            message?: string;
-          };
-          this.$joinError.set(
-            e?.error?.error?.message ||
-              e?.error?.message ||
-              e?.message ||
-              'We could not join you. Please try again.',
-          );
+          this.$joinError.set(JOIN_FAILED);
         },
       });
   }

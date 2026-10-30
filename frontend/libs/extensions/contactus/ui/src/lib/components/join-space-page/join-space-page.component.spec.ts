@@ -14,12 +14,17 @@ import { JoinSpacePageComponent } from './join-space-page.component';
 // stops, so these specs pin what happens when the invite cannot be loaded.
 describe('JoinSpacePageComponent', () => {
   const post = vi.fn();
-  beforeEach(() => post.mockReset());
+  const navigate = vi.fn();
+  beforeEach(() => {
+    post.mockReset();
+    navigate.mockReset();
+  });
 
   const setup = (
     postAsAnonymous: () => unknown,
     fragment = 'pin=1234',
     authUser: unknown = null,
+    realTemplate = false,
   ) => {
     const authState = {
       authStatus: of('notAuthenticated'),
@@ -37,7 +42,7 @@ describe('JoinSpacePageComponent', () => {
       imports: [JoinSpacePageComponent],
       providers: [
         { provide: APP_INFO, useValue: { appTitle: 'Test App' } },
-        { provide: Router, useValue: { navigate: vi.fn() } },
+        { provide: Router, useValue: { navigate } },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -58,12 +63,19 @@ describe('JoinSpacePageComponent', () => {
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     }).overrideComponent(JoinSpacePageComponent, {
-      set: { imports: [], template: '', providers: [] },
+      set: realTemplate
+        ? { imports: [], providers: [] }
+        : { imports: [], template: '', providers: [] },
     });
     const fixture = TestBed.createComponent(JoinSpacePageComponent);
     fixture.detectChanges();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return { component: fixture.componentInstance as any, authState, post };
+    return {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      component: fixture.componentInstance as any,
+      authState,
+      post,
+      fixture,
+    };
   };
 
   it('shows the invite once the API returns one', () => {
@@ -206,16 +218,22 @@ describe('JoinSpacePageComponent', () => {
 
     component.join();
 
-    expect(post).toHaveBeenNthCalledWith(1, 'users/init_user_record', {
-      email: 'member@example.com',
-      emailIsVerified: true,
-      names: { fullName: 'Member One' },
-    });
+    expect(post).toHaveBeenNthCalledWith(
+      1,
+      'users/init_user_record',
+      {
+        email: 'member@example.com',
+        emailIsVerified: true,
+        names: { fullName: 'Member One' },
+      },
+      { retryUnauthorizedOnce: true },
+    );
     expect(post.mock.calls[0][1]).not.toHaveProperty('authProvider');
     expect(post).toHaveBeenNthCalledWith(
       2,
       'invites/accept_personal_invite',
       expect.objectContaining({ inviteID: 'invite-1', operation: 'accept' }),
+      { retryUnauthorizedOnce: true },
     );
   });
 
@@ -275,7 +293,7 @@ describe('JoinSpacePageComponent', () => {
     );
   });
 
-  it.each(['revoked', 'accepted', 'declined', 'expired'])(
+  it.each(['revoked', 'declined', 'expired'])(
     'says a %s invite is no longer valid when the server still answers 200',
     (status) => {
       const { component: c } = setup(() => of(joinInfo(status)));
@@ -310,15 +328,209 @@ describe('JoinSpacePageComponent', () => {
     expect(JSON.stringify(c.$loadError())).not.toContain('DataTug');
   });
 
-  it('keeps the invite and shows the message for any other join failure', () => {
+  it('keeps the invite and hides the server text for a failure that may pass', () => {
     const { component: c, post: apiPost } = setup(() => of(joinInfo()));
     apiPost
       .mockReturnValueOnce(of({}))
-      .mockReturnValueOnce(throwError(() => apiError(500, 'internal error')));
+      .mockReturnValueOnce(
+        throwError(() => apiError(500, 'failed to update space record')),
+      );
 
     c.join();
 
     expect(c.$loadError()).toBeUndefined();
-    expect(c.$joinError()).toBe('internal error');
+    expect(c.$joinError()).toBe('We could not join you. Please try again.');
+  });
+
+  it('does not blame the invite for a refusal of init_user_record', () => {
+    const { component: c, post: apiPost } = setup(() => of(joinInfo()));
+    apiPost.mockReturnValueOnce(throwError(() => apiError(400, 'bad email')));
+
+    c.join();
+
+    expect(c.$loadError()).toBeUndefined();
+    expect(c.$joinError()).toBe('We could not join you. Please try again.');
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a member reopening an accepted link', () => {
+    it('gets a way into the space from a 200 with a spaceID', () => {
+      const { component: c } = setup(() => of(joinInfo('accepted')));
+      expect(c.$info()).toBeUndefined();
+      expect(c.$loadError()).toEqual({
+        title: 'You already accepted this invite',
+        message: expect.any(String),
+        retryable: false,
+        action: {
+          label: 'Open A team',
+          commands: ['space', 'team', 's1'],
+        },
+      });
+    });
+
+    it('copes with the reduced answer for an accepted gated invite', () => {
+      const { component: c } = setup(() =>
+        of({
+          spaceID: 's1',
+          space: { type: 'team' },
+          invite: { status: 'accepted', from: { title: 'Ann' }, to: null },
+          member: null,
+        }),
+      );
+      expect(c.$loadError().action.label).toBe('Open space');
+    });
+
+    it('is pointed at the app root by invite_unavailable, which has no spaceID', () => {
+      const { component: c } = setup(() =>
+        throwError(() =>
+          apiError(
+            403,
+            'forbidden: invite_unavailable: this invite is no longer available',
+          ),
+        ),
+      );
+      expect(c.$loadError().message).toContain('If you already joined');
+      expect(c.$loadError().message).toContain('ask for a new invite');
+      expect(c.$loadError().action.commands).toEqual(['/']);
+    });
+  });
+
+  // join_info echoes the inviteID in its 400 and 500 messages.
+  it.each([
+    [400, 'bad value for field [id]: invite not found by ID: invite_gated'],
+    [
+      500,
+      'failed to get invite record by ID=invite_attempts_exceeded: unavailable',
+    ],
+    [
+      400,
+      'bad value for field [id]: invite not found by ID: invite_unavailable',
+    ],
+  ])('is not fooled by a code in the %s message "%s"', (status, message) => {
+    const { component: c } = setup(() =>
+      throwError(() => apiError(status, message)),
+    );
+    expect(c.$loadError().title).toBe(
+      status === 400 ? 'Invite not found' : 'Invite temporarily unavailable',
+    );
+  });
+
+  describe('when accepting is refused', () => {
+    const accept = (error: unknown) => {
+      const { component: c, post: apiPost } = setup(() => of(joinInfo()));
+      apiPost
+        .mockReturnValueOnce(of({}))
+        .mockReturnValueOnce(throwError(() => error));
+      c.join();
+      return c;
+    };
+
+    it.each([
+      'revoked invite can not be accepted: invite is revoked',
+      'invite is expired: expired at: 2026-10-30',
+    ])('says the invite is no longer valid for the 500 "%s"', (message) => {
+      const c = accept(apiError(500, message));
+      expect(c.$loadError().title).toBe('This invite is no longer valid');
+      expect(c.$joinError()).toBeUndefined();
+    });
+
+    it('says too many attempts for invite_attempts_exceeded', () => {
+      const c = accept(
+        apiError(
+          403,
+          'forbidden: invite_attempts_exceeded: too many wrong PINs for this invite, ask for a new invite',
+        ),
+      );
+      expect(c.$loadError().title).toBe('Too many attempts');
+      expect(c.$joinError()).toBeUndefined();
+    });
+
+    it('offers the space to a user already represented in it', () => {
+      const c = accept(
+        apiError(
+          403,
+          'forbidden: the claiming user is already represented by another contact in this space',
+        ),
+      );
+      expect(c.$loadError().title).toBe('You are already in this space');
+      expect(c.$loadError().action.commands).toEqual(['space', 'team', 's1']);
+    });
+
+    it.each([
+      [403, 'forbidden: invite was claimed by another user'],
+      [400, 'bad request: pin code does not match'],
+    ])('never shows the raw %s text "%s"', (status, message) => {
+      const c = accept(apiError(status, message));
+      expect(c.$joinError()).toBeUndefined();
+      expect(c.$loadError().retryable).toBe(false);
+      expect(JSON.stringify(c.$loadError())).not.toContain(message);
+    });
+  });
+
+  describe('with the real template', () => {
+    const button = (root: HTMLElement, label: string) =>
+      Array.from(root.querySelectorAll('ion-button')).find((b) =>
+        b.textContent?.includes(label),
+      ) as HTMLElement | undefined;
+
+    it('renders a working retry for a response arriving after render', async () => {
+      const first = new Subject<unknown>();
+      const second = new Subject<unknown>();
+      const postAsAnonymous = vi
+        .fn()
+        .mockReturnValueOnce(first)
+        .mockReturnValueOnce(second);
+      const { fixture } = setup(postAsAnonymous, 'pin=1234', null, true);
+      const root: HTMLElement = fixture.nativeElement;
+      await fixture.whenStable();
+      expect(root.textContent).toContain('Loading your invite');
+
+      first.error(new HttpErrorResponse({ status: 0 }));
+      await fixture.whenStable();
+      expect(root.textContent).toContain('Invite temporarily unavailable');
+
+      button(root, 'Try again')?.click();
+      await fixture.whenStable();
+      expect(postAsAnonymous).toHaveBeenCalledTimes(2);
+      expect(root.textContent).toContain('Loading your invite');
+
+      second.next(joinInfo());
+      await fixture.whenStable();
+      expect(root.textContent).toContain('A team');
+      expect(button(root, 'Try again')).toBeUndefined();
+    });
+
+    it('renders the action button and follows it', async () => {
+      const lookup = new Subject<unknown>();
+      const { fixture } = setup(() => lookup, 'pin=1234', null, true);
+      const root: HTMLElement = fixture.nativeElement;
+      await fixture.whenStable();
+
+      lookup.next(joinInfo('accepted'));
+      await fixture.whenStable();
+
+      expect(root.textContent).toContain('You already accepted this invite');
+      expect(button(root, 'Try again')).toBeUndefined();
+      button(root, 'Open A team')?.click();
+      expect(navigate).toHaveBeenCalledWith(['space', 'team', 's1']);
+    });
+
+    it('renders the app-root action for invite_unavailable', async () => {
+      const lookup = new Subject<unknown>();
+      const { fixture } = setup(() => lookup, 'pin=1234', null, true);
+      const root: HTMLElement = fixture.nativeElement;
+      await fixture.whenStable();
+
+      lookup.error(
+        apiError(
+          403,
+          'forbidden: invite_unavailable: this invite is no longer available',
+        ),
+      );
+      await fixture.whenStable();
+
+      button(root, 'Go to my spaces')?.click();
+      expect(navigate).toHaveBeenCalledWith(['/']);
+    });
   });
 });
