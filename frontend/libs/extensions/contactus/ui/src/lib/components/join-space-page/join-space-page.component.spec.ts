@@ -5,6 +5,7 @@ import { SneatApiService } from '@sneat/api';
 import { SneatAuthStateService } from '@sneat/auth-core';
 import { APP_INFO } from '@sneat/core';
 import { of, Subject, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 
 import { JoinSpacePageComponent } from './join-space-page.component';
 
@@ -216,5 +217,105 @@ describe('JoinSpacePageComponent', () => {
       'invites/accept_personal_invite',
       expect.objectContaining({ inviteID: 'invite-1', operation: 'accept' }),
     );
+  });
+
+  // sneat-go-core httpserver.HandleError: the status, and {error: {message}}.
+  // The sentinels wrap facade.ErrForbidden, so a code follows "forbidden: ".
+  const apiError = (status: number, message: string) =>
+    new HttpErrorResponse({
+      status,
+      error: { error: { from: 'ReturnError', message, type: 'errorString' } },
+    });
+  const GATED = apiError(
+    403,
+    'forbidden: invite_gated: this invite can only be accepted through the product that issued it',
+  );
+  // POST /v0/space/join_info as sneat-core-modules writes it.
+  const joinInfo = (status = 'sent') => ({
+    spaceID: 's1',
+    space: { type: 'team', title: 'A team' },
+    invite: {
+      created: '2026-10-30T10:00:00Z',
+      status,
+      from: { title: 'Ann' },
+      to: { channel: 'email', address: 'bob@example.com', title: 'Bob' },
+    },
+    member: { id: 'c1', data: { names: { firstName: 'Bob' } } },
+  });
+
+  it.each([
+    [
+      'forbidden: invite_unavailable: this invite is no longer available',
+      'This invite is no longer valid',
+    ],
+    [
+      'forbidden: invite_attempts_exceeded: too many wrong PINs for this invite, ask for a new invite',
+      'Too many attempts',
+    ],
+    [GATED.error.error.message, 'Open this invite in DataTug'],
+  ])('explains the 403 "%s" without a retry', (message, title) => {
+    const { component: c } = setup(() =>
+      throwError(() => apiError(403, message)),
+    );
+    expect(c.$loadError()).toEqual(
+      expect.objectContaining({ title, retryable: false }),
+    );
+  });
+
+  // A retry here would spend another of the invite's attempts.
+  it.each([
+    [403, 'bad value for field [pin]: invalid pin: forbidden'],
+    [400, 'bad value for field [id]: invite not found by ID: invite-1'],
+  ])('never offers a retry for the plain %s "%s"', (status, message) => {
+    const { component: c } = setup(() =>
+      throwError(() => apiError(status, message)),
+    );
+    expect(c.$loadError()).toEqual(
+      expect.objectContaining({ title: 'Invite not found', retryable: false }),
+    );
+  });
+
+  it.each(['revoked', 'accepted', 'declined', 'expired'])(
+    'says a %s invite is no longer valid when the server still answers 200',
+    (status) => {
+      const { component: c } = setup(() => of(joinInfo(status)));
+      expect(c.$info()).toBeUndefined();
+      expect(c.$loadError().title).toBe('This invite is no longer valid');
+    },
+  );
+
+  it.each(['sent', 'pending', 'sending', 'active', ''])(
+    'shows an invite with the live status "%s"',
+    (status) => {
+      const { component: c } = setup(() => of(joinInfo(status)));
+      expect(c.$info().spaceID).toBe('s1');
+      expect(c.$loadError()).toBeUndefined();
+    },
+  );
+
+  // join_info describes a gated invite; only accepting it is refused, and the
+  // raw message used to land on the page.
+  it('shows the DataTug hint when accepting is refused as gated', () => {
+    const { component: c, post: apiPost } = setup(() => of(joinInfo()));
+    apiPost
+      .mockReturnValueOnce(of({}))
+      .mockReturnValueOnce(throwError(() => GATED));
+
+    c.join();
+
+    expect(c.$joinError()).toBeUndefined();
+    expect(c.$loadError().title).toBe('Open this invite in DataTug');
+  });
+
+  it('keeps the invite and shows the message for any other join failure', () => {
+    const { component: c, post: apiPost } = setup(() => of(joinInfo()));
+    apiPost
+      .mockReturnValueOnce(of({}))
+      .mockReturnValueOnce(throwError(() => apiError(500, 'internal error')));
+
+    c.join();
+
+    expect(c.$loadError()).toBeUndefined();
+    expect(c.$joinError()).toBe('internal error');
   });
 });

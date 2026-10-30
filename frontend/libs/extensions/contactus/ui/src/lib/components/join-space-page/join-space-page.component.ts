@@ -55,17 +55,78 @@ interface IInviteLoadError {
   readonly retryable: boolean;
 }
 
+const INVITE_NOT_FOUND: IInviteLoadError = {
+  title: 'Invite not found',
+  message: NOT_FOUND,
+  retryable: false,
+};
+const INVITE_NO_LONGER_VALID: IInviteLoadError = {
+  title: 'This invite is no longer valid',
+  message: 'Please ask for a new invite.',
+  retryable: false,
+};
+const INVITE_TOO_MANY_ATTEMPTS: IInviteLoadError = {
+  title: 'Too many attempts',
+  message:
+    'This invite was locked after too many wrong PINs. Please ask for a new invite.',
+  retryable: false,
+};
+const INVITE_GATED: IInviteLoadError = {
+  title: 'Open this invite in DataTug',
+  message: 'This invite can only be accepted in DataTug.',
+  retryable: false,
+};
+
+// join_info described finished invites with a 200 before invite_unavailable
+// existed, so the status has to be read as well as the error codes.
+const FINISHED_INVITE_STATUSES: readonly (string | undefined)[] = [
+  'accepted',
+  'declined',
+  'revoked',
+  'expired',
+];
+
+function apiErrorMessage(error: unknown): string {
+  const e = error as { error?: { error?: { message?: unknown } } } | null;
+  const message = e?.error?.error?.message;
+  return typeof message === 'string' ? message : '';
+}
+
+// A refusal that will repeat whatever the invitee does, or undefined for any
+// other failure. The codes follow "forbidden: " in the message, so they are
+// searched for, not expected at its start. The plain sentences are what the
+// accept route answers for a finished invite.
+function terminalInviteError(error: unknown): IInviteLoadError | undefined {
+  const message = apiErrorMessage(error);
+  if (message.includes('invite_gated')) {
+    return INVITE_GATED;
+  }
+  if (message.includes('invite_attempts_exceeded')) {
+    return INVITE_TOO_MANY_ATTEMPTS;
+  }
+  if (
+    /invite_unavailable|invite is revoked|invite is expired|invite is already accepted/.test(
+      message,
+    )
+  ) {
+    return INVITE_NO_LONGER_VALID;
+  }
+  return undefined;
+}
+
 function inviteLoadError(error: unknown): IInviteLoadError {
+  const terminal = terminalInviteError(error);
+  if (terminal) {
+    return terminal;
+  }
   const status =
     typeof error === 'object' && error !== null && 'status' in error
       ? (error as { status?: unknown }).status
       : undefined;
-  if (status === 404 || status === 410) {
-    return {
-      title: 'Invite not found',
-      message: NOT_FOUND,
-      retryable: false,
-    };
+  // 400 is an unknown invite ID and a 403 with no code is a wrong PIN. Neither
+  // gets better on retry, and retrying a wrong PIN spends the invite's attempts.
+  if (status === 400 || status === 403 || status === 404 || status === 410) {
+    return INVITE_NOT_FOUND;
   }
   return {
     title: 'Invite temporarily unavailable',
@@ -187,14 +248,15 @@ export class JoinSpacePageComponent {
         // invites (sneat-core-modules#174), which left this page spinning on
         // "Loading your invite…" forever. Never trust 200 alone — the page
         // has something to show only once it has a spaceID.
-        next: (info) =>
-          info?.spaceID
-            ? this.$info.set(info)
-            : this.$loadError.set({
-                title: 'Invite not found',
-                message: NOT_FOUND,
-                retryable: false,
-              }),
+        next: (info) => {
+          if (!info?.spaceID) {
+            this.$loadError.set(INVITE_NOT_FOUND);
+          } else if (FINISHED_INVITE_STATUSES.includes(info.invite?.status)) {
+            this.$loadError.set(INVITE_NO_LONGER_VALID);
+          } else {
+            this.$info.set(info);
+          }
+        },
         error: (error: unknown) => this.$loadError.set(inviteLoadError(error)),
       });
   }
@@ -263,6 +325,11 @@ export class JoinSpacePageComponent {
         },
         error: (err: unknown) => {
           this.$joining.set(false);
+          const terminal = terminalInviteError(err);
+          if (terminal) {
+            this.$loadError.set(terminal);
+            return;
+          }
           const e = err as {
             error?: { error?: { message?: string }; message?: string };
             message?: string;
