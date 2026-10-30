@@ -17,6 +17,7 @@ import { JoinSpacePageComponent } from './join-space-page.component';
 // Stands in for Ionic's value accessor, so the real template's ngModel works
 // on the stubbed ion-input.
 @Directive({
+  // eslint-disable-next-line @angular-eslint/directive-selector -- must match Ionic's element
   selector: 'ion-input',
   providers: [
     {
