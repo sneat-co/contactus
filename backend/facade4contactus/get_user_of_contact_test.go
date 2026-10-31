@@ -34,6 +34,10 @@ type mockQueryDB struct {
 	queryErr error
 }
 
+// Adapter identifies this query fixture as a non-Firestore unit-test backend.
+// Core's provider boundary must still inspect it before resolving any read.
+func (m mockQueryDB) Adapter() dal.Adapter { return dal.NewAdapter("contactus-unit-test", "0") }
+
 func (m mockQueryDB) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
 	if m.queryErr != nil {
 		return nil, m.queryErr
@@ -51,6 +55,7 @@ func TestGetUserOfContact(t *testing.T) {
 	t.Run("by_userID", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		backend := mock_dal.NewMockBackend(ctrl)
+		backend.EXPECT().Adapter().Return(dal.NewAdapter("contactus-unit-test", "0")).Times(1)
 		backend.EXPECT().Get(gomock.Any(), gomock.Any()).Return(nil)
 		db := dal.NewDB(backend)
 		testCtx := facade.WithSneatDBProvider(context.Background(), func(ctx context.Context) (dal.DB, error) {
