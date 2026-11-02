@@ -70,8 +70,10 @@ func RunContactWorker(
 }
 
 func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *ContactWorkerParams) (err error) {
+	authorityChanged := false
 	if params.Contact.Record.Exists() && (params.InitializeAuthority || params.MembershipChanged || (params.authorityBefore != nil && *params.authorityBefore != params.authority())) {
 		params.Contact.Data.RotateAuthorityGenerations()
+		authorityChanged = true
 		params.ContactUpdates = append(params.ContactUpdates,
 			update.ByFieldName("membershipGeneration", params.Contact.Data.MembershipGeneration),
 			update.ByFieldName("bindingGeneration", params.Contact.Data.BindingGeneration))
@@ -79,6 +81,11 @@ func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, param
 	if len(params.ContactUpdates) > 0 {
 		if err = tx.Update(ctx, params.Contact.Record.Key(), params.ContactUpdates); err != nil {
 			return err
+		}
+		if authorityChanged {
+			if err = InsertContactAuthorityEvent(ctx, tx, params.Space.ID, params.Contact.ID, params.Contact.Data.ContactBase, params.Started); err != nil {
+				return err
+			}
 		}
 		params.ContactUpdates = nil
 		params.InitializeAuthority = false

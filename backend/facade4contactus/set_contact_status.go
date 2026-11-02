@@ -108,10 +108,12 @@ func applyContactsStatusChange(
 	topContacts []dal4contactus.ContactEntry, cascade []dal4contactus.ContactEntry, status string,
 ) (err error) {
 	contactKeys := make([]*record.Key, 0, len(cascade))
+	changedContacts := make([]dal4contactus.ContactEntry, 0, len(cascade))
 	for _, contactToUpdate := range cascade {
 		if contactToUpdate.Data.Status != status {
 			contactToUpdate.Data.Status = status
 			contactKeys = append(contactKeys, contactToUpdate.Key)
+			changedContacts = append(changedContacts, contactToUpdate)
 			if err = contactToUpdate.Data.Validate(); err != nil {
 				return err
 			}
@@ -126,6 +128,13 @@ func applyContactsStatusChange(
 			update.ByFieldName("bindingGeneration", epochs.BindingGeneration),
 		}); err != nil {
 			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
+		}
+		for _, contact := range changedContacts {
+			contact.Data.MembershipGeneration = epochs.MembershipGeneration
+			contact.Data.BindingGeneration = epochs.BindingGeneration
+			if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, contact.ID, contact.Data.ContactBase, params.Started); err != nil {
+				return err
+			}
 		}
 	}
 

@@ -57,17 +57,31 @@ func deleteContactTxWorker(
 
 	//params.SpaceUpdates = append(params.SpaceUpdates, updateSpaceDtoWithNumberOfContact(len(params.SpaceModuleEntry.Data.Contacts)))
 
+	changedContacts := make([]dal4contactus.ContactEntry, 0, len(subContacts)+1)
 	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
-	contactKeysToDelete = append(contactKeysToDelete, contact.Key)
-	for _, subContact := range subContacts {
-		subContact.Data.Status = dbmodels.StatusDeleted
-		contactKeysToDelete = append(contactKeysToDelete, subContact.Key)
+	for _, candidate := range append(subContacts, contact) {
+		if candidate.Data.Status == dbmodels.StatusDeleted {
+			continue
+		}
+		changedContacts = append(changedContacts, candidate)
+		contactKeysToDelete = append(contactKeysToDelete, candidate.Key)
+	}
+	if len(changedContacts) == 0 {
+		return nil
 	}
 	epochs := new(briefs4contactus.ContactBase)
 	epochs.RotateAuthorityGenerations()
 	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted), update.ByFieldName("membershipGeneration", epochs.MembershipGeneration), update.ByFieldName("bindingGeneration", epochs.BindingGeneration)}
 	if err = tx.UpdateMulti(ctx, contactKeysToDelete, contactsUpdates); err != nil {
 		return fmt.Errorf("failed to set contacts status to %v: %w", contactsUpdates[0].Value(), err)
+	}
+	for _, changed := range changedContacts {
+		changed.Data.Status = dbmodels.StatusDeleted
+		changed.Data.MembershipGeneration = epochs.MembershipGeneration
+		changed.Data.BindingGeneration = epochs.BindingGeneration
+		if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.ID, changed.Data.ContactBase, params.Started); err != nil {
+			return err
+		}
 	}
 	//if err = tx.DeleteMulti(ctx, contactKeysToDelete); err != nil {
 	//	return fmt.Errorf("failed to delete contacts: %w", err)

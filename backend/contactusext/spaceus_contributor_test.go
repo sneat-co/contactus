@@ -28,7 +28,8 @@ func TestSpaceusContactusContributor_BuildSpaceCreationRecords(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		records, err := contributor.BuildSpaceCreationRecords(spaceID, userContactID, validBrief, now, byUserID)
 		require.NoError(t, err)
-		require.Len(t, records, 2)
+		require.Len(t, records, 3)
+		require.Contains(t, records[2].Key().String(), "/ext/contactus/authorityEvents/", "creator epoch event must commit with creation records")
 		require.NotNil(t, records[0])
 		require.NotNil(t, records[1])
 	})
@@ -40,6 +41,16 @@ func TestSpaceusContactusContributor_BuildSpaceCreationRecords(t *testing.T) {
 		records, err := contributor.BuildSpaceCreationRecords(spaceID, userContactID, invalidBrief, now, byUserID)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "newly created contactus space record is not valid")
+		require.Nil(t, records)
+	})
+
+	t.Run("authority_event_identity_fails_closed", func(t *testing.T) {
+		// An empty SpaceID is deliberately accepted by the contactus space and
+		// member constructors for the spaceless /ext/contactus path, but an
+		// authority event requires a space: space creation must refuse rather
+		// than create member records whose epoch evidence can never be written.
+		records, err := contributor.BuildSpaceCreationRecords(coretypes.SpaceID(""), userContactID, validBrief, now, byUserID)
+		require.Error(t, err)
 		require.Nil(t, records)
 	})
 

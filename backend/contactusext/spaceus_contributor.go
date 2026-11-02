@@ -9,6 +9,8 @@ import (
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
+	contractdal "github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
@@ -37,7 +39,11 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create member's record: %w", err)
 	}
-	return []record.Record{contactusSpace.Record, member.Record}, nil
+	event, err := contractdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: userContactID, UserID: member.Data.UserID, MembershipGeneration: member.Data.MembershipGeneration, BindingGeneration: member.Data.BindingGeneration, Status: string(member.Data.Status), Member: true, ObservedAt: createdAt.UTC()})
+	if err != nil {
+		return nil, err
+	}
+	return []record.Record{contactusSpace.Record, member.Record, event}, nil
 }
 
 // newMemberContactEntryFromContactBrief creates a member record from member's brief.

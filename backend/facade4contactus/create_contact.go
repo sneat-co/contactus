@@ -309,6 +309,9 @@ func CreateContactTx(
 	if err = tx.Insert(ctx, contact.Record); err != nil {
 		return contact, fmt.Errorf("failed to insert contact record: %w", err)
 	}
+	if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, request.SpaceID, contact.ID, contact.Data.ContactBase, params.Started); err != nil {
+		return contact, err
+	}
 	if parent.ID != "" {
 		if err = updateParentContact(ctx, tx, request.SpaceID, contact, parent); err != nil {
 			return contact, fmt.Errorf("failed to update parent contact: %w", err)
