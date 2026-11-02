@@ -26,10 +26,11 @@ import (
 	"github.com/strongo/strongoapp/with"
 )
 
+const authoritySpaceID coretypes.SpaceID = "space_authority"
+
 const (
-	authoritySpaceID   coretypes.SpaceID = "space_authority"
-	authorityUserID                      = "user_authority"
-	authorityContactID                   = "contact_authority"
+	authorityUserID    = "user_authority"
+	authorityContactID = "contact_authority"
 )
 
 // authoritySeed is the complete reciprocal native membership graph: active
@@ -619,12 +620,12 @@ func TestPreparedContactAuthorityEnrollment_ModuleUpdateFailure(t *testing.T) {
 	})
 
 	t.Run("cohort_wrapper_propagates", func(t *testing.T) {
+		const spaceID coretypes.SpaceID = "space_authority_module_failure"
 		const (
-			spaceID  coretypes.SpaceID = "space_authority_module_failure"
-			userA                      = "user_authority_failure_a"
-			userB                      = "user_authority_failure_b"
-			contactA                   = "contact_authority_failure_a"
-			contactB                   = "contact_authority_failure_b"
+			userA    = "user_authority_failure_a"
+			userB    = "user_authority_failure_b"
+			contactA = "contact_authority_failure_a"
+			contactB = "contact_authority_failure_b"
 		)
 		db := sneatcoretesting.NewMemoryDB()
 		first := newAuthoritySeed(t, spaceID, userA, contactA)
@@ -730,12 +731,12 @@ func newTwoMemberAuthorityTestDB(t *testing.T, spaceID coretypes.SpaceID, userID
 }
 
 func TestApplyContactAuthorityEnrollmentPlans_UnionsSameModule(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_authority_cohort"
 	const (
-		spaceID  coretypes.SpaceID = "space_authority_cohort"
-		userA                      = "user_authority_a"
-		userB                      = "user_authority_b"
-		contactA                   = "contact_authority_a"
-		contactB                   = "contact_authority_b"
+		userA    = "user_authority_a"
+		userB    = "user_authority_b"
+		contactA = "contact_authority_a"
+		contactB = "contact_authority_b"
 	)
 	ctx := context.Background()
 	db, epochs := newTwoMemberAuthorityTestDB(t, spaceID, [2]string{userA, userB}, [2]string{contactA, contactB})
