@@ -898,6 +898,31 @@ func TestApplyContactAuthorityEnrollmentPlans_DuplicatePlanIsIdempotent(t *testi
 	}))
 }
 
+func TestSameContactAuthorityTransaction(t *testing.T) {
+	shared := &recordingAuthorityTx{}
+	other := &recordingAuthorityTx{}
+	equalA, equalB := unusedWriteTx{}, unusedWriteTx{}
+	nonComparable := nonComparableWriteTx{values: []string{"not-comparable"}}
+	for _, tc := range []struct {
+		name string
+		a, b dal.ReadwriteTransaction
+		want bool
+	}{
+		{name: "nil_nil", want: false},
+		{name: "nil_left", b: shared, want: false},
+		{name: "nil_right", a: shared, want: false},
+		{name: "same_pointer", a: shared, b: shared, want: true},
+		{name: "different_pointers", a: shared, b: other, want: false},
+		{name: "same_comparable_value", a: equalA, b: equalB, want: true},
+		{name: "different_dynamic_types", a: shared, b: equalA, want: false},
+		{name: "non_comparable_dynamic_type", a: nonComparable, b: nonComparable, want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, sameContactAuthorityTransaction(tc.a, tc.b))
+		})
+	}
+}
+
 func TestInsertContactAuthorityEvent_ValidAndInvalid(t *testing.T) {
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
