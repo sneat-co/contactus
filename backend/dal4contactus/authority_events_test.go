@@ -141,6 +141,25 @@ func readAuthority(t *testing.T, db dal.DB, spaceID coretypes.SpaceID, contactID
 type unusedReadTx struct{ dal.ReadTransaction }
 type unusedWriteTx struct{ dal.ReadwriteTransaction }
 
+// nonComparableWriteTx is a transaction double whose dynamic type cannot be
+// compared safely. A cohort helper must reject it rather than panic on ==.
+type nonComparableWriteTx struct {
+	dal.ReadwriteTransaction
+	values []string
+}
+
+// recordingAuthorityTx counts writes without a database so a pure cohort-union
+// test can observe that duplicate module arrays collapse into one write.
+type recordingAuthorityTx struct {
+	dal.ReadwriteTransaction
+	updates int
+}
+
+func (tx *recordingAuthorityTx) Update(context.Context, *record.Key, []update.Update, ...dal.Precondition) error {
+	tx.updates++
+	return nil
+}
+
 type readMultiErrorTx struct {
 	dal.ReadTransaction
 	err error
@@ -228,6 +247,20 @@ func TestReadCurrentMemberAuthority_ReciprocalSuccessAndMissingEpochs(t *testing
 		require.Equal(t, seed.contact.Data.BindingGeneration, snapshot.BindingGeneration)
 		require.False(t, snapshot.NeedsEnrollment)
 	})
+
+	t.Run("missing_module_user_index_is_enrollment_not_denial", func(t *testing.T) {
+		db := sneatcoretesting.NewMemoryDB()
+		seed := newAuthoritySeed(t, authoritySpaceID, authorityUserID, authorityContactID)
+		seed.contact.Data.RotateAuthorityGenerations()
+		seed.module.Data.UserIDs = nil
+		seed.insert(t, db)
+
+		snapshot, err := readAuthority(t, db, authoritySpaceID, authorityContactID, authorityUserID)
+		require.NoError(t, err)
+		require.True(t, snapshot.NeedsEnrollment, "missing derived module index is a repairable enrollment need")
+		require.Equal(t, seed.contact.Data.MembershipGeneration, snapshot.MembershipGeneration)
+		require.Equal(t, seed.contact.Data.BindingGeneration, snapshot.BindingGeneration)
+	})
 }
 
 func TestReadCurrentMemberAuthority_MismatchesFailClosed(t *testing.T) {
@@ -278,7 +311,6 @@ func TestReadCurrentMemberAuthority_MismatchesFailClosed(t *testing.T) {
 		{name: "module_brief_lacks_member_role", mutate: func(s *authoritySeed) {
 			s.module.Data.Contacts[authorityContactID].Roles = nil
 		}},
-		{name: "module_lacks_user", mutate: func(s *authoritySeed) { s.module.Data.UserIDs = nil }},
 	}
 
 	for _, tc := range cases {
@@ -339,6 +371,89 @@ func TestReadCurrentMemberAuthority_MalformedEpochsFailClosed(t *testing.T) {
 			}))
 		})
 	}
+}
+
+func TestPreparedContactAuthorityEnrollment_IndexOnlyRepair(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("repairs_index_without_rotating_epochs_or_emitting_event", func(t *testing.T) {
+		db := sneatcoretesting.NewMemoryDB()
+		seed := newAuthoritySeed(t, authoritySpaceID, authorityUserID, authorityContactID)
+		seed.contact.Data.RotateAuthorityGenerations()
+		seed.module.Data.UserIDs = nil
+		seed.insert(t, db)
+		original := seed.contact.Data.ContactBase
+
+		var snapshot MemberAuthority
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+			var readErr error
+			snapshot, readErr = ReadCurrentMemberAuthority(ctx, ordered, authoritySpaceID, authorityContactID, authorityUserID)
+			require.NoError(t, readErr)
+			require.True(t, snapshot.NeedsEnrollment)
+
+			plan, prepareErr := PrepareContactAuthorityEnrollment(ctx, ordered, authoritySpaceID, authorityContactID, authorityUserID)
+			require.NoError(t, prepareErr)
+			repaired := plan.Snapshot()
+			require.False(t, repaired.NeedsEnrollment)
+			require.Equal(t, original.MembershipGeneration, repaired.MembershipGeneration)
+			require.Equal(t, original.BindingGeneration, repaired.BindingGeneration)
+			require.NoError(t, plan.Apply(ctx))
+			require.NoError(t, plan.Apply(ctx), "retry must be idempotent")
+			require.Equal(t, 1, ordered.writes, "index-only repair must write only the derived module index")
+			return nil
+		}))
+
+		module := NewContactusSpaceEntry(authoritySpaceID)
+		require.NoError(t, db.Get(ctx, module.Record))
+		require.Contains(t, module.Data.UserIDs, authorityUserID)
+
+		current := NewContactEntry(authoritySpaceID, authorityContactID)
+		require.NoError(t, db.Get(ctx, current.Record))
+		require.Equal(t, original.MembershipGeneration, current.Data.MembershipGeneration, "index repair must preserve valid epochs")
+		require.Equal(t, original.BindingGeneration, current.Data.BindingGeneration)
+		require.True(t, record.IsNotFound(db.Get(ctx, authorityEventRecord(t, snapshot))), "index-only repair must not emit an authority event")
+
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+			plan, prepareErr := PrepareContactAuthorityEnrollment(ctx, ordered, authoritySpaceID, authorityContactID, authorityUserID)
+			require.NoError(t, prepareErr)
+			require.False(t, plan.Snapshot().NeedsEnrollment)
+			require.NoError(t, plan.Apply(ctx))
+			require.Equal(t, 0, ordered.writes, "already repaired authority must not write")
+			return nil
+		}))
+	})
+
+	t.Run("index_repair_rolls_back_atomically", func(t *testing.T) {
+		db := sneatcoretesting.NewMemoryDB()
+		seed := newAuthoritySeed(t, authoritySpaceID, authorityUserID, authorityContactID)
+		seed.contact.Data.RotateAuthorityGenerations()
+		seed.module.Data.UserIDs = nil
+		seed.insert(t, db)
+		original := seed.contact.Data.ContactBase
+
+		rollback := errors.New("product admission failed after index repair")
+		err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+			plan, prepareErr := PrepareContactAuthorityEnrollment(ctx, ordered, authoritySpaceID, authorityContactID, authorityUserID)
+			require.NoError(t, prepareErr)
+			require.NoError(t, plan.Apply(ctx))
+			return rollback
+		})
+		require.ErrorIs(t, err, rollback)
+
+		module := NewContactusSpaceEntry(authoritySpaceID)
+		require.NoError(t, db.Get(ctx, module.Record))
+		require.Empty(t, module.Data.UserIDs, "rolled-back index repair escaped its transaction")
+
+		current := NewContactEntry(authoritySpaceID, authorityContactID)
+		require.NoError(t, db.Get(ctx, current.Record))
+		require.Equal(t, original.MembershipGeneration, current.Data.MembershipGeneration)
+		require.Equal(t, original.BindingGeneration, current.Data.BindingGeneration)
+		snapshot := MemberAuthority{SpaceID: string(authoritySpaceID), ContactID: authorityContactID, UserID: authorityUserID, MembershipGeneration: original.MembershipGeneration, BindingGeneration: original.BindingGeneration}
+		require.True(t, record.IsNotFound(db.Get(ctx, authorityEventRecord(t, snapshot))), "index-only repair must not emit an event")
+	})
 }
 
 func TestPrepareContactAuthorityEnrollment_ReadFailure(t *testing.T) {
@@ -479,6 +594,201 @@ func TestPreparedContactAuthorityEnrollment_InsertFailure(t *testing.T) {
 	require.Empty(t, current.Data.MembershipGeneration)
 }
 
+// newTwoMemberAuthorityTestDB seeds two reciprocal members that share ONE
+// Contactus space module. Both contacts already carry valid epochs, while the
+// derived module UserIDs index is empty for both: the exact index-only repair
+// that loses a member when each plan is applied independently.
+func newTwoMemberAuthorityTestDB(t *testing.T, spaceID coretypes.SpaceID, userIDs, contactIDs [2]string) (dal.DB, [2][2]string) {
+	t.Helper()
+	db := sneatcoretesting.NewMemoryDB()
+	first := newAuthoritySeed(t, spaceID, userIDs[0], contactIDs[0])
+	second := newAuthoritySeed(t, spaceID, userIDs[1], contactIDs[1])
+	first.contact.Data.RotateAuthorityGenerations()
+	second.contact.Data.RotateAuthorityGenerations()
+	first.space.Data.UserIDs = []string{userIDs[0], userIDs[1]}
+	require.NoError(t, first.space.Data.Validate())
+	first.module.Data.Contacts[contactIDs[1]] = second.module.Data.Contacts[contactIDs[1]]
+	first.module.Data.UserIDs = nil
+	require.NoError(t, first.module.Data.Validate())
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.InsertMulti(ctx, []record.Record{first.space.Record, first.user.Record, first.contact.Record, second.user.Record, second.contact.Record, first.module.Record})
+	}))
+	epochs := [2][2]string{
+		{first.contact.Data.MembershipGeneration, first.contact.Data.BindingGeneration},
+		{second.contact.Data.MembershipGeneration, second.contact.Data.BindingGeneration},
+	}
+	return db, epochs
+}
+
+func TestApplyContactAuthorityEnrollmentPlans_UnionsSameModule(t *testing.T) {
+	const (
+		spaceID  coretypes.SpaceID = "space_authority_cohort"
+		userA                      = "user_authority_a"
+		userB                      = "user_authority_b"
+		contactA                   = "contact_authority_a"
+		contactB                   = "contact_authority_b"
+	)
+	ctx := context.Background()
+	db, epochs := newTwoMemberAuthorityTestDB(t, spaceID, [2]string{userA, userB}, [2]string{contactA, contactB})
+
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+		var plans []*PreparedContactAuthorityEnrollment
+		for _, identity := range []struct{ userID, contactID string }{{userA, contactA}, {userB, contactB}} {
+			plan, err := PrepareContactAuthorityEnrollment(ctx, ordered, spaceID, identity.contactID, identity.userID)
+			require.NoError(t, err)
+			require.False(t, plan.Snapshot().NeedsEnrollment)
+			plans = append(plans, plan)
+		}
+		require.Equal(t, 0, ordered.writes, "preparing the cohort must not write")
+		require.NoError(t, ApplyContactAuthorityEnrollmentPlans(ctx, plans...))
+		require.Equal(t, 1, ordered.writes, "same-module co-member index repairs must share ONE full-array write")
+		require.NoError(t, ApplyContactAuthorityEnrollmentPlans(ctx, plans...), "an applied cohort must be an idempotent no-op")
+		require.Equal(t, 1, ordered.writes)
+		return nil
+	}))
+
+	module := NewContactusSpaceEntry(spaceID)
+	require.NoError(t, db.Get(ctx, module.Record))
+	require.ElementsMatch(t, []string{userA, userB}, module.Data.UserIDs)
+
+	for i, identity := range []struct{ userID, contactID string }{{userA, contactA}, {userB, contactB}} {
+		snapshot, err := readAuthority(t, db, spaceID, identity.contactID, identity.userID)
+		require.NoError(t, err)
+		require.False(t, snapshot.NeedsEnrollment)
+		require.Equal(t, epochs[i][0], snapshot.MembershipGeneration, "index-only cohort repair must preserve epochs")
+		require.Equal(t, epochs[i][1], snapshot.BindingGeneration)
+		require.True(t, record.IsNotFound(db.Get(ctx, authorityEventRecord(t, snapshot))), "index-only cohort repair must not emit authority events")
+	}
+}
+
+func TestApplyContactAuthorityEnrollmentPlans_UnionsModuleArraysBeforeApply(t *testing.T) {
+	ctx := context.Background()
+	tx := &recordingAuthorityTx{}
+	moduleKey := NewContactusSpaceKey(authoritySpaceID)
+	first := &PreparedContactAuthorityEnrollment{
+		tx: tx, moduleKey: moduleKey,
+		moduleUpdates: []update.Update{update.ByFieldName("userIDs", []string{"base_user", "user_a", "user_a"})},
+	}
+	second := &PreparedContactAuthorityEnrollment{
+		tx: tx, moduleKey: moduleKey,
+		moduleUpdates: []update.Update{update.ByFieldName("userIDs", []string{"base_user", "user_b"})},
+	}
+	require.NoError(t, ApplyContactAuthorityEnrollmentPlans(ctx, first, second))
+	require.Equal(t, 1, tx.updates, "same-module arrays must collapse into one full-array write")
+	require.Len(t, first.moduleUpdates, 1)
+	require.Equal(t, []string{"base_user", "user_a", "user_b"}, first.moduleUpdates[0].Value(), "duplicates and re-read base IDs must be unioned deterministically")
+	require.Nil(t, second.moduleUpdates)
+}
+
+func TestApplyContactAuthorityEnrollmentPlans_RejectsMixedAppliedAndUnapplied(t *testing.T) {
+	const (
+		spaceID  coretypes.SpaceID = "space_authority_mixed"
+		userA                      = "user_authority_mixed_a"
+		userB                      = "user_authority_mixed_b"
+		contactA                   = "contact_authority_mixed_a"
+		contactB                   = "contact_authority_mixed_b"
+	)
+	ctx := context.Background()
+	db, _ := newTwoMemberAuthorityTestDB(t, spaceID, [2]string{userA, userB}, [2]string{contactA, contactB})
+	rollback := errors.New("mixed cohort must roll back")
+	err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+		var plans []*PreparedContactAuthorityEnrollment
+		for _, identity := range []struct{ userID, contactID string }{{userA, contactA}, {userB, contactB}} {
+			plan, prepareErr := PrepareContactAuthorityEnrollment(ctx, ordered, spaceID, identity.contactID, identity.userID)
+			require.NoError(t, prepareErr)
+			plans = append(plans, plan)
+		}
+		require.NoError(t, plans[0].Apply(ctx))
+		writesBefore := ordered.writes
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, plans...),
+			"a mixed applied/unapplied cohort must reject instead of overwriting the applied member's contribution")
+		require.Equal(t, writesBefore, ordered.writes, "mixed-cohort rejection must happen before any write")
+		return rollback
+	})
+	require.ErrorIs(t, err, rollback)
+
+	module := NewContactusSpaceEntry(spaceID)
+	require.NoError(t, db.Get(ctx, module.Record))
+	require.Empty(t, module.Data.UserIDs, "a rejected mixed cohort must not persist a partial union")
+}
+
+func TestApplyContactAuthorityEnrollmentPlans_RejectsInvalidCohortBeforeWrites(t *testing.T) {
+	ctx := context.Background()
+	moduleKey := NewContactusSpaceKey(authoritySpaceID)
+
+	t.Run("empty", func(t *testing.T) {
+		require.NoError(t, ApplyContactAuthorityEnrollmentPlans(ctx))
+	})
+	t.Run("nil_plan", func(t *testing.T) {
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, nil))
+	})
+	t.Run("missing_original_transaction", func(t *testing.T) {
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, &PreparedContactAuthorityEnrollment{}))
+	})
+	t.Run("different_transactions", func(t *testing.T) {
+		first := &PreparedContactAuthorityEnrollment{tx: unusedWriteTx{}}
+		second := &PreparedContactAuthorityEnrollment{tx: failingGetRecordsTx{err: errors.New("other transaction")}}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, first, second))
+	})
+	t.Run("non_comparable_transaction", func(t *testing.T) {
+		first := &PreparedContactAuthorityEnrollment{tx: nonComparableWriteTx{values: []string{"a"}}}
+		second := &PreparedContactAuthorityEnrollment{tx: nonComparableWriteTx{values: []string{"b"}}}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, first, second))
+	})
+	t.Run("missing_module_key", func(t *testing.T) {
+		plan := &PreparedContactAuthorityEnrollment{tx: unusedWriteTx{}, moduleUpdates: []update.Update{update.ByFieldName("userIDs", []string{authorityUserID})}}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan))
+	})
+	t.Run("unexpected_module_field", func(t *testing.T) {
+		plan := &PreparedContactAuthorityEnrollment{tx: unusedWriteTx{}, moduleKey: moduleKey, moduleUpdates: []update.Update{update.ByFieldName("other", []string{authorityUserID})}}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan))
+	})
+	t.Run("nil_module_update", func(t *testing.T) {
+		plan := &PreparedContactAuthorityEnrollment{tx: unusedWriteTx{}, moduleKey: moduleKey, moduleUpdates: []update.Update{nil}}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan))
+	})
+	t.Run("invalid_module_value", func(t *testing.T) {
+		plan := &PreparedContactAuthorityEnrollment{tx: unusedWriteTx{}, moduleKey: moduleKey, moduleUpdates: []update.Update{update.ByFieldName("userIDs", "not-a-slice")}}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan))
+	})
+	t.Run("apply_failure", func(t *testing.T) {
+		plan := &PreparedContactAuthorityEnrollment{
+			tx:       unusedWriteTx{},
+			snapshot: MemberAuthority{SpaceID: string(authoritySpaceID), ContactID: authorityContactID},
+			event: contract4contactus.ContactAuthorityEvent{
+				V:          1,
+				SpaceID:    string(authoritySpaceID),
+				ContactID:  authorityContactID,
+				Status:     "not-a-status",
+				ObservedAt: time.Now().UTC(),
+			},
+		}
+		require.Error(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan))
+	})
+}
+
+func TestApplyContactAuthorityEnrollmentPlans_DuplicatePlanIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	db := sneatcoretesting.NewMemoryDB()
+	seed := newAuthoritySeed(t, authoritySpaceID, authorityUserID, authorityContactID)
+	seed.contact.Data.RotateAuthorityGenerations()
+	seed.module.Data.UserIDs = nil
+	seed.insert(t, db)
+
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+		plan, err := PrepareContactAuthorityEnrollment(ctx, ordered, authoritySpaceID, authorityContactID, authorityUserID)
+		require.NoError(t, err)
+		require.NoError(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan, plan))
+		require.Equal(t, 1, ordered.writes, "the same plan pointer must be applied once")
+		require.NoError(t, ApplyContactAuthorityEnrollmentPlans(ctx, plan, plan))
+		require.Equal(t, 1, ordered.writes)
+		return nil
+	}))
+}
+
 func TestInsertContactAuthorityEvent_ValidAndInvalid(t *testing.T) {
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
@@ -503,6 +813,8 @@ func TestInsertContactAuthorityEvent_ValidAndInvalid(t *testing.T) {
 
 	stored := authorityEventRecordFromBase(t, authoritySpaceID, authorityContactID, base, at.Add(time.Hour))
 	require.NoError(t, db.Get(ctx, stored), "event identity must be stable across retries")
+	require.Equal(t, contract4contactus.ContactAuthorityTransitionUnknown, stored.Data().(*contract4contactus.ContactAuthorityEvent).TransitionKind,
+		"an unspecified legacy producer call must stay unknown, never silently native")
 
 	require.Error(t, InsertContactAuthorityEvent(ctx, unusedWriteTx{}, authoritySpaceID, "bad-contact", base, at))
 	require.Error(t, InsertContactAuthorityEvent(ctx, unusedWriteTx{}, authoritySpaceID, authorityContactID, briefs4contactus.ContactBase{}, at))

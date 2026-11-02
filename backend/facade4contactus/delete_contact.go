@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/validation"
@@ -57,13 +58,23 @@ func deleteContactTxWorker(
 
 	//params.SpaceUpdates = append(params.SpaceUpdates, updateSpaceDtoWithNumberOfContact(len(params.SpaceModuleEntry.Data.Contacts)))
 
-	changedContacts := make([]dal4contactus.ContactEntry, 0, len(subContacts)+1)
+	// Bulk delete bypasses ContactWorker, so capture each contact's original
+	// scalar authority facts before the status mutation. Epoch rotation below is
+	// a write cause, never proof of a native transition.
+	type deletedContactChange struct {
+		contact dal4contactus.ContactEntry
+		before  contract4contactus.ContactAuthorityState
+	}
+	changedContacts := make([]deletedContactChange, 0, len(subContacts)+1)
 	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
 	for _, candidate := range append(subContacts, contact) {
 		if candidate.Data.Status == dbmodels.StatusDeleted {
 			continue
 		}
-		changedContacts = append(changedContacts, candidate)
+		changedContacts = append(changedContacts, deletedContactChange{
+			contact: candidate,
+			before:  dal4contactus.NewContactAuthorityState(candidate.Data.ContactBase),
+		})
 		contactKeysToDelete = append(contactKeysToDelete, candidate.Key)
 	}
 	if len(changedContacts) == 0 {
@@ -76,10 +87,11 @@ func deleteContactTxWorker(
 		return fmt.Errorf("failed to set contacts status to %v: %w", contactsUpdates[0].Value(), err)
 	}
 	for _, changed := range changedContacts {
-		changed.Data.Status = dbmodels.StatusDeleted
-		changed.Data.MembershipGeneration = epochs.MembershipGeneration
-		changed.Data.BindingGeneration = epochs.BindingGeneration
-		if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.ID, changed.Data.ContactBase, params.Started); err != nil {
+		changed.contact.Data.Status = dbmodels.StatusDeleted
+		changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
+		changed.contact.Data.BindingGeneration = epochs.BindingGeneration
+		transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&changed.before, dal4contactus.NewContactAuthorityState(changed.contact.Data.ContactBase))
+		if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
 			return err
 		}
 	}

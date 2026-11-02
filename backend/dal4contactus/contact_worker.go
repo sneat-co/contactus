@@ -2,13 +2,12 @@ package dal4contactus
 
 import (
 	"context"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
-	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -20,16 +19,11 @@ type ContactWorkerParams struct {
 	// authorized legacy enrollment. Profile edits never initialize authority.
 	InitializeAuthority bool
 	MembershipChanged   bool
-	authorityBefore     *contactAuthority
+	authorityBefore     *contract4contactus.ContactAuthorityState
 }
 
-type contactAuthority struct {
-	userID, status string
-	member         bool
-}
-
-func (v *ContactWorkerParams) authority() contactAuthority {
-	return contactAuthority{userID: v.Contact.Data.UserID, status: string(v.Contact.Data.Status), member: slices.Contains(v.Contact.Data.Roles, const4contactus.SpaceMemberRoleMember)}
+func (v *ContactWorkerParams) authority() contract4contactus.ContactAuthorityState {
+	return NewContactAuthorityState(v.Contact.Data.ContactBase)
 }
 func (v *ContactWorkerParams) GetRecords(ctx context.Context, tx dal.ReadSession, records ...record.Record) error {
 	if err := v.ContactusSpaceWorkerParams.GetRecords(ctx, tx, append(records, v.Contact.Record)...); err != nil {
@@ -83,7 +77,8 @@ func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, param
 			return err
 		}
 		if authorityChanged {
-			if err = InsertContactAuthorityEvent(ctx, tx, params.Space.ID, params.Contact.ID, params.Contact.Data.ContactBase, params.Started); err != nil {
+			transitionKind := contract4contactus.ClassifyContactAuthorityTransition(params.authorityBefore, params.authority())
+			if err = InsertContactAuthorityEvent(ctx, tx, params.Space.ID, params.Contact.ID, params.Contact.Data.ContactBase, params.Started, transitionKind); err != nil {
 				return err
 			}
 		}

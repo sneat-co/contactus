@@ -4,7 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
@@ -32,6 +34,25 @@ func TestSpaceusContactusContributor_BuildSpaceCreationRecords(t *testing.T) {
 		require.Contains(t, records[2].Key().String(), "/ext/contactus/authorityEvents/", "creator epoch event must commit with creation records")
 		require.NotNil(t, records[0])
 		require.NotNil(t, records[1])
+	})
+
+	t.Run("creator_index_uses_creator_brief_user", func(t *testing.T) {
+		creatorBrief := validBrief
+		creatorBrief.UserID = "creator_user"
+		auditActorID := "audit_actor"
+		records, err := contributor.BuildSpaceCreationRecords(spaceID, userContactID, creatorBrief, now, auditActorID)
+		require.NoError(t, err)
+		require.Len(t, records, 3)
+
+		spaceDbo, ok := records[0].Data().(*dbo4contactus.ContactusSpaceDbo)
+		require.True(t, ok)
+		require.Contains(t, spaceDbo.UserIDs, creatorBrief.UserID)
+		require.NotContains(t, spaceDbo.UserIDs, auditActorID, "audit actor must not be indexed as the creator")
+
+		event, ok := records[2].Data().(*contract4contactus.ContactAuthorityEvent)
+		require.True(t, ok)
+		require.Equal(t, creatorBrief.UserID, event.UserID)
+		require.Equal(t, contract4contactus.ContactAuthorityTransitionCreation, event.TransitionKind)
 	})
 
 	t.Run("invalid_space_record", func(t *testing.T) {

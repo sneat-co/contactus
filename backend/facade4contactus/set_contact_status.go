@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
@@ -107,13 +108,23 @@ func applyContactsStatusChange(
 	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
 	topContacts []dal4contactus.ContactEntry, cascade []dal4contactus.ContactEntry, status string,
 ) (err error) {
+	// Bulk status writes bypass ContactWorker, so capture each contact's
+	// original scalar authority facts before mutation. The epoch rotation below
+	// is a write cause, not proof of a genuine transition.
+	type statusChangedContact struct {
+		contact dal4contactus.ContactEntry
+		before  contract4contactus.ContactAuthorityState
+	}
 	contactKeys := make([]*record.Key, 0, len(cascade))
-	changedContacts := make([]dal4contactus.ContactEntry, 0, len(cascade))
+	changedContacts := make([]statusChangedContact, 0, len(cascade))
 	for _, contactToUpdate := range cascade {
 		if contactToUpdate.Data.Status != status {
+			changedContacts = append(changedContacts, statusChangedContact{
+				contact: contactToUpdate,
+				before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
+			})
 			contactToUpdate.Data.Status = status
 			contactKeys = append(contactKeys, contactToUpdate.Key)
-			changedContacts = append(changedContacts, contactToUpdate)
 			if err = contactToUpdate.Data.Validate(); err != nil {
 				return err
 			}
@@ -129,10 +140,11 @@ func applyContactsStatusChange(
 		}); err != nil {
 			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
 		}
-		for _, contact := range changedContacts {
-			contact.Data.MembershipGeneration = epochs.MembershipGeneration
-			contact.Data.BindingGeneration = epochs.BindingGeneration
-			if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, contact.ID, contact.Data.ContactBase, params.Started); err != nil {
+		for _, changed := range changedContacts {
+			changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
+			changed.contact.Data.BindingGeneration = epochs.BindingGeneration
+			transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&changed.before, dal4contactus.NewContactAuthorityState(changed.contact.Data.ContactBase))
+			if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
 				return err
 			}
 		}

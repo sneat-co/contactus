@@ -10,6 +10,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
@@ -113,6 +114,65 @@ func TestApplyContactUpdates_AuthorityDifferenceRotates(t *testing.T) {
 	require.NoError(t, db.Get(ctx, contact.Record))
 	require.Len(t, contact.Data.MembershipGeneration, 32)
 	require.Len(t, contact.Data.BindingGeneration, 32)
+}
+
+func TestApplyContactUpdates_TransitionKindProvenance(t *testing.T) {
+	const (
+		spaceID   coretypes.SpaceID = "space_cw_kind"
+		userID                      = "user_cw_kind"
+		contactID                   = "contact_cw_kind"
+	)
+	ctx := context.Background()
+
+	assertEventKind := func(t *testing.T, db dal.DB) contract4contactus.ContactAuthorityTransitionKind {
+		t.Helper()
+		contact := NewContactEntry(spaceID, contactID)
+		require.NoError(t, db.Get(ctx, contact.Record))
+		stored := authorityEventRecordFromBase(t, spaceID, contactID, contact.Data.ContactBase, time.Now())
+		require.NoError(t, db.Get(ctx, stored))
+		return stored.Data().(*contract4contactus.ContactAuthorityEvent).TransitionKind
+	}
+
+	t.Run("metadata_repair_when_scalar_facts_are_unchanged", func(t *testing.T) {
+		db := sneatcoretesting.NewMemoryDB()
+		seedContactTestSpace(t, db, spaceID, userID, contactID)
+
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			moduleParams := NewContactusSpaceWorkerParams(facade.NewUserContext(userID), spaceID)
+			moduleParams.Started = time.Now()
+			params := NewContactWorkerParams(moduleParams, contactID)
+			if err := params.GetRecords(ctx, tx); err != nil {
+				return err
+			}
+			params.InitializeAuthority = true
+			return applyContactUpdates(ctx, tx, params)
+		}))
+
+		require.Equal(t, contract4contactus.ContactAuthorityTransitionMetadataRepair, assertEventKind(t, db))
+	})
+
+	t.Run("native_when_member_fact_actually_changes", func(t *testing.T) {
+		db := sneatcoretesting.NewMemoryDB()
+		seedContactTestSpace(t, db, spaceID, userID, contactID)
+
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			moduleParams := NewContactusSpaceWorkerParams(facade.NewUserContext(userID), spaceID)
+			moduleParams.Started = time.Now()
+			params := NewContactWorkerParams(moduleParams, contactID)
+			if err := params.GetRecords(ctx, tx); err != nil {
+				return err
+			}
+			params.Contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember}
+			// Queue the persisted roles write exactly as native callers do. The
+			// sealed authority event is keyed by the STORED member fact, so a
+			// test that only mutates the in-memory DBO would look up an event
+			// that was never written for the old member state.
+			params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
+			return applyContactUpdates(ctx, tx, params)
+		}))
+
+		require.Equal(t, contract4contactus.ContactAuthorityTransitionNative, assertEventKind(t, db))
+	})
 }
 
 func TestApplyContactUpdates_EventInsertFailureRollsBack(t *testing.T) {

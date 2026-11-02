@@ -29,6 +29,11 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 ) (records []record.Record, err error) {
 	contactusSpace := dal4contactus.NewContactusSpaceEntry(spaceID)
 	contactusSpace.Data.AddContact(userContactID, &creatorBrief)
+	// The creator's derived module UserIDs index must come from the creator's
+	// own brief.UserID, never from the audit actor (byUserID), which may differ.
+	if creatorBrief.UserID != "" {
+		contactusSpace.Data.AddUserID(creatorBrief.UserID)
+	}
 	if err = contactusSpace.Data.Validate(); err != nil {
 		return nil, fmt.Errorf("newly created contactus space record is not valid: %w", err)
 	}
@@ -39,7 +44,7 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create member's record: %w", err)
 	}
-	event, err := contractdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: userContactID, UserID: member.Data.UserID, MembershipGeneration: member.Data.MembershipGeneration, BindingGeneration: member.Data.BindingGeneration, Status: string(member.Data.Status), Member: true, ObservedAt: createdAt.UTC()})
+	event, err := contractdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: userContactID, UserID: member.Data.UserID, MembershipGeneration: member.Data.MembershipGeneration, BindingGeneration: member.Data.BindingGeneration, Status: string(member.Data.Status), Member: true, TransitionKind: contract4contactus.ContactAuthorityTransitionCreation, ObservedAt: createdAt.UTC()})
 	if err != nil {
 		return nil, err
 	}

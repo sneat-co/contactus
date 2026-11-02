@@ -91,6 +91,8 @@ func TestNativeLegacyEnrollmentIsMetadataOnlyAtomicAndRetrySafe(t *testing.T) {
 	require.NotEqual(t, attempted.MembershipGeneration, current.MembershipGeneration)
 	eventRecord := nativeAuthorityEvent(t, committed)
 	require.NoError(t, db.Get(ctx, eventRecord))
+	require.Equal(t, contract4contactus.ContactAuthorityTransitionMetadataRepair, eventRecord.Data().(*contract4contactus.ContactAuthorityEvent).TransitionKind,
+		"legacy epoch enrollment is metadata repair, not a native transition")
 	eventTime := eventRecord.Data().(*contract4contactus.ContactAuthorityEvent).ObservedAt
 	_, _, _, err = UpdateContact(userCtx(ctx, membershipTargetID), dto4contactus.UpdateContactRequest{ContactRequest: request.ContactRequest, Names: &person.NameFields{FirstName: "Profile only"}})
 	require.NoError(t, err)
@@ -183,6 +185,8 @@ func TestRepeatedPublicDeletePreservesAuthorityEvent(t *testing.T) {
 	event, err := eventdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(testSpaceID), ContactID: contact.ID, UserID: before.UserID, MembershipGeneration: before.MembershipGeneration, BindingGeneration: before.BindingGeneration, Status: "deleted", ObservedAt: time.Now().UTC()})
 	require.NoError(t, err)
 	require.NoError(t, db.Get(ctx, event))
+	require.Equal(t, contract4contactus.ContactAuthorityTransitionNative, event.Data().(*contract4contactus.ContactAuthorityEvent).TransitionKind,
+		"bulk delete must classify its captured status change as a native transition")
 	at := event.Data().(*contract4contactus.ContactAuthorityEvent).ObservedAt
 	require.NoError(t, DeleteContact(userCtx(ctx, testUserID), request))
 	require.NoError(t, db.Get(ctx, contact.Record))
