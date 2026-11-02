@@ -14,6 +14,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
@@ -97,6 +98,11 @@ func TestDeleteContact_Scenarios(t *testing.T) {
 		tx := &mockDeleteWithChildTx{failOnSecondGetMulti: false}
 		err := deleteContactTxWorker(ctx, tx, params, "parent_contact")
 		require.NoError(t, err)
+		require.Len(t, tx.events, 2, "delete must persist an event for parent and child")
+		for _, event := range tx.events {
+			require.Equal(t, "deleted", event.Status)
+			require.NoError(t, event.Validate())
+		}
 	})
 
 	t.Run("Space Data Validate failure", func(t *testing.T) {
@@ -126,6 +132,7 @@ func TestDeleteContact_Scenarios(t *testing.T) {
 }
 
 type mockDeleteWithChildTx struct {
+	events []contract4contactus.ContactAuthorityEvent
 	dal.ReadwriteTransaction
 	failOnSecondGetMulti bool
 	calls                int
@@ -160,5 +167,14 @@ func (m *mockDeleteWithChildTx) GetMulti(ctx context.Context, records []record.R
 }
 
 func (m *mockDeleteWithChildTx) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	return nil
+}
+
+func (m *mockDeleteWithChildTx) Insert(_ context.Context, r record.Record, _ ...dal.InsertOption) error {
+	event := r.Data().(*contract4contactus.ContactAuthorityEvent)
+	if err := event.Validate(); err != nil {
+		return err
+	}
+	m.events = append(m.events, *event)
 	return nil
 }

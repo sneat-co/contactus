@@ -20,6 +20,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
@@ -299,6 +300,8 @@ func CreateContactTx(
 		contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
 	}
 
+	// Server-generated epochs overwrite any client-supplied ContactBase fields.
+	contactDbo.RotateAuthorityGenerations()
 	contact = dal4contactus.NewContactEntryWithData(request.SpaceID, contactID, contactDbo)
 
 	if err = contact.Data.Validate(); err != nil {
@@ -306,6 +309,9 @@ func CreateContactTx(
 	}
 	if err = tx.Insert(ctx, contact.Record); err != nil {
 		return contact, fmt.Errorf("failed to insert contact record: %w", err)
+	}
+	if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, request.SpaceID, contact.ID, contact.Data.ContactBase, params.Started, contract4contactus.ContactAuthorityTransitionCreation); err != nil {
+		return contact, err
 	}
 	if parent.ID != "" {
 		if err = updateParentContact(ctx, tx, request.SpaceID, contact, parent); err != nil {

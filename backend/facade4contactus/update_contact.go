@@ -186,7 +186,7 @@ func updateContactTxWorker(
 			return fmt.Errorf("contact DBO is not valid after updating %d fields (%+v) and before storing changes DB: %w",
 				len(updatedContactFields), updatedContactFields, err)
 		}
-		if err = tx.Update(ctx, contact.Key, params.ContactUpdates); err != nil {
+		if err = dal4contactus.FlushContactUpdates(ctx, tx, params); err != nil {
 			return err
 		}
 		if contactBrief == nil {

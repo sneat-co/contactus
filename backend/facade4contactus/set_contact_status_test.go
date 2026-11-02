@@ -15,6 +15,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
 	"github.com/strongo/strongoapp/person"
@@ -161,4 +162,15 @@ func TestSetContactsStatusTxWorker_Errors(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to update contact records to set status to")
 	})
+}
+
+func (m mockStatusTx) Insert(ctx context.Context, r record.Record, conditions ...dal.InsertOption) error {
+	event := r.Data().(*contract4contactus.ContactAuthorityEvent)
+	if err := event.Validate(); err != nil {
+		return err
+	}
+	if m.ReadwriteTransaction != nil {
+		return m.ReadwriteTransaction.Insert(ctx, r, conditions...)
+	}
+	return nil
 }

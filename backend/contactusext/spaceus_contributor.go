@@ -9,6 +9,8 @@ import (
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
+	contractdal "github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
@@ -27,6 +29,11 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 ) (records []record.Record, err error) {
 	contactusSpace := dal4contactus.NewContactusSpaceEntry(spaceID)
 	contactusSpace.Data.AddContact(userContactID, &creatorBrief)
+	// The creator's derived module UserIDs index must come from the creator's
+	// own brief.UserID, never from the audit actor (byUserID), which may differ.
+	if creatorBrief.UserID != "" {
+		contactusSpace.Data.AddUserID(creatorBrief.UserID)
+	}
 	if err = contactusSpace.Data.Validate(); err != nil {
 		return nil, fmt.Errorf("newly created contactus space record is not valid: %w", err)
 	}
@@ -37,7 +44,11 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	if err != nil {
 		return nil, fmt.Errorf("failed to create member's record: %w", err)
 	}
-	return []record.Record{contactusSpace.Record, member.Record}, nil
+	event, err := contractdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: userContactID, UserID: member.Data.UserID, MembershipGeneration: member.Data.MembershipGeneration, BindingGeneration: member.Data.BindingGeneration, Status: string(member.Data.Status), Member: true, TransitionKind: contract4contactus.ContactAuthorityTransitionCreation, ObservedAt: createdAt.UTC()})
+	if err != nil {
+		return nil, err
+	}
+	return []record.Record{contactusSpace.Record, member.Record, event}, nil
 }
 
 // newMemberContactEntryFromContactBrief creates a member record from member's brief.
@@ -57,6 +68,7 @@ func newMemberContactEntryFromContactBrief(
 	}
 	member = dal4contactus.NewContactEntry(spaceID, contactID)
 	member.Data.ContactBrief = memberBrief
+	member.Data.RotateAuthorityGenerations()
 	member.Data.Status = dbmodels.StatusActive
 	_ = member.Data.AddRole(const4contactus.SpaceMemberRoleMember)
 	member.Data.CreatedAt = now
