@@ -792,12 +792,12 @@ func TestApplyContactAuthorityEnrollmentPlans_UnionsModuleArraysBeforeApply(t *t
 }
 
 func TestApplyContactAuthorityEnrollmentPlans_RejectsMixedAppliedAndUnapplied(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_authority_mixed"
 	const (
-		spaceID  coretypes.SpaceID = "space_authority_mixed"
-		userA                      = "user_authority_mixed_a"
-		userB                      = "user_authority_mixed_b"
-		contactA                   = "contact_authority_mixed_a"
-		contactB                   = "contact_authority_mixed_b"
+		userA    = "user_authority_mixed_a"
+		userB    = "user_authority_mixed_b"
+		contactA = "contact_authority_mixed_a"
+		contactB = "contact_authority_mixed_b"
 	)
 	ctx := context.Background()
 	db, _ := newTwoMemberAuthorityTestDB(t, spaceID, [2]string{userA, userB}, [2]string{contactA, contactB})
