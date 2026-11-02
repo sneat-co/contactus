@@ -573,6 +573,115 @@ func TestPreparedContactAuthorityEnrollment_UpdateFailure(t *testing.T) {
 	require.ErrorIs(t, err, updateErr)
 }
 
+func TestPreparedContactAuthorityEnrollment_ModuleUpdateFailure(t *testing.T) {
+	ctx := context.Background()
+	moduleUpdateErr := errors.New("module userIDs index update failed")
+
+	t.Run("single_apply", func(t *testing.T) {
+		db := sneatcoretesting.NewMemoryDB()
+		seed := newAuthoritySeed(t, authoritySpaceID, authorityUserID, authorityContactID)
+		seed.module.Data.UserIDs = nil
+		seed.insert(t, db)
+
+		var plan *PreparedContactAuthorityEnrollment
+		err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+			failing := &authorityFailingTx{
+				ReadwriteTransaction: ordered,
+				moduleKey:            NewContactusSpaceKey(authoritySpaceID).String(),
+				moduleUpdateErr:      moduleUpdateErr,
+			}
+			var prepareErr error
+			plan, prepareErr = PrepareContactAuthorityEnrollment(ctx, failing, authoritySpaceID, authorityContactID, authorityUserID)
+			require.NoError(t, prepareErr)
+			require.NotEmpty(t, plan.moduleUpdates, "the plan must contain the failing module index update")
+			require.NotZero(t, plan.event.V, "the plan must also have a later metadata update and event insert")
+
+			applyErr := plan.Apply(ctx)
+			require.ErrorIs(t, applyErr, moduleUpdateErr)
+			require.Equal(t, 1, failing.updates, "the failing module index update must be the only attempted write")
+			require.Zero(t, failing.inserts, "no authority event may be inserted after the module update failed")
+			require.False(t, plan.applied, "a failed apply must not be marked applied")
+			return applyErr
+		})
+		require.ErrorIs(t, err, moduleUpdateErr)
+
+		module := NewContactusSpaceEntry(authoritySpaceID)
+		require.NoError(t, db.Get(ctx, module.Record))
+		require.Empty(t, module.Data.UserIDs, "failed module index update must roll back")
+
+		current := NewContactEntry(authoritySpaceID, authorityContactID)
+		require.NoError(t, db.Get(ctx, current.Record))
+		require.Empty(t, current.Data.MembershipGeneration, "later metadata write must not run after the module update failed")
+		require.Empty(t, current.Data.BindingGeneration)
+		require.True(t, record.IsNotFound(db.Get(ctx, authorityEventRecord(t, plan.Snapshot()))),
+			"later authority event insert must not run after the module update failed")
+	})
+
+	t.Run("cohort_wrapper_propagates", func(t *testing.T) {
+		const (
+			spaceID  coretypes.SpaceID = "space_authority_module_failure"
+			userA                      = "user_authority_failure_a"
+			userB                      = "user_authority_failure_b"
+			contactA                   = "contact_authority_failure_a"
+			contactB                   = "contact_authority_failure_b"
+		)
+		db := sneatcoretesting.NewMemoryDB()
+		first := newAuthoritySeed(t, spaceID, userA, contactA)
+		second := newAuthoritySeed(t, spaceID, userB, contactB)
+		first.space.Data.UserIDs = []string{userA, userB}
+		require.NoError(t, first.space.Data.Validate())
+		first.module.Data.Contacts[contactB] = second.module.Data.Contacts[contactB]
+		first.module.Data.UserIDs = nil
+		require.NoError(t, first.module.Data.Validate())
+		require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.InsertMulti(ctx, []record.Record{first.space.Record, first.user.Record, first.contact.Record, second.user.Record, second.contact.Record, first.module.Record})
+		}))
+
+		var plans []*PreparedContactAuthorityEnrollment
+		err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			ordered := &orderedAuthorityTx{ReadwriteTransaction: tx}
+			failing := &authorityFailingTx{
+				ReadwriteTransaction: ordered,
+				moduleKey:            NewContactusSpaceKey(spaceID).String(),
+				moduleUpdateErr:      moduleUpdateErr,
+			}
+			for _, identity := range []struct{ userID, contactID string }{{userA, contactA}, {userB, contactB}} {
+				plan, prepareErr := PrepareContactAuthorityEnrollment(ctx, failing, spaceID, identity.contactID, identity.userID)
+				require.NoError(t, prepareErr)
+				require.NotEmpty(t, plan.moduleUpdates, "each legacy plan must contain the module index update")
+				require.NotZero(t, plan.event.V, "each legacy plan must also have a later metadata update and event insert")
+				plans = append(plans, plan)
+			}
+			require.Equal(t, 0, ordered.writes, "preparing the cohort must not write")
+
+			applyErr := ApplyContactAuthorityEnrollmentPlans(ctx, plans...)
+			require.ErrorIs(t, applyErr, moduleUpdateErr)
+			require.Equal(t, 1, failing.updates, "the cohort wrapper must stop at the first failing module index update")
+			require.Zero(t, failing.inserts, "no cohort authority event may be inserted after the module update failed")
+			for _, plan := range plans {
+				require.False(t, plan.applied, "no cohort plan may be marked applied after a failed apply")
+			}
+			return applyErr
+		})
+		require.ErrorIs(t, err, moduleUpdateErr)
+
+		module := NewContactusSpaceEntry(spaceID)
+		require.NoError(t, db.Get(ctx, module.Record))
+		require.Empty(t, module.Data.UserIDs, "failed cohort module index update must roll back")
+
+		for _, plan := range plans {
+			snapshot := plan.Snapshot()
+			current := NewContactEntry(spaceID, snapshot.ContactID)
+			require.NoError(t, db.Get(ctx, current.Record))
+			require.Empty(t, current.Data.MembershipGeneration, "cohort metadata writes must not run after the module update failed")
+			require.Empty(t, current.Data.BindingGeneration)
+			require.True(t, record.IsNotFound(db.Get(ctx, authorityEventRecord(t, snapshot))),
+				"cohort authority event inserts must not run after the module update failed")
+		}
+	})
+}
+
 func TestPreparedContactAuthorityEnrollment_InsertFailure(t *testing.T) {
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
@@ -897,11 +1006,19 @@ func (tx *orderedAuthorityTx) Insert(ctx context.Context, r record.Record, optio
 
 type authorityFailingTx struct {
 	dal.ReadwriteTransaction
-	updateErr      error
-	insertEventErr error
+	updateErr       error
+	moduleKey       string
+	moduleUpdateErr error
+	insertEventErr  error
+	updates         int
+	inserts         int
 }
 
 func (tx *authorityFailingTx) Update(ctx context.Context, key *record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	tx.updates++
+	if tx.moduleUpdateErr != nil && key.String() == tx.moduleKey {
+		return tx.moduleUpdateErr
+	}
 	if tx.updateErr != nil {
 		return tx.updateErr
 	}
@@ -909,6 +1026,7 @@ func (tx *authorityFailingTx) Update(ctx context.Context, key *record.Key, updat
 }
 
 func (tx *authorityFailingTx) Insert(ctx context.Context, r record.Record, options ...dal.InsertOption) error {
+	tx.inserts++
 	if tx.insertEventErr != nil && strings.Contains(r.Key().String(), "/authorityEvents/") {
 		return tx.insertEventErr
 	}
