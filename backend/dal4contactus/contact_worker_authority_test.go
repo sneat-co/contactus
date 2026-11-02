@@ -31,10 +31,10 @@ func (tx failingGetRecordsTx) Exists(ctx context.Context, key *record.Key) (bool
 }
 
 func TestContactWorkerParams_GetRecordsError(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_cw_err"
 	const (
-		spaceID   coretypes.SpaceID = "space_cw_err"
-		userID                      = "user_cw_err"
-		contactID                   = "contact_cw_err"
+		userID    = "user_cw_err"
+		contactID = "contact_cw_err"
 	)
 	readErr := errors.New("module read failed")
 	moduleParams := NewContactusSpaceWorkerParams(facade.NewUserContext(userID), spaceID)
@@ -46,10 +46,10 @@ func TestContactWorkerParams_GetRecordsError(t *testing.T) {
 }
 
 func TestApplyContactUpdates_InitializeAuthorityWritesEvent(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_cw_auth"
 	const (
-		spaceID   coretypes.SpaceID = "space_cw_auth"
-		userID                      = "user_cw_auth"
-		contactID                   = "contact_cw_auth"
+		userID    = "user_cw_auth"
+		contactID = "contact_cw_auth"
 	)
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
@@ -89,10 +89,10 @@ func TestApplyContactUpdates_InitializeAuthorityWritesEvent(t *testing.T) {
 }
 
 func TestApplyContactUpdates_AuthorityDifferenceRotates(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_cw_diff"
 	const (
-		spaceID   coretypes.SpaceID = "space_cw_diff"
-		userID                      = "user_cw_diff"
-		contactID                   = "contact_cw_diff"
+		userID    = "user_cw_diff"
+		contactID = "contact_cw_diff"
 	)
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
@@ -117,10 +117,10 @@ func TestApplyContactUpdates_AuthorityDifferenceRotates(t *testing.T) {
 }
 
 func TestApplyContactUpdates_TransitionKindProvenance(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_cw_kind"
 	const (
-		spaceID   coretypes.SpaceID = "space_cw_kind"
-		userID                      = "user_cw_kind"
-		contactID                   = "contact_cw_kind"
+		userID    = "user_cw_kind"
+		contactID = "contact_cw_kind"
 	)
 	ctx := context.Background()
 
@@ -176,10 +176,10 @@ func TestApplyContactUpdates_TransitionKindProvenance(t *testing.T) {
 }
 
 func TestApplyContactUpdates_EventInsertFailureRollsBack(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_cw_fail"
 	const (
-		spaceID   coretypes.SpaceID = "space_cw_fail"
-		userID                      = "user_cw_fail"
-		contactID                   = "contact_cw_fail"
+		userID    = "user_cw_fail"
+		contactID = "contact_cw_fail"
 	)
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
@@ -207,10 +207,10 @@ func TestApplyContactUpdates_EventInsertFailureRollsBack(t *testing.T) {
 }
 
 func TestFlushContactUpdates_PersistsQueuedChanges(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_cw_flush"
 	const (
-		spaceID   coretypes.SpaceID = "space_cw_flush"
-		userID                      = "user_cw_flush"
-		contactID                   = "contact_cw_flush"
+		userID    = "user_cw_flush"
+		contactID = "contact_cw_flush"
 	)
 	ctx := context.Background()
 	db := sneatcoretesting.NewMemoryDB()
