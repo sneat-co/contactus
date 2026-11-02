@@ -94,3 +94,14 @@ func TestNewMemberContactEntryFromContactBrief(t *testing.T) {
 		require.Equal(t, dbmodels.StatusActive, entry.Data.Status)
 	})
 }
+
+func TestRecreatedNativeMemberGetsNewEpochs(t *testing.T) {
+	brief := briefs4contactus.ContactBrief{Type: briefs4contactus.ContactTypePerson, Gender: dbmodels.GenderUnknown, AgeGroup: dbmodels.AgeGroupAdult, Names: &person.NameFields{FirstName: "Member"}}
+	first, err := newMemberContactEntryFromContactBrief("space", "member", brief, time.Now(), "owner")
+	require.NoError(t, err)
+	second, err := newMemberContactEntryFromContactBrief("space", "member", brief, time.Now(), "owner")
+	require.NoError(t, err)
+	require.Len(t, first.Data.MembershipGeneration, 32)
+	require.NotEqual(t, first.Data.MembershipGeneration, second.Data.MembershipGeneration)
+	require.NotEqual(t, first.Data.BindingGeneration, second.Data.BindingGeneration)
+}

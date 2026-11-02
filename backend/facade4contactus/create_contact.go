@@ -299,6 +299,8 @@ func CreateContactTx(
 		contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}
 	}
 
+	// Server-generated epochs overwrite any client-supplied ContactBase fields.
+	contactDbo.RotateAuthorityGenerations()
 	contact = dal4contactus.NewContactEntryWithData(request.SpaceID, contactID, contactDbo)
 
 	if err = contact.Data.Validate(); err != nil {

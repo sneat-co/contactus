@@ -2,6 +2,8 @@ package dal4contactus
 
 import (
 	"context"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -14,10 +16,30 @@ type ContactWorkerParams struct {
 	*ContactusSpaceWorkerParams
 	Contact        ContactEntry
 	ContactUpdates []update.Update
+	// InitializeAuthority is set only after a native membership writer has
+	// authorized legacy enrollment. Profile edits never initialize authority.
+	InitializeAuthority bool
+	MembershipChanged   bool
+	authorityBefore     *contactAuthority
 }
 
-func (v ContactWorkerParams) GetRecords(ctx context.Context, tx dal.ReadSession, records ...record.Record) error {
-	return v.ContactusSpaceWorkerParams.GetRecords(ctx, tx, append(records, v.Contact.Record)...)
+type contactAuthority struct {
+	userID, status string
+	member         bool
+}
+
+func (v *ContactWorkerParams) authority() contactAuthority {
+	return contactAuthority{userID: v.Contact.Data.UserID, status: string(v.Contact.Data.Status), member: slices.Contains(v.Contact.Data.Roles, const4contactus.SpaceMemberRoleMember)}
+}
+func (v *ContactWorkerParams) GetRecords(ctx context.Context, tx dal.ReadSession, records ...record.Record) error {
+	if err := v.ContactusSpaceWorkerParams.GetRecords(ctx, tx, append(records, v.Contact.Record)...); err != nil {
+		return err
+	}
+	if v.authorityBefore == nil && v.Contact.Record.Exists() {
+		before := v.authority()
+		v.authorityBefore = &before
+	}
+	return nil
 }
 
 func NewContactWorkerParams(moduleParams *ContactusSpaceWorkerParams, contactID string) *ContactWorkerParams {
@@ -48,10 +70,27 @@ func RunContactWorker(
 }
 
 func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *ContactWorkerParams) (err error) {
+	if params.Contact.Record.Exists() && (params.InitializeAuthority || params.MembershipChanged || (params.authorityBefore != nil && *params.authorityBefore != params.authority())) {
+		params.Contact.Data.RotateAuthorityGenerations()
+		params.ContactUpdates = append(params.ContactUpdates,
+			update.ByFieldName("membershipGeneration", params.Contact.Data.MembershipGeneration),
+			update.ByFieldName("bindingGeneration", params.Contact.Data.BindingGeneration))
+	}
 	if len(params.ContactUpdates) > 0 {
 		if err = tx.Update(ctx, params.Contact.Record.Key(), params.ContactUpdates); err != nil {
 			return err
 		}
+		params.ContactUpdates = nil
+		params.InitializeAuthority = false
+		params.MembershipChanged = false
+		current := params.authority()
+		params.authorityBefore = &current
 	}
 	return err
+}
+
+// FlushContactUpdates persists a native contact worker's queued changes once.
+// The outer RunContactWorker flush is then a no-op, including authority epochs.
+func FlushContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *ContactWorkerParams) error {
+	return applyContactUpdates(ctx, tx, params)
 }

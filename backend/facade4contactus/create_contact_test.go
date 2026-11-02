@@ -91,6 +91,7 @@ func TestCreateContact_SpouseRelationWithParentContactID(t *testing.T) {
 		ParentContactID: "parent1",
 		Person: &dto4contactus.CreatePersonRequest{
 			ContactBase: briefs4contactus.ContactBase{
+				MembershipGeneration: "client_forged_membership", BindingGeneration: "client_forged_binding",
 				Status: dbmodels.StatusActive,
 				ContactBrief: briefs4contactus.ContactBrief{
 					Type:     briefs4contactus.ContactTypePerson,
@@ -118,6 +119,9 @@ func TestCreateContact_SpouseRelationWithParentContactID(t *testing.T) {
 	contact, err := CreateContact(userCtx(ctx, testUserID), false, request)
 	if err != nil {
 		t.Fatalf("CreateContact() error: %v", err)
+	}
+	if len(contact.Data.MembershipGeneration) != 32 || len(contact.Data.BindingGeneration) != 32 || contact.Data.MembershipGeneration == "client_forged_membership" || contact.Data.BindingGeneration == "client_forged_binding" {
+		t.Fatal("create accepted client epochs instead of generating authority")
 	}
 	if contact.ID == "" {
 		t.Fatalf("CreateContact() returned empty contact ID")

@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/validation"
@@ -62,7 +63,9 @@ func deleteContactTxWorker(
 		subContact.Data.Status = dbmodels.StatusDeleted
 		contactKeysToDelete = append(contactKeysToDelete, subContact.Key)
 	}
-	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted)}
+	epochs := new(briefs4contactus.ContactBase)
+	epochs.RotateAuthorityGenerations()
+	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted), update.ByFieldName("membershipGeneration", epochs.MembershipGeneration), update.ByFieldName("bindingGeneration", epochs.BindingGeneration)}
 	if err = tx.UpdateMulti(ctx, contactKeysToDelete, contactsUpdates); err != nil {
 		return fmt.Errorf("failed to set contacts status to %v: %w", contactsUpdates[0].Value(), err)
 	}

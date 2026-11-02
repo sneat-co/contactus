@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	dalrecord "github.com/dal-go/record"
@@ -52,7 +53,15 @@ func EnsureSpaceMember(
 			tx dal.ReadwriteTransaction,
 			params *dal4contactus.ContactWorkerParams,
 		) error {
-			return ensureSpaceMemberTx(txCtx, tx, params, request, actorUserID)
+			if err := ensureSpaceMemberTx(txCtx, tx, params, request, actorUserID); err != nil {
+				return err
+			}
+			// Initialize legacy epochs only after current membership authorization.
+			if params.Contact.Data.MembershipGeneration == "" || params.Contact.Data.BindingGeneration == "" {
+				params.InitializeAuthority = true
+			}
+
+			return nil
 		},
 	)
 }
@@ -115,12 +124,20 @@ func ensureSpaceMemberTx(
 	}
 
 	updateContactUserBinding(params, contactBrief, request.UserID)
-	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddUserID(request.UserID)...)
+	moduleUserUpdates := params.SpaceModuleEntry.Data.AddUserID(request.UserID)
+	if len(moduleUserUpdates) > 0 {
+		params.MembershipChanged = true
+	}
+	params.AddSpaceModuleUpdates(moduleUserUpdates...)
 	if updates := params.Space.Data.AddUserID(request.UserID); len(updates) > 0 {
+		params.MembershipChanged = true
 		params.SpaceUpdates = append(params.SpaceUpdates, updates...)
 		params.Space.Record.MarkAsChanged()
 	}
 
+	if !slices.Contains(targetUser.Data.SpaceIDs, string(request.SpaceID)) || targetUser.Data.GetUserSpaceInfoByID(request.SpaceID) == nil {
+		params.MembershipChanged = true
+	}
 	userRoles := mergeMembershipRoles(nil, roles)
 	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil {
 		if existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {

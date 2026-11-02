@@ -67,6 +67,9 @@ func removeSpaceMemberTx(
 	}
 
 	memberUserID, membersCount := removeContactBrief(params)
+	if memberUserID != "" {
+		params.MembershipChanged = true
+	}
 
 	removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount)
 

@@ -57,6 +57,7 @@ func newMemberContactEntryFromContactBrief(
 	}
 	member = dal4contactus.NewContactEntry(spaceID, contactID)
 	member.Data.ContactBrief = memberBrief
+	member.Data.RotateAuthorityGenerations()
 	member.Data.Status = dbmodels.StatusActive
 	_ = member.Data.AddRole(const4contactus.SpaceMemberRoleMember)
 	member.Data.CreatedAt = now
