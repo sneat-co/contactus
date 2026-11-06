@@ -5,12 +5,12 @@ go 1.27.0
 toolchain go1.27.3
 
 require (
-	github.com/dal-go/dalgo v0.97.1
+	github.com/dal-go/dalgo v0.101.2
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.110.1-0.20261102164152-b78500c9fc02
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261102200843-5369c566c639
+	github.com/sneat-co/sneat-core-modules v0.115.0
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261105120839-0aa2e68a8eb7
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2
-	github.com/sneat-co/sneat-go-core v0.74.0
+	github.com/sneat-co/sneat-go-core v0.77.0
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.10
 	github.com/strongo/logus v0.4.8
