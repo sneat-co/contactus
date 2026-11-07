@@ -25,6 +25,8 @@ github.com/crediterra/money v0.4.2 h1:jywtH44L+BwPV3Yy+VxAmvk18eayaUXfVxvz1dnk5w
 github.com/crediterra/money v0.4.2/go.mod h1:v1LjiUrGIVmK0L070iz4ghVDhqVGiyd9vNX0XJOLGak=
 github.com/dal-go/dalgo v0.101.2 h1:+kRsgQn/Mbm0VBx+1TN2CinCpeXm0SokTQif7njk+as=
 github.com/dal-go/dalgo v0.101.2/go.mod h1:UCGV7G50rWbXamWXbmbBGmHiACWtNYUFNIL+qM5AAs8=
+github.com/dal-go/dalgo v0.101.4 h1:ivdMAwxoMSROWAGATylTJvCEdBQpgRgUfio44la+Ffs=
+github.com/dal-go/dalgo v0.101.4/go.mod h1:UCGV7G50rWbXamWXbmbBGmHiACWtNYUFNIL+qM5AAs8=
 github.com/dal-go/dalgo2firestore v0.10.41 h1:drYcKl+0dOYhkditP1YnlwyCgkj7dxksP/57niT35Qo=
 github.com/dal-go/dalgo2firestore v0.10.41/go.mod h1:b5XGSypRMQWN4dPtOxwrToFrKIbC0IliB2Yr6RLy9i8=
 github.com/dal-go/record v0.1.5 h1:lkPxiJA7S2oE5tA0WUayezd+lmaiEekrEcGz/HRhzLg=
@@ -67,6 +69,8 @@ github.com/sneat-co/sneat-core-modules v0.115.0 h1:/gwc43qteUZASm0CgVmZB29DmsL0b
 github.com/sneat-co/sneat-core-modules v0.115.0/go.mod h1:U66jp6Vzjkp0dZpbsedUx8Art042BmFz8yE00u+IU/w=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261105120839-0aa2e68a8eb7 h1:bbYSr0bzzADn1fVsmv5cfzaeQMYKuijBCZUREKH9vqw=
 github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261105120839-0aa2e68a8eb7/go.mod h1:y3MmekTFPQqKDqQW4xZCaG4a50wtNZYDp6nLv6ET+kw=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261107050839-b2f1c741ce20 h1:etfFvNGGmCMLCIB3/mptoAo+GEb4ilFd/MbzAKM6zCE=
+github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261107050839-b2f1c741ce20/go.mod h1:+cY51atsN0rYxl3K6w8If3UQOCfs0JuSnzk+IEP2dvc=
 github.com/sneat-co/sneat-ext-contracts/media v0.1.2 h1:xskxD0M5c3yiA/GPr12he3XJDbYogjOuB7yB0GDc1FI=
 github.com/sneat-co/sneat-ext-contracts/media v0.1.2/go.mod h1:h9Oe1tfafplZzHu8JhDNmyHkKKiYSP77qKPH6TAFj9k=
 github.com/sneat-co/sneat-go-core v0.77.0 h1:B18JISD3oiWEVZvrTQN04oIXrkQQWa3MEMgMIdrJSzQ=
