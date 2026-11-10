@@ -1,0 +1,8 @@
+# Contactius
+
+Contactius is a relationship-first contacts product in the Sneat ecosystem, connecting people, organisations and groups.
+
+- Product overview: https://contactius.app/
+- Tech stack: https://contactius.app/about/tech-stack/
+- Privacy: https://contactius.app/en/privacy/
+- Source: https://github.com/sneat-co/contactus

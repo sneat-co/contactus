@@ -1,0 +1,59 @@
+---
+import BaseLayout from "../../../layouts/BaseLayout.astro";
+
+const url = "https://contactius.app/about/tech-stack/";
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "AboutPage", name: "Contactius tech stack", url, isPartOf: { "@type": "WebSite", name: "Contactius", url: "https://contactius.app/" } },
+    { "@type": "BreadcrumbList", itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Contactius", item: "https://contactius.app/" },
+      { "@type": "ListItem", position: 2, name: "Tech stack", item: url },
+    ] },
+  ],
+};
+---
+
+<BaseLayout
+  title="Tech stack | Contactius"
+  description="How Contactius uses Astro, Angular, Ionic, Go, DALgo and Cloudflare to connect people, groups and organisations in the Sneat relationship graph."
+  jsonLd={jsonLd}
+>
+  <section class="section">
+    <div class="container narrow">
+      <p class="eyebrow">About Contactius</p>
+      <h1>Technology for the people behind the details</h1>
+      <p class="lede">People can be family, colleagues, customers or members of the same group. Contactius is built around those relationships, so a useful contact record can show who someone is to you and where they belong.</p>
+    </div>
+  </section>
+
+  <section class="section soft" aria-labelledby="experience-heading">
+    <div class="container narrow">
+      <h2 id="experience-heading">A clear entrance, then a connected app</h2>
+      <p><a href="https://astro.build/">Astro</a> builds this public site as static pages. It explains the relationship-first model before you sign in.</p>
+      <p>The app uses <a href="https://angular.dev/">Angular</a> and <a href="https://ionicframework.com/">Ionic</a>, with shared Sneat libraries for its interface. These give people, organisations and groups a consistent place to appear across screens.</p>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="graph-heading">
+    <div class="container narrow">
+      <h2 id="graph-heading">The graph behind the address book</h2>
+      <p>Go services use <a href="https://github.com/dal-go/dalgo">DALgo</a> for data access. The product can model a person and their links to households, teams or businesses without reducing everything to isolated cards.</p>
+      <p>The landing and app are assembled for <a href="https://developers.cloudflare.com/workers/static-assets/">Cloudflare Workers static assets</a>. The landing has its own real pages; app routes open the signed-in experience.</p>
+    </div>
+  </section>
+
+  <section class="section soft" aria-labelledby="more-heading">
+    <div class="container narrow">
+      <h2 id="more-heading">Explore the connections</h2>
+      <p>Read <a href="/#how-it-works">how Contactius works</a>, <a href="https://github.com/sneat-co/contactus">browse the source</a>, or <a href="/">return to the overview</a>.</p>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .narrow { max-width: 800px; }
+  .lede { font-size: 1.2rem; line-height: 1.7; }
+  h2 { margin-bottom: var(--space-2); }
+  p:last-child { margin-bottom: 0; }
+</style>

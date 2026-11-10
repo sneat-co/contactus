@@ -10,6 +10,7 @@ interface Props {
   description?: string;
   /** Path-relative OG image, e.g. "/og.png" */
   image?: string;
+  jsonLd?: Record<string, unknown>;
 }
 
 const {
@@ -17,6 +18,7 @@ const {
   description =
     "Contactius is the relationship-first contacts platform: people, organisations, groups, households and teams — and the relationships between them — as one trusted graph. Not another address book. Mobile-first. Privacy-first. Part of the Sneat ecosystem.",
   image = "/og.png",
+  jsonLd,
 } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -56,6 +58,7 @@ const siteName = "Contactius";
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={imageUrl} />
+    {jsonLd && <script type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />}
       <GoogleAnalytics id="G-CQPC6L44KX" privacyHref="/privacy/" />
   </head>
   <body>
