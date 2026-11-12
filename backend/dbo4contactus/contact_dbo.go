@@ -48,3 +48,12 @@ func (v ContactDbo) Validate() error {
 	}
 	return nil
 }
+
+// GetContactBase exposes canonical contact data to neutral owning participants.
+// It carries no persistence or authorization capability.
+func (v *ContactDbo) GetContactBase() *briefs4contactus.ContactBase {
+	if v == nil {
+		return nil
+	}
+	return &v.ContactBase
+}
