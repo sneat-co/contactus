@@ -91,6 +91,9 @@ func CreateContactTx(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return
 	}
+	if err = dal4contactus.CheckGenericContactMutation(params.SpaceModuleEntry.Data); err != nil {
+		return contact, err
+	}
 	userID := params.UserID()
 	now := params.Started
 	userContactID, userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(userID)
