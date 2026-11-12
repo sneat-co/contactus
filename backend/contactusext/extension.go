@@ -24,6 +24,7 @@ var contactDboFactory = facade4linkage.NewDboFactory(
 
 func Extension() extension.Config {
 	facade4spaceus.RegisterContactusSpaceContributor(spaceusContactusContributor{})
+	facade4spaceus.RegisterContactusBootstrapContributor(contactusBootstrapContributor{})
 	facade4userus.RegisterContactusCountryUpdater(userusContactusContributor{})
 	facade4invitus.RegisterContactusAccess(invitusContactusAccess{})
 	facade4linkage.RegisterDboFactory(const4contactus.ExtensionID, const4contactus.ContactsCollection, contactDboFactory)
