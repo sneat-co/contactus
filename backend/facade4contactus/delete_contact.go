@@ -41,6 +41,9 @@ func deleteContactTxWorker(
 		return err
 	}
 
+	if err = dal4contactus.CheckGenericContactMutation(params.SpaceModuleEntry.Data); err != nil {
+		return err
+	}
 	var subContacts []dal4contactus.ContactEntry
 	subContacts, err = GetRelatedContacts(ctx, tx, params.Space.ID, RelatedAsChild, 0, -1, []dal4contactus.ContactEntry{contact})
 	if err != nil {

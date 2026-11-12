@@ -8,10 +8,12 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
+	c "github.com/sneat-co/sneat-core-modules/spaceus/contract4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -24,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/strongo/strongoapp/person"
 	"github.com/strongo/strongoapp/with"
+	"strings"
 )
 
 const (
@@ -454,4 +457,78 @@ func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) 
 		}
 	}
 	return nil
+}
+
+func TestEnsureSpaceMemberPrivateGateRequiresNativeCoordinator(t *testing.T) {
+	ctx, db := newMembershipFixture(t, true)
+	space := readMembershipSpace(t, db)
+	space.Data.InviteGate = "private_test"
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Update(ctx, space.Record.Key(), []update.Update{update.ByFieldName("inviteGate", space.Data.InviteGate)})
+	}))
+	module := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Update(ctx, module.Record.Key(), []update.Update{update.ByFieldName("privateMembershipGate", "private_test")})
+	}))
+	require.ErrorIs(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)), facade.ErrForbidden)
+	require.NotContains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+	user := dbo4userus.NewUserEntry(membershipTargetID)
+	require.NoError(t, db.Get(context.Background(), user.Record))
+	require.Nil(t, user.Data.GetUserSpaceInfoByID(testSpaceID))
+}
+
+func TestPrivateMembershipFirstAdmissionVersusGenericWriter(t *testing.T) {
+	ctx, db := newMembershipFixture(t, true)
+	const gate = "private_peer_test"
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		space := dbo4spaceus.NewSpaceEntry(testSpaceID)
+		u := dbo4userus.NewUserEntry(membershipTargetID)
+		if e := tx.Update(ctx, space.Record.Key(), []update.Update{update.ByFieldName("inviteGate", gate)}); e != nil {
+			return e
+		}
+		if e := tx.Update(ctx, u.Record.Key(), []update.Update{update.ByFieldName("accountContinuityId", strings.Repeat("a", 32))}); e != nil {
+			return e
+		}
+		// Trusted bootstrap installs the privacy marker before exposing either join
+		// route. T06 refuses unmarked native activation; it cannot infer that an
+		// arbitrary legacy product gate should stop writing personal indexes.
+		return tx.Update(ctx, dal4contactus.NewContactusSpaceKey(testSpaceID), []update.Update{update.ByFieldName("privateMembershipGate", gate)})
+	}))
+	start := make(chan struct{})
+	nativeDone := make(chan error, 1)
+	genericDone := make(chan error, 1)
+	go func() {
+		<-start
+		genericDone <- EnsureSpaceMember(userCtx(ctx, membershipTargetID), membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID))
+	}()
+	go func() {
+		<-start
+		nativeDone <- db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			p, e := (&dal4contactus.PrivateMembership{}).PrepareMembershipMutationInTransaction(ctx, tx, c.PrivateMembershipMutationRequest{Action: c.PrivateMembershipMutationAdmit, SpaceID: testSpaceID, InviteGate: gate, ActorUID: membershipTargetID, AccountContinuityID: strings.Repeat("a", 32), ContactID: membershipContactID, SubjectKind: c.PrivateMembershipSubjectMember, Roles: []string{"member"}, MembershipGeneration: strings.Repeat("b", 32), BindingGeneration: strings.Repeat("c", 32), AuthorityEventID: "first_native_admission", OccurredAt: time.Now().UTC()})
+			if e != nil {
+				return e
+			}
+			return p.Apply(ctx, tx)
+		})
+	}()
+	close(start)
+	require.ErrorIs(t, <-genericDone, facade.ErrForbidden)
+	require.NoError(t, <-nativeDone)
+	u := dbo4userus.NewUserEntry(membershipTargetID)
+	require.NoError(t, db.Get(context.Background(), u.Record))
+	require.Nil(t, u.Data.GetUserSpaceInfoByID(testSpaceID))
+	require.NotContains(t, u.Data.SpaceIDs, string(testSpaceID))
+	require.Contains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+}
+
+func TestEnsureSpaceMemberOtherProductGateKeepsLegacyBehavior(t *testing.T) {
+	ctx, db := newMembershipFixture(t, true)
+	space := readMembershipSpace(t, db)
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Update(ctx, space.Record.Key(), []update.Update{update.ByFieldName("inviteGate", "legacy_other_product")})
+	}))
+	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)))
+	u := dbo4userus.NewUserEntry(membershipTargetID)
+	require.NoError(t, db.Get(context.Background(), u.Record))
+	require.NotNil(t, u.Data.GetUserSpaceInfoByID(testSpaceID))
 }

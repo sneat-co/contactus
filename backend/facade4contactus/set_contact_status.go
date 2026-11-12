@@ -59,6 +59,9 @@ func setContactsStatusTxWorker(
 		return fmt.Errorf("failed to get space contacts brief record: %w", err)
 	}
 
+	if err = dal4contactus.CheckGenericContactMutation(params.SpaceModuleEntry.Data); err != nil {
+		return err
+	}
 	topContacts, cascade, err := collectContactsForStatusChange(ctx, tx, params.Space.ID, contactIDs)
 	if err != nil {
 		return err

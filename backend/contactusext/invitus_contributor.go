@@ -185,6 +185,9 @@ func (invitusContactusAccess) RunSpaceContactsTx(
 ) error {
 	return dal4contactus.RunContactusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams) error {
+			if err := dal4contactus.CheckGenericContactMutation(params.SpaceModuleEntry.Data); err != nil {
+				return err
+			}
 			return worker(ctx, tx, &spaceContactsSession{params: params})
 		})
 }
@@ -209,6 +212,9 @@ func (invitusContactusAccess) RunContactTx(
 	contactRequest := dto4contactusContactRequest(request)
 	return dal4contactus.RunContactWorker(ctx, contactRequest,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams) error {
+			if err := params.GetRecords(ctx, tx); err != nil {
+				return err
+			}
 			session := &contactSession{
 				spaceContactsSession: spaceContactsSession{params: params.ContactusSpaceWorkerParams},
 				params:               params,
