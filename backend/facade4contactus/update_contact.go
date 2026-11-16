@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // UpdateContact sets contact fields
@@ -92,6 +93,17 @@ func updateContactTxWorker(
 	}
 
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)
+	// A missing brief is rebuilt from the document below, and only for an
+	// active contact: an archived or deleted one has no brief by design, and
+	// rebuilding one put a live, bound brief behind a contact that is not
+	// active. Rebuilding restores the document's binding, so it is gated
+	// before anything is written.
+	rebuildBrief := contactBrief == nil && contact.Data.Status == dbmodels.StatusActive
+	if rebuildBrief {
+		if err = authorizeBriefRestore(params.ContactusSpaceWorkerParams, contact); err != nil {
+			return err
+		}
+	}
 
 	updateContactBriefField := func(field string, value any) {
 		params.SpaceModuleEntry.Record.MarkAsChanged()
@@ -193,7 +205,7 @@ func updateContactTxWorker(
 		if err = dal4contactus.FlushContactUpdates(ctx, tx, params); err != nil {
 			return err
 		}
-		if contactBrief == nil {
+		if rebuildBrief {
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
 				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, &contact.Data.ContactBrief)...)
 			params.SpaceModuleEntry.Record.MarkAsChanged()

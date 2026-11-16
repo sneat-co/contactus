@@ -64,6 +64,21 @@ func setContactsStatusTxWorker(
 		return err
 	}
 
+	// A plain member may not change the status of a contact bound to another
+	// user, whatever the status.
+	for _, contact := range cascade {
+		if contact.Data.Status != status {
+			if err = authorizeBoundContactWrite(params, contact); err != nil {
+				return err
+			}
+		}
+	}
+	if status == dbmodels.StatusActive {
+		if err = restoreBriefs(params, topContacts); err != nil {
+			return err
+		}
+	}
+
 	// Archiving or deleting a member contact ends that membership exactly as
 	// remove_space_member does (sneat-go#1399 B3). The user reads join the
 	// read phase above; revokeSpaceAccess only writes.
@@ -185,20 +200,31 @@ func applyContactsStatusChange(
 		for _, contactToUpdate := range cascade {
 			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactToUpdate.ID))
 		}
-	case dbmodels.StatusActive:
-		for _, contact := range topContacts {
-			// Only (re)add a brief entry that is not already there -- typically
-			// one a prior Archived/Deleted transition removed via RemoveContact.
-			// AddContact replaces the WHOLE contacts.<id> value with the freshly
-			// read ContactBrief; calling it unconditionally would silently erase
-			// any field an extension had written into an ALREADY-PRESENT entry by
-			// field path (not modeled on ContactBrief) every time this contact
-			// was merely re-confirmed Active, even when nothing about it changed.
-			if params.SpaceModuleEntry.Data.HasContact(contact.ID) {
-				continue
-			}
-			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
+	}
+	return nil
+}
+
+// restoreBriefs gives every requested contact that has no brief its brief
+// back, for set_contacts_status active. Each restore is gated first
+// (authorizeBriefRestore), in the read phase, and is added to the in-memory
+// record at once, so a second requested contact bound to the same user is a
+// second binding. It only queues.
+func restoreBriefs(params *dal4contactus.ContactusSpaceWorkerParams, topContacts []dal4contactus.ContactEntry) error {
+	for _, contact := range topContacts {
+		// Only (re)add a brief entry that is not already there -- typically
+		// one a prior Archived/Deleted transition removed via RemoveContact.
+		// AddContact replaces the WHOLE contacts.<id> value with the freshly
+		// read ContactBrief; calling it unconditionally would silently erase
+		// any field an extension had written into an ALREADY-PRESENT entry by
+		// field path (not modeled on ContactBrief) every time this contact
+		// was merely re-confirmed Active, even when nothing about it changed.
+		if params.SpaceModuleEntry.Data.HasContact(contact.ID) {
+			continue
 		}
+		if err := authorizeBriefRestore(params, contact); err != nil {
+			return err
+		}
+		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
 	}
 	return nil
 }
