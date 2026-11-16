@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/contactus/backend/facade4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/dbo4invitus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -45,6 +46,11 @@ func (m memberContact) Phones() map[string]*with.CommunicationChannelProps {
 // spaceContactsSession adapts *dal4contactus.ContactusSpaceWorkerParams to facade4invitus.SpaceContactsSession.
 type spaceContactsSession struct {
 	params *dal4contactus.ContactusSpaceWorkerParams
+	// claiming: the session of a read-write invitus flow (RunSpaceContactsTx:
+	// claiming a personal invite, creating a mass invite), whose
+	// LoadMemberContact refuses a contact whose membership a manager ended.
+	// The read-only session (viewing an invite) loads it as it is.
+	claiming bool
 }
 
 func (s *spaceContactsSession) Space() dbo4spaceus.SpaceEntry {
@@ -146,10 +152,21 @@ func (s *spaceContactsSession) NewMemberContact(contactID string) facade4invitus
 	return memberContact{entry: dal4contactus.NewContactEntry(s.params.Space.ID, contactID)}
 }
 
+// LoadMemberContact loads the contact a personal invite is for. facade4invitus
+// calls it only to read the invite's target, on the claim (accept or decline)
+// and on viewing the invite. On the claim it refuses a contact holding
+// "excluded" or "ex-member" (facade4contactus.RefuseInviteClaimOntoEndedMembership):
+// facade4invitus has no hook of its own for that, and this read precedes every
+// write of the claim.
 func (s *spaceContactsSession) LoadMemberContact(ctx context.Context, getter dal.ReadSession, contactID string) (facade4invitus.MemberContact, error) {
 	entry := dal4contactus.NewContactEntry(s.params.Space.ID, contactID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		return memberContact{entry: entry}, err
+	}
+	if s.claiming {
+		if err := facade4contactus.RefuseInviteClaimOntoEndedMembership(s.params, entry); err != nil {
+			return memberContact{entry: entry}, err
+		}
 	}
 	return memberContact{entry: entry}, nil
 }
@@ -158,6 +175,18 @@ func (s *spaceContactsSession) LoadMemberContact(ctx context.Context, getter dal
 type contactSession struct {
 	spaceContactsSession
 	params *dal4contactus.ContactWorkerParams
+}
+
+// GetRecords reads the space, its contactus record and the invited contact,
+// then gates the invite (facade4contactus.AuthorizeInviteToContact). Only the
+// invite-creation flow runs in a contactSession (RunContactTx), and it calls
+// GetRecords first, before any write: facade4invitus has no hook of its own
+// to refuse an invite onto a contact bound to another user or excluded.
+func (s *contactSession) GetRecords(ctx context.Context, tx dal.ReadSession, extraRecords ...record.Record) error {
+	if err := s.params.GetRecords(ctx, tx, extraRecords...); err != nil {
+		return err
+	}
+	return facade4contactus.AuthorizeInviteToContact(s.params)
 }
 
 func (s *contactSession) Contact() facade4invitus.MemberContact {
@@ -185,7 +214,7 @@ func (invitusContactusAccess) RunSpaceContactsTx(
 ) error {
 	return dal4contactus.RunContactusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams) error {
-			return worker(ctx, tx, &spaceContactsSession{params: params})
+			return worker(ctx, tx, &spaceContactsSession{params: params, claiming: true})
 		})
 }
 
