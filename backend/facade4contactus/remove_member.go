@@ -136,10 +136,17 @@ func refuseRemovalOfLastSpaceUser(params *dal4contactus.ContactWorkerParams) err
 		// No user is losing access, so the space cannot be emptied.
 		return nil
 	}
+	return refuseEmptyingSpace(params.Space.Data.UserIDs, brief.UserID)
+}
+
+// refuseEmptyingSpace is the invariant behind refuseRemovalOfLastSpaceUser,
+// shared with every other route that revokes access (revokeSpaceAccess): it
+// refuses a removal of `removing` that would leave spaceUserIDs empty.
+func refuseEmptyingSpace(spaceUserIDs []string, removing ...string) error {
 	var isSpaceUser bool
 	var remaining int
-	for _, userID := range params.Space.Data.UserIDs {
-		if userID == brief.UserID {
+	for _, userID := range spaceUserIDs {
+		if slices.Contains(removing, userID) {
 			isSpaceUser = true
 		} else {
 			remaining++

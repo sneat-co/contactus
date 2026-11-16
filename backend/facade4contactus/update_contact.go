@@ -177,7 +177,7 @@ func updateContactTxWorker(
 				updateContactBriefField("roles", contact.Data.Roles)
 			}
 			// Before FlushContactUpdates: its write must not precede this read.
-			if err = syncUserSpaceRoles(ctx, tx, params.Space.ID, contact.ID, contact.Data.UserID, contact.Data.Roles); err != nil {
+			if err = syncUserSpaceRoles(ctx, tx, params.ContactusSpaceWorkerParams, contact.ID, contact.Data.UserID, contact.Data.Roles); err != nil {
 				return err
 			}
 		}

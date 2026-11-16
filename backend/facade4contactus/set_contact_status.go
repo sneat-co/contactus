@@ -64,6 +64,25 @@ func setContactsStatusTxWorker(
 		return err
 	}
 
+	// Archiving or deleting a member contact ends that membership exactly as
+	// remove_space_member does (sneat-go#1399 B3). The user reads join the
+	// read phase above; revokeSpaceAccess only writes.
+	if status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted {
+		var ending []dal4contactus.ContactEntry
+		for _, contact := range cascade {
+			if contact.Data.Status != status {
+				ending = append(ending, contact)
+			}
+		}
+		linkedUsers, err := readLinkedUsersOfContacts(ctx, tx, params.Space.ID, ending)
+		if err != nil {
+			return err
+		}
+		if err = revokeSpaceAccess(ctx, tx, params, linkedUsers...); err != nil {
+			return err
+		}
+	}
+
 	return applyContactsStatusChange(ctx, tx, params, topContacts, cascade, status)
 }
 
