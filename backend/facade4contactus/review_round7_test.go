@@ -3,14 +3,12 @@ package facade4contactus
 import (
 	"context"
 	"encoding/json"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -182,7 +180,6 @@ func TestReview7_ProvenBypassesDoNotCompileOrTripTheScan(t *testing.T) {
 
 import (
 	"slices"
-
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/facade4contactus/internal/authority4contactus"
@@ -241,102 +238,4 @@ var _ briefs4contactus.ContactBrief
 			}
 		}
 	}
-}
-
-// Every assignment of a roles copy in the source goes through the one
-// role-write primitive (S1). The test lists every site -- an assignment to a
-// Roles field, a Roles field in a composite literal, AddRole or RemoveRole --
-// with its justification, and fails on a site not listed.
-func TestRoleWrites_EverySiteGoesThroughThePrimitive(t *testing.T) {
-	sites := map[string]string{
-		"contactusext/spaceus_contributor.go:BuildSpaceCreationRecords":             "creatorBrief.Roles = CreatorRoles(...): the brief, a new copy (fresh)",
-		"contactusext/spaceus_contributor.go:newMemberContactEntryFromContactBrief": "member.Data.Roles = CreatorRoles(...): the document, a new copy (fresh)",
-		"facade4contactus/create_contact.go:CreateContactTx":                        "contactDbo.Roles = roleWrite{...}.fresh: both new copies",
-		"facade4contactus/create_member.go:CreateMember":                            "adds member to the GRANT of the create_contact request, not to a copy; create_contact writes both copies with fresh",
-		"facade4contactus/ensure_space_member.go:ensureSpaceMemberTx":               "UserSpaceBrief{Roles: userRoles}: ontoUserBrief (existing) or fresh (new)",
-		"facade4contactus/ensure_space_member.go:updateContactMembershipRoles":      "document and brief: grant.onto",
-		"facade4contactus/membership_end.go:endMemberships":                         "document and brief: revokeAuthority.onto",
-		"facade4contactus/membership_end.go:repointUserSpaceBrief":                  "the user brief repointed at a surviving contact: confersMembership's fresh",
-		"facade4contactus/remove_member.go:removeSpaceMemberTx":                     "the document: roleWrite{revoke: member}.onto",
-		"facade4contactus/set_contact_status.go:restoredBrief":                      "the restored brief, a new copy: fresh",
-		"facade4contactus/update_contact_roles.go:updateContactRoles":               "document and brief: the request's roleWrite.onto (and ex-member, onto)",
-		"facade4contactus/update_contact_roles.go:writeContactRolesChange":          "each user brief: the request's ontoUserBrief, computed in updateContactRoles",
-	}
-	found := map[string]bool{}
-	for _, pkg := range []string{"facade4contactus", "contactusext", "dal4contactus", "api4contactus"} {
-		files, err := filepath.Glob(filepath.Join("..", pkg, "*.go"))
-		require.NoError(t, err)
-		for _, path := range files {
-			if strings.HasSuffix(path, "_test.go") {
-				continue
-			}
-			for _, fn := range roleWriteSites(t, path) {
-				key := pkg + "/" + filepath.Base(path) + ":" + fn
-				_, listed := sites[key]
-				require.True(t, listed, "%s writes roles outside the list: route it through roleWrite and list it", key)
-				found[key] = true
-			}
-		}
-	}
-	for key := range sites {
-		require.True(t, found[key], "%s is listed but writes no roles any more", key)
-	}
-}
-
-// roleWriteSites returns the functions of the file at path that assign a
-// Roles field, set one in a composite literal, or call AddRole or RemoveRole.
-func roleWriteSites(t *testing.T, path string) (functions []string) {
-	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, 0)
-	require.NoError(t, err)
-	return roleWriteSitesIn(file)
-}
-
-func TestRoleWriteSites_FindsEveryShape(t *testing.T) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "x.go", `package p
-var x = 1
-func a() { b.Roles = r }
-func c() { b.RolesField.Roles, d = r, 1 }
-func e() { _ = T{Roles: r} }
-func f() { b.AddRole("x") }
-func g() { b.RemoveRole("x"); h() }
-func i() { _ = T{Name: n}; v = b.Roles; _ = []int{1} }
-`, 0)
-	require.NoError(t, err)
-	require.Equal(t, []string{"a", "c", "e", "f", "g"}, roleWriteSitesIn(file))
-}
-
-func roleWriteSitesIn(file *ast.File) (functions []string) {
-	isRoles := func(expr ast.Expr) bool {
-		sel, ok := expr.(*ast.SelectorExpr)
-		return ok && sel.Sel.Name == "Roles"
-	}
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok {
-			continue
-		}
-		writes := false
-		ast.Inspect(fn, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.AssignStmt:
-				writes = writes || slices.ContainsFunc(n.Lhs, isRoles)
-			case *ast.KeyValueExpr:
-				if key, ok := n.Key.(*ast.Ident); ok && key.Name == "Roles" {
-					writes = true
-				}
-			case *ast.CallExpr:
-				if sel, ok := n.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "AddRole" || sel.Sel.Name == "RemoveRole") {
-					writes = true
-				}
-			}
-			return true
-		})
-		if writes {
-			functions = append(functions, fn.Name.Name)
-		}
-	}
-	return functions
 }

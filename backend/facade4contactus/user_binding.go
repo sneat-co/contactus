@@ -67,7 +67,7 @@ import (
 //     the contact's two copies (an authority-conferring role only when both
 //     hold it), and a user brief keeps an authority-conferring role only
 //     while both contact copies hold it. A role the route did not name never
-//     moves between copies (TestRoleWrites_EverySiteGoesThroughThePrimitive
+//     moves between copies (TestRolePersistence_MatchesReviewedSitesAndProducers
 //     lists every site). A role change is classified by what EVERY copy holds
 //     before and after (updateContactRoles).
 //  8. A roles request ends a membership only on a TRANSITION

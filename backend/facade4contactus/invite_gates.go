@@ -1,12 +1,27 @@
 package facade4contactus
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
+
+// AuthorizeInviteFromUser checks the current inviter, including at claim time.
+// Adapters must defer its refusal until the invite's Space and PIN are checked.
+func AuthorizeInviteFromUser(ctx context.Context, tx dal.ReadSession, params *dal4contactus.ContactusSpaceWorkerParams, userID string) error {
+	if err := dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, userID); err != nil {
+		return err
+	}
+	caller := callerContact(params.SpaceModuleEntry.Data, userID)
+	if caller.Ended() {
+		return fmt.Errorf("%w: ended membership cannot grant or reuse invites", facade.ErrForbidden)
+	}
+	return nil
+}
 
 // AuthorizeInviteToContact gates creating (or reusing) a personal invite onto
 // params.Contact, which params must have read: the invitus contactus adapter
@@ -27,6 +42,10 @@ import (
 // invitus, which reports it.
 func AuthorizeInviteToContact(params *dal4contactus.ContactWorkerParams) error {
 	module, contact := params.SpaceModuleEntry.Data, params.Contact
+	caller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact)
+	if caller.Ended() {
+		return fmt.Errorf("%w: ended membership cannot grant or reuse invites", facade.ErrForbidden)
+	}
 	if !contact.Record.Exists() {
 		return nil
 	}
@@ -38,7 +57,6 @@ func AuthorizeInviteToContact(params *dal4contactus.ContactWorkerParams) error {
 	if !needsManager && !needsElevated {
 		return nil
 	}
-	caller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact)
 	if needsElevated && !caller.IsElevated() {
 		// Defence in depth (Fable review round 5, blocker 2): a claim onto
 		// this contact confers its authority role, so only a caller who may

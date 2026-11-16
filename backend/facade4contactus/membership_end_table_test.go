@@ -201,7 +201,9 @@ func readTableUser(t *testing.T, db dal.DB) *dbo4userus.UserEntry {
 // requireNoAuthorityRole asserts roles hold no authority-conferring role.
 func requireNoAuthorityRole(t *testing.T, roles []string, msgAndArgs ...any) {
 	t.Helper()
-	require.Equal(t, revokeAuthority.onto(documentCopy, roles), roles, msgAndArgs...)
+	for _, role := range []string{"owner", "admin", "creator", "contributor"} {
+		require.NotContains(t, roles, role, msgAndArgs...)
+	}
 }
 
 func TestEndMembership_EveryRouteLeavesTheSamePostState(t *testing.T) {

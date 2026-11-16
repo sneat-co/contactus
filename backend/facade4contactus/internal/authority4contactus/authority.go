@@ -87,6 +87,13 @@ func ContactIDsBoundToUser(module *dbo4contactus.ContactusSpaceDbo, userID strin
 // by id.
 func sortLeastAuthorityFirst(module *dbo4contactus.ContactusSpaceDbo, ids []string) {
 	slices.SortFunc(ids, func(a, b string) int {
+		// Revocation and membership eligibility outrank alphabetical ties.
+		if c := compareFalseFirst(!HoldsEndedRole(module.Contacts[a].Roles), !HoldsEndedRole(module.Contacts[b].Roles)); c != 0 {
+			return c
+		}
+		if c := compareFalseFirst(module.Contacts[a].IsSpaceMember(), module.Contacts[b].IsSpaceMember()); c != 0 {
+			return c
+		}
 		ar, br := authorityRoles(module.Contacts[a]), authorityRoles(module.Contacts[b])
 		if c := compareFalseFirst(facade4invitus.HasElevatedSpaceMemberRole(ar), facade4invitus.HasElevatedSpaceMemberRole(br)); c != 0 {
 			return c

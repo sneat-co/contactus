@@ -86,6 +86,19 @@ func endMemberships(
 	if err != nil {
 		return nil, err
 	}
+	// Removing a less privileged duplicate must not promote its own caller.
+	// Refuse before any write; checking the user brief alone would leave the
+	// surviving contact as a new authority source on the next request.
+	if survivor, ok := survivors[params.UserID()]; ok {
+		before := callerContact(module, params.UserID())
+		userBrief := users[params.UserID()].Data.GetUserSpaceInfoByID(params.Space.ID)
+		for _, role := range survivor.roles {
+			if facade4invitus.IsAuthorityConferringSpaceMemberRole(role) &&
+				(!before.HasRole(role) || (userBrief != nil && !slices.Contains(userBrief.Roles, role))) {
+				return nil, errSpaceMembershipManagementRequired()
+			}
+		}
+	}
 
 	keepsAccess := func(userID string) bool { _, ok := survivors[userID]; return ok }
 	revokes := func(userID string) bool {

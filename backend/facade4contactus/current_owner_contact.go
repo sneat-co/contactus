@@ -61,6 +61,9 @@ func IsCurrentSpaceOwner(ctx context.Context, session dal.ReadSession, spaceID c
 	// authority4contactus.ResolveCaller, invariant 6 of user_binding.go); with
 	// one match it is that brief's, and none for one holding excluded or
 	// ex-member.
+	if err = dal4contactus.ValidateCallerBindings(ctx, session, spaceID, entry.Data, userID); err != nil {
+		return false, err
+	}
 	caller := callerContact(entry.Data, userID)
 	return caller.ContactID() == matches[0] && caller.HasRole(const4contactus.SpaceMemberRoleOwner), nil
 }

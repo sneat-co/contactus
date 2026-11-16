@@ -38,6 +38,9 @@ func archiveContactTxWorker(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return err
 	}
+	if err = dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, params.UserID()); err != nil {
+		return err
+	}
 	topContacts, cascade, err := collectContactsForStatusChange(ctx, tx, params.Space.ID, []string{contactID})
 	if err != nil {
 		return err

@@ -174,6 +174,13 @@ func newMembershipFixture(t *testing.T, managerCanManage bool) (context.Context,
 	module.Data.UserIDs = []string{membershipManagerID}
 	require.NoError(t, module.Data.Validate())
 
+	managerContact := dal4contactus.NewContactEntry(testSpaceID, "managercontact")
+	managerContact.Data.ContactBrief = *managerBrief
+	managerContact.Data.Status = dbmodels.StatusActive
+	managerContact.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	managerContact.Data.CreatedAt, managerContact.Data.CreatedBy = now, membershipManagerID
+	require.NoError(t, managerContact.Data.Validate())
+
 	targetContact := dal4contactus.NewContactEntry(testSpaceID, membershipContactID)
 	targetContact.Data.ContactBrief = *targetBrief
 	targetContact.Data.Status = dbmodels.StatusActive
@@ -206,6 +213,7 @@ func newMembershipFixture(t *testing.T, managerCanManage bool) (context.Context,
 			return tx.InsertMulti(ctx, []record.Record{
 				space.Record,
 				module.Record,
+				managerContact.Record,
 				targetContact.Record,
 				targetUser.Record,
 			})
@@ -454,6 +462,10 @@ func newMembershipWorkerParams(contactID string) *dal4contactus.ContactWorkerPar
 type mockTxForEnsure struct {
 	dal.ReadwriteTransaction
 	modifyUser func(user *dbo4userus.UserDbo)
+}
+
+func (m mockTxForEnsure) Get(ctx context.Context, rec record.Record) error {
+	return m.GetMulti(ctx, []record.Record{rec})
 }
 
 func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) error {

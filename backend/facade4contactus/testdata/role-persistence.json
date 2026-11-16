@@ -1,0 +1,1849 @@
+[
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:addCommChannelWorker",
+    "write": "update.ByFieldPath([]string{fieldName, channelID}, props)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "props := with.CommunicationChannelProps{\n\tType: request.Type,\n\tCreatedFields: with.CreatedFields{\n\t\tCreatedAtField: with.CreatedAtField{\n\t\t\tCreatedAt: params.Started,\n\t\t},\n\t\tCreatedByField: with.CreatedByField{\n\t\t\tCreatedBy: ctx.User().GetUserID(),\n\t\t},\n\t},\n}",
+      "props.Original = request.ChannelID",
+      "channels[channelID] = \u0026props",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldPath([]string{fieldName, channelID}, props))"
+    ]
+  },
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:updateCommChannelWorker",
+    "write": "update.ByFieldPath([]string{fieldName, channelID, \"type\"}, props.Type)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "props := channels[channelID]",
+      "props.Type = *request.Type",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"type\"}, props.Type))",
+      "props.Note = *request.Note",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"note\"}, props.Note))",
+      "props.Original = request.ChannelID",
+      "params.ContactUpdates = []update.Update{\n\tupdate.ByFieldPath([]string{fieldName, channelID}, update.DeleteField),\n\tupdate.ByFieldPath([]string{fieldName, *request.NewChannelID}, props),\n}"
+    ]
+  },
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:updateCommChannelWorker",
+    "write": "update.ByFieldPath([]string{fieldName, channelID, \"note\"}, props.Note)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "props := channels[channelID]",
+      "props.Type = *request.Type",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"type\"}, props.Type))",
+      "props.Note = *request.Note",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"note\"}, props.Note))",
+      "props.Original = request.ChannelID",
+      "params.ContactUpdates = []update.Update{\n\tupdate.ByFieldPath([]string{fieldName, channelID}, update.DeleteField),\n\tupdate.ByFieldPath([]string{fieldName, *request.NewChannelID}, props),\n}"
+    ]
+  },
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:updateCommChannelWorker",
+    "write": "update.ByFieldPath([]string{fieldName, channelID}, update.DeleteField)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "props := channels[channelID]",
+      "props.Type = *request.Type",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"type\"}, props.Type))",
+      "props.Note = *request.Note",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"note\"}, props.Note))",
+      "props.Original = request.ChannelID",
+      "params.ContactUpdates = []update.Update{\n\tupdate.ByFieldPath([]string{fieldName, channelID}, update.DeleteField),\n\tupdate.ByFieldPath([]string{fieldName, *request.NewChannelID}, props),\n}"
+    ]
+  },
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:updateCommChannelWorker",
+    "write": "update.ByFieldPath([]string{fieldName, *request.NewChannelID}, props)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "props := channels[channelID]",
+      "props.Type = *request.Type",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"type\"}, props.Type))",
+      "props.Note = *request.Note",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldPath([]string{fieldName, channelID, \"note\"}, props.Note))",
+      "props.Original = request.ChannelID",
+      "params.ContactUpdates = []update.Update{\n\tupdate.ByFieldPath([]string{fieldName, channelID}, update.DeleteField),\n\tupdate.ByFieldPath([]string{fieldName, *request.NewChannelID}, props),\n}"
+    ]
+  },
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:deleteCommChannelWorker",
+    "write": "update.ByFieldName(fieldName, update.DeleteField)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(fieldName, update.DeleteField))",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldPath([]string{fieldName, channelID}, update.DeleteField))"
+    ]
+  },
+  {
+    "function": "facade4contactus/comm_chanels_facade.go:deleteCommChannelWorker",
+    "write": "update.ByFieldPath([]string{fieldName, channelID}, update.DeleteField)",
+    "sources": [
+      "channelID := strings.ToLower(request.ChannelID)",
+      "channels, fieldName := params.Contact.Data.GetCommChannels(request.ChannelType)",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(fieldName, update.DeleteField))",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldPath([]string{fieldName, channelID}, update.DeleteField))"
+    ]
+  },
+  {
+    "function": "facade4contactus/contact_avatar_target_adapter.go:Set",
+    "write": "tx.Update(ctx, contactKey, []update.Update{\n\tupdate.ByFieldName(\"avatarMedia\", ref),\n})",
+    "sources": [
+      "spaceID, err := validateContactAvatarTarget(target, role)",
+      "err = ref.Validate()",
+      "contactKey := dal4contactus.NewContactKey(spaceID, target.ID)",
+      "err = tx.Update(ctx, contactKey, []update.Update{\n\tupdate.ByFieldName(\"avatarMedia\", ref),\n})",
+      "moduleKey := dbo4spaceus.NewSpaceModuleKey(spaceID, const4contactus.ExtensionID)",
+      "err = tx.Update(ctx, moduleKey, []update.Update{\n\tupdate.ByFieldPath(contactBriefFieldPath(target.ID, \"avatarMedia\"), ref),\n})"
+    ]
+  },
+  {
+    "function": "facade4contactus/contact_avatar_target_adapter.go:Set",
+    "write": "update.ByFieldName(\"avatarMedia\", ref)"
+  },
+  {
+    "function": "facade4contactus/contact_avatar_target_adapter.go:Set",
+    "write": "tx.Update(ctx, moduleKey, []update.Update{\n\tupdate.ByFieldPath(contactBriefFieldPath(target.ID, \"avatarMedia\"), ref),\n})",
+    "sources": [
+      "spaceID, err := validateContactAvatarTarget(target, role)",
+      "err = ref.Validate()",
+      "contactKey := dal4contactus.NewContactKey(spaceID, target.ID)",
+      "err = tx.Update(ctx, contactKey, []update.Update{\n\tupdate.ByFieldName(\"avatarMedia\", ref),\n})",
+      "moduleKey := dbo4spaceus.NewSpaceModuleKey(spaceID, const4contactus.ExtensionID)",
+      "err = tx.Update(ctx, moduleKey, []update.Update{\n\tupdate.ByFieldPath(contactBriefFieldPath(target.ID, \"avatarMedia\"), ref),\n})"
+    ]
+  },
+  {
+    "function": "facade4contactus/contact_avatar_target_adapter.go:Set",
+    "write": "update.ByFieldPath(contactBriefFieldPath(target.ID, \"avatarMedia\"), ref)"
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "tx.Update(ctx, userContactKey, []update.Update{\n\tupdate.ByFieldName(\"ageGroup\", userContactBrief.AgeGroup),\n})",
+    "sources": [
+      "userID := params.UserID()",
+      "caller := callerContact(params.SpaceModuleEntry.Data, userID)",
+      "userContactID := caller.ContactID()",
+      "userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID)",
+      "userContactBrief.AgeGroup = dbmodels.AgeGroupAdult",
+      "userContactKey := dal4contactus.NewContactKey(request.SpaceID, userContactID)"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "update.ByFieldName(\"ageGroup\", userContactBrief.AgeGroup)",
+    "sources": [
+      "userID := params.UserID()",
+      "caller := callerContact(params.SpaceModuleEntry.Data, userID)",
+      "userContactID := caller.ContactID()",
+      "userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID)",
+      "userContactBrief.AgeGroup = dbmodels.AgeGroupAdult"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "contactDbo.ContactBase = request.Person.ContactBase",
+    "sources": [
+      "userID := params.UserID()",
+      "now := params.Started",
+      "personRoles, bindUserID = request.Person.Roles, request.Person.UserID",
+      "parentContactID := request.ParentContactID",
+      "contactDbo := new(dbo4contactus.ContactDbo)",
+      "contactDbo.CreatedAt = now",
+      "contactDbo.CreatedBy = userID",
+      "contactDbo.Status = \"active\"",
+      "contactDbo.ParentID = parentContactID",
+      "contactDbo.EmailsField = request.EmailsField",
+      "contactDbo.PhonesField = request.PhonesField",
+      "contactDbo.Type = briefs4contactus.ContactTypePerson",
+      "contactDbo.Type = briefs4contactus.ContactTypeCompany",
+      "contactDbo.Title = request.Company.Title",
+      "contactDbo.CountryID = request.Company.CountryID",
+      "contactDbo.VATNumber = request.Company.VATNumber",
+      "contactDbo.Address = request.Company.Address",
+      "contactDbo.Type = briefs4contactus.ContactTypeLocation",
+      "contactDbo.Title = request.Location.Title",
+      "contactDbo.Address = \u0026request.Location.Address",
+      "contactDbo.Type = request.Type",
+      "contactDbo.Title = request.Basic.Title",
+      "contactDbo.Roles = roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)",
+      "contactDbo.CountryID = contactDbo.Address.CountryID",
+      "contactDbo.Accounts = request.Accounts",
+      "contactDbo.ShortTitle = contactDbo.Title",
+      "contactDbo.ShortTitle = contactDbo.DetermineShortTitle(contactDbo.Title, params.SpaceModuleEntry.Data.Contacts)",
+      "contactDbo.CountryID = params.Space.Data.CountryID",
+      "contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "contactDbo.Roles = roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)",
+    "sources": [
+      "userID := params.UserID()",
+      "now := params.Started",
+      "personRoles, bindUserID = request.Person.Roles, request.Person.UserID",
+      "parentContactID := request.ParentContactID",
+      "contactDbo := new(dbo4contactus.ContactDbo)",
+      "contactDbo.CreatedAt = now",
+      "contactDbo.CreatedBy = userID",
+      "contactDbo.Status = \"active\"",
+      "contactDbo.ParentID = parentContactID",
+      "contactDbo.EmailsField = request.EmailsField",
+      "contactDbo.PhonesField = request.PhonesField",
+      "contactDbo.ContactBase = request.Person.ContactBase",
+      "contactDbo.Type = briefs4contactus.ContactTypePerson",
+      "contactDbo.Type = briefs4contactus.ContactTypeCompany",
+      "contactDbo.Title = request.Company.Title",
+      "contactDbo.CountryID = request.Company.CountryID",
+      "contactDbo.VATNumber = request.Company.VATNumber",
+      "contactDbo.Address = request.Company.Address",
+      "contactDbo.Type = briefs4contactus.ContactTypeLocation",
+      "contactDbo.Title = request.Location.Title",
+      "contactDbo.Address = \u0026request.Location.Address",
+      "contactDbo.Type = request.Type",
+      "contactDbo.Title = request.Basic.Title",
+      "contactDbo.CountryID = contactDbo.Address.CountryID",
+      "contactDbo.Accounts = request.Accounts",
+      "contactDbo.ShortTitle = contactDbo.Title",
+      "contactDbo.ShortTitle = contactDbo.DetermineShortTitle(contactDbo.Title, params.SpaceModuleEntry.Data.Contacts)",
+      "contactDbo.CountryID = params.Space.Data.CountryID",
+      "contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)",
+    "sources": [
+      "personRoles, bindUserID = request.Person.Roles, request.Person.UserID"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "params.SpaceModuleEntry.Data.AddContact(contactID, \u0026contactDbo.ContactBrief)",
+    "sources": [
+      "err = request.Validate()",
+      "err = params.GetRecords(ctx, tx)",
+      "err = dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, params.UserID())",
+      "userID := params.UserID()",
+      "now := params.Started",
+      "caller := callerContact(params.SpaceModuleEntry.Data, userID)",
+      "userContactID := caller.ContactID()",
+      "err = errors.New(\"user is not a member of the space\")",
+      "personRoles, bindUserID = request.Person.Roles, request.Person.UserID",
+      "err = facade4invitus.ValidateSpaceMemberRoleWrite(\n\tcaller.Roles(), bindUserID != \"\" \u0026\u0026 bindUserID == userID, append(slices.Clone(request.Roles), personRoles...), nil)",
+      "err = refuseSecondUserBinding(params.SpaceModuleEntry.Data, \"\", bindUserID)",
+      "spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)",
+      "recordMaker := func() record.Record {\n\treturn record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, spaceContactusModuleKey), new(dbo4contactus.ContactDbo))\n}",
+      "query := dal.\n\tFrom(dal.NewCollectionRef(const4contactus.ContactsCollection, \"c\", spaceContactusModuleKey)).\n\tNewQuery().\n\tWhereInArrayField(\"accounts\", request.Accounts[0]).\n\tLimit(1).\n\tSelectIntoRecord(recordMaker)",
+      "contactRecords, err = dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx)",
+      "err = fmt.Errorf(\"failed to load contacts records by account ID: %w\", err)",
+      "err = fmt.Errorf(\"%w: %s\", ErrContactWithSameAccountKeyAlreadyExists, request.Accounts[0])",
+      "parentContactID := request.ParentContactID",
+      "parent = dal4contactus.NewContactEntry(request.SpaceID, parentContactID)",
+      "err = tx.Get(ctx, parent.Record)",
+      "userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID)",
+      "userContactBrief.AgeGroup = dbmodels.AgeGroupAdult",
+      "userContactKey := dal4contactus.NewContactKey(request.SpaceID, userContactID)",
+      "err = tx.Update(ctx, userContactKey, []update.Update{\n\tupdate.ByFieldName(\"ageGroup\", userContactBrief.AgeGroup),\n})",
+      "err = fmt.Errorf(\"failed to update member record: %w\", err)",
+      "contactDbo := new(dbo4contactus.ContactDbo)",
+      "contactDbo.CreatedAt = now",
+      "contactDbo.CreatedBy = userID",
+      "contactDbo.Status = \"active\"",
+      "contactDbo.ParentID = parentContactID",
+      "contactDbo.EmailsField = request.EmailsField",
+      "contactDbo.PhonesField = request.PhonesField",
+      "contactDbo.ContactBase = request.Person.ContactBase",
+      "contactDbo.Type = briefs4contactus.ContactTypePerson",
+      "contactDbo.Type = briefs4contactus.ContactTypeCompany",
+      "contactDbo.Title = request.Company.Title",
+      "contactDbo.CountryID = request.Company.CountryID",
+      "contactDbo.VATNumber = request.Company.VATNumber",
+      "contactDbo.Address = request.Company.Address",
+      "contactDbo.Type = briefs4contactus.ContactTypeLocation",
+      "contactDbo.Title = request.Location.Title",
+      "contactDbo.Address = \u0026request.Location.Address",
+      "contactDbo.Type = request.Type",
+      "contactDbo.Title = request.Basic.Title",
+      "contactDbo.Roles = roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)",
+      "contactDbo.CountryID = contactDbo.Address.CountryID",
+      "contactDbo.Accounts = request.Accounts",
+      "contactDbo.ShortTitle = contactDbo.Title",
+      "contactDbo.ShortTitle = contactDbo.DetermineShortTitle(contactDbo.Title, params.SpaceModuleEntry.Data.Contacts)",
+      "contactIDs := params.SpaceModuleEntry.Data.ContactIDs()",
+      "contactID, err = person.GenerateIDFromNameOrRandom(contactDbo.Names, contactIDs)",
+      "contactID = request.ContactID",
+      "contactDbo.CountryID = params.Space.Data.CountryID",
+      "addContactUpdate := params.SpaceModuleEntry.Data.AddContact(contactID, \u0026contactDbo.ContactBrief)",
+      "err = tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{addContactUpdate})",
+      "err = tx.Insert(ctx, params.SpaceModuleEntry.Record)",
+      "err = facade4linkage.ValidateCallerSuppliedRelatedRefs(params.Space.ID, request.Related)",
+      "err = facade4linkage.UpdateRelationshipsInRelatedItems(\n\tnow, userID, params.Space.ID, \u0026contactDbo.WithRelatedAndIDs, request.Related,\n)",
+      "err = fmt.Errorf(\"failed to update relationships in related items: %w\", err)",
+      "contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}",
+      "contact = dal4contactus.NewContactEntryWithData(request.SpaceID, contactID, contactDbo)",
+      "err = contact.Data.Validate()",
+      "err = tx.Insert(ctx, contact.Record)",
+      "err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, request.SpaceID, contact.ID, contact.Data.ContactBase, params.Started, contract4contactus.ContactAuthorityTransitionCreation)",
+      "err = updateParentContact(ctx, tx, request.SpaceID, contact, parent)"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{addContactUpdate})",
+    "sources": [
+      "err = request.Validate()",
+      "err = params.GetRecords(ctx, tx)",
+      "err = dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, params.UserID())",
+      "userID := params.UserID()",
+      "now := params.Started",
+      "caller := callerContact(params.SpaceModuleEntry.Data, userID)",
+      "userContactID := caller.ContactID()",
+      "err = errors.New(\"user is not a member of the space\")",
+      "personRoles, bindUserID = request.Person.Roles, request.Person.UserID",
+      "err = facade4invitus.ValidateSpaceMemberRoleWrite(\n\tcaller.Roles(), bindUserID != \"\" \u0026\u0026 bindUserID == userID, append(slices.Clone(request.Roles), personRoles...), nil)",
+      "err = refuseSecondUserBinding(params.SpaceModuleEntry.Data, \"\", bindUserID)",
+      "spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)",
+      "recordMaker := func() record.Record {\n\treturn record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, spaceContactusModuleKey), new(dbo4contactus.ContactDbo))\n}",
+      "query := dal.\n\tFrom(dal.NewCollectionRef(const4contactus.ContactsCollection, \"c\", spaceContactusModuleKey)).\n\tNewQuery().\n\tWhereInArrayField(\"accounts\", request.Accounts[0]).\n\tLimit(1).\n\tSelectIntoRecord(recordMaker)",
+      "contactRecords, err = dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx)",
+      "err = fmt.Errorf(\"failed to load contacts records by account ID: %w\", err)",
+      "err = fmt.Errorf(\"%w: %s\", ErrContactWithSameAccountKeyAlreadyExists, request.Accounts[0])",
+      "parentContactID := request.ParentContactID",
+      "parent = dal4contactus.NewContactEntry(request.SpaceID, parentContactID)",
+      "err = tx.Get(ctx, parent.Record)",
+      "userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID)",
+      "userContactBrief.AgeGroup = dbmodels.AgeGroupAdult",
+      "userContactKey := dal4contactus.NewContactKey(request.SpaceID, userContactID)",
+      "err = tx.Update(ctx, userContactKey, []update.Update{\n\tupdate.ByFieldName(\"ageGroup\", userContactBrief.AgeGroup),\n})",
+      "err = fmt.Errorf(\"failed to update member record: %w\", err)",
+      "contactDbo := new(dbo4contactus.ContactDbo)",
+      "contactDbo.CreatedAt = now",
+      "contactDbo.CreatedBy = userID",
+      "contactDbo.Status = \"active\"",
+      "contactDbo.ParentID = parentContactID",
+      "contactDbo.EmailsField = request.EmailsField",
+      "contactDbo.PhonesField = request.PhonesField",
+      "contactDbo.ContactBase = request.Person.ContactBase",
+      "contactDbo.Type = briefs4contactus.ContactTypePerson",
+      "contactDbo.Type = briefs4contactus.ContactTypeCompany",
+      "contactDbo.Title = request.Company.Title",
+      "contactDbo.CountryID = request.Company.CountryID",
+      "contactDbo.VATNumber = request.Company.VATNumber",
+      "contactDbo.Address = request.Company.Address",
+      "contactDbo.Type = briefs4contactus.ContactTypeLocation",
+      "contactDbo.Title = request.Location.Title",
+      "contactDbo.Address = \u0026request.Location.Address",
+      "contactDbo.Type = request.Type",
+      "contactDbo.Title = request.Basic.Title",
+      "contactDbo.Roles = roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)",
+      "contactDbo.CountryID = contactDbo.Address.CountryID",
+      "contactDbo.Accounts = request.Accounts",
+      "contactDbo.ShortTitle = contactDbo.Title",
+      "contactDbo.ShortTitle = contactDbo.DetermineShortTitle(contactDbo.Title, params.SpaceModuleEntry.Data.Contacts)",
+      "contactIDs := params.SpaceModuleEntry.Data.ContactIDs()",
+      "contactID, err = person.GenerateIDFromNameOrRandom(contactDbo.Names, contactIDs)",
+      "contactID = request.ContactID",
+      "contactDbo.CountryID = params.Space.Data.CountryID",
+      "addContactUpdate := params.SpaceModuleEntry.Data.AddContact(contactID, \u0026contactDbo.ContactBrief)",
+      "err = tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{addContactUpdate})",
+      "err = tx.Insert(ctx, params.SpaceModuleEntry.Record)",
+      "err = facade4linkage.ValidateCallerSuppliedRelatedRefs(params.Space.ID, request.Related)",
+      "err = facade4linkage.UpdateRelationshipsInRelatedItems(\n\tnow, userID, params.Space.ID, \u0026contactDbo.WithRelatedAndIDs, request.Related,\n)",
+      "err = fmt.Errorf(\"failed to update relationships in related items: %w\", err)",
+      "contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}",
+      "contact = dal4contactus.NewContactEntryWithData(request.SpaceID, contactID, contactDbo)",
+      "err = contact.Data.Validate()",
+      "err = tx.Insert(ctx, contact.Record)",
+      "err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, request.SpaceID, contact.ID, contact.Data.ContactBase, params.Started, contract4contactus.ContactAuthorityTransitionCreation)",
+      "err = updateParentContact(ctx, tx, request.SpaceID, contact, parent)"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "tx.Insert(ctx, params.SpaceModuleEntry.Record)"
+  },
+  {
+    "function": "facade4contactus/create_contact.go:CreateContactTx",
+    "write": "tx.Insert(ctx, contact.Record)",
+    "sources": [
+      "err = request.Validate()",
+      "err = params.GetRecords(ctx, tx)",
+      "err = dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, params.UserID())",
+      "userID := params.UserID()",
+      "now := params.Started",
+      "caller := callerContact(params.SpaceModuleEntry.Data, userID)",
+      "userContactID := caller.ContactID()",
+      "err = errors.New(\"user is not a member of the space\")",
+      "personRoles, bindUserID = request.Person.Roles, request.Person.UserID",
+      "err = facade4invitus.ValidateSpaceMemberRoleWrite(\n\tcaller.Roles(), bindUserID != \"\" \u0026\u0026 bindUserID == userID, append(slices.Clone(request.Roles), personRoles...), nil)",
+      "err = refuseSecondUserBinding(params.SpaceModuleEntry.Data, \"\", bindUserID)",
+      "spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)",
+      "recordMaker := func() record.Record {\n\treturn record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, spaceContactusModuleKey), new(dbo4contactus.ContactDbo))\n}",
+      "query := dal.\n\tFrom(dal.NewCollectionRef(const4contactus.ContactsCollection, \"c\", spaceContactusModuleKey)).\n\tNewQuery().\n\tWhereInArrayField(\"accounts\", request.Accounts[0]).\n\tLimit(1).\n\tSelectIntoRecord(recordMaker)",
+      "contactRecords, err = dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx)",
+      "err = fmt.Errorf(\"failed to load contacts records by account ID: %w\", err)",
+      "err = fmt.Errorf(\"%w: %s\", ErrContactWithSameAccountKeyAlreadyExists, request.Accounts[0])",
+      "parentContactID := request.ParentContactID",
+      "parent = dal4contactus.NewContactEntry(request.SpaceID, parentContactID)",
+      "err = tx.Get(ctx, parent.Record)",
+      "userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID)",
+      "userContactBrief.AgeGroup = dbmodels.AgeGroupAdult",
+      "userContactKey := dal4contactus.NewContactKey(request.SpaceID, userContactID)",
+      "err = tx.Update(ctx, userContactKey, []update.Update{\n\tupdate.ByFieldName(\"ageGroup\", userContactBrief.AgeGroup),\n})",
+      "err = fmt.Errorf(\"failed to update member record: %w\", err)",
+      "contactDbo := new(dbo4contactus.ContactDbo)",
+      "contactDbo.CreatedAt = now",
+      "contactDbo.CreatedBy = userID",
+      "contactDbo.Status = \"active\"",
+      "contactDbo.ParentID = parentContactID",
+      "contactDbo.EmailsField = request.EmailsField",
+      "contactDbo.PhonesField = request.PhonesField",
+      "contactDbo.ContactBase = request.Person.ContactBase",
+      "contactDbo.Type = briefs4contactus.ContactTypePerson",
+      "contactDbo.Type = briefs4contactus.ContactTypeCompany",
+      "contactDbo.Title = request.Company.Title",
+      "contactDbo.CountryID = request.Company.CountryID",
+      "contactDbo.VATNumber = request.Company.VATNumber",
+      "contactDbo.Address = request.Company.Address",
+      "contactDbo.Type = briefs4contactus.ContactTypeLocation",
+      "contactDbo.Title = request.Location.Title",
+      "contactDbo.Address = \u0026request.Location.Address",
+      "contactDbo.Type = request.Type",
+      "contactDbo.Title = request.Basic.Title",
+      "contactDbo.Roles = roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)",
+      "contactDbo.CountryID = contactDbo.Address.CountryID",
+      "contactDbo.Accounts = request.Accounts",
+      "contactDbo.ShortTitle = contactDbo.Title",
+      "contactDbo.ShortTitle = contactDbo.DetermineShortTitle(contactDbo.Title, params.SpaceModuleEntry.Data.Contacts)",
+      "contactIDs := params.SpaceModuleEntry.Data.ContactIDs()",
+      "contactID, err = person.GenerateIDFromNameOrRandom(contactDbo.Names, contactIDs)",
+      "contactID = request.ContactID",
+      "contactDbo.CountryID = params.Space.Data.CountryID",
+      "addContactUpdate := params.SpaceModuleEntry.Data.AddContact(contactID, \u0026contactDbo.ContactBrief)",
+      "err = tx.Update(ctx, params.SpaceModuleEntry.Key, []update.Update{addContactUpdate})",
+      "err = tx.Insert(ctx, params.SpaceModuleEntry.Record)",
+      "err = facade4linkage.ValidateCallerSuppliedRelatedRefs(params.Space.ID, request.Related)",
+      "err = facade4linkage.UpdateRelationshipsInRelatedItems(\n\tnow, userID, params.Space.ID, \u0026contactDbo.WithRelatedAndIDs, request.Related,\n)",
+      "err = fmt.Errorf(\"failed to update relationships in related items: %w\", err)",
+      "contactDbo.RelatedIDs = []string{dbo4linkage.NoRelatedID}",
+      "contact = dal4contactus.NewContactEntryWithData(request.SpaceID, contactID, contactDbo)",
+      "err = contact.Data.Validate()",
+      "err = tx.Insert(ctx, contact.Record)",
+      "err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, request.SpaceID, contact.ID, contact.Data.ContactBase, params.Started, contract4contactus.ContactAuthorityTransitionCreation)",
+      "err = updateParentContact(ctx, tx, request.SpaceID, contact, parent)"
+    ]
+  },
+  {
+    "function": "facade4contactus/create_member.go:CreateMember",
+    "write": "createContactRequest.Roles = append(createContactRequest.Roles, const4contactus.SpaceMemberRoleMember)",
+    "sources": [
+      "createContactRequest := dto4contactus.CreateContactRequest{\n\tSpaceRequest: request.SpaceRequest,\n\tWithRelated:  request.WithRelated,\n\tStatus:       request.Status,\n\tType:         briefs4contactus.ContactTypePerson,\n\tPerson:       \u0026request.CreatePersonRequest,\n}"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:ensureSpaceMemberTx",
+    "write": "grant.ontoUserBrief(existingBrief.Roles, params.Contact.Data.Roles, contactBrief.Roles)",
+    "sources": [
+      "targetUser = dbo4userus.NewUserEntry(request.UserID)",
+      "contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)",
+      "userID := request.UserID",
+      "bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).UserIDs()",
+      "userID = bound[0]",
+      "targetUser = dbo4userus.NewUserEntry(userID)",
+      "grant := roleWrite{grant: []string{const4contactus.SpaceMemberRoleMember}}",
+      "grant.grant = append(grant.grant, const4contactus.SpaceMemberRoleOwner, const4contactus.SpaceMemberRoleContributor)",
+      "params.MembershipChanged = true",
+      "updates := params.Space.Data.AddUserID(userID)",
+      "params.MembershipChanged = true",
+      "params.SpaceUpdates = append(params.SpaceUpdates, updates...)",
+      "params.MembershipChanged = true",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "userRoles = grant.ontoUserBrief(existingBrief.Roles, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userRoles = grant.fresh(userBriefCopy, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userBrief := \u0026dbo4userus.UserSpaceBrief{\n\tSpaceBrief:    params.Space.Data.SpaceBrief,\n\tUserContactID: request.ContactID,\n\tRoles:         userRoles,\n}",
+      "userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)",
+      "userUpdates = append(userUpdates, update.ByFieldName(\"timestamp\", params.Started))",
+      "params.RecordUpdates = append(params.RecordUpdates, dalrecord.Updates{\n\tRecord:  targetUser.Record,\n\tUpdates: userUpdates,\n})"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:ensureSpaceMemberTx",
+    "write": "grant.fresh(userBriefCopy, params.Contact.Data.Roles, contactBrief.Roles)",
+    "sources": [
+      "targetUser = dbo4userus.NewUserEntry(request.UserID)",
+      "contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)",
+      "userID := request.UserID",
+      "bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).UserIDs()",
+      "userID = bound[0]",
+      "targetUser = dbo4userus.NewUserEntry(userID)",
+      "grant := roleWrite{grant: []string{const4contactus.SpaceMemberRoleMember}}",
+      "grant.grant = append(grant.grant, const4contactus.SpaceMemberRoleOwner, const4contactus.SpaceMemberRoleContributor)",
+      "params.MembershipChanged = true",
+      "updates := params.Space.Data.AddUserID(userID)",
+      "params.MembershipChanged = true",
+      "params.SpaceUpdates = append(params.SpaceUpdates, updates...)",
+      "params.MembershipChanged = true",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "userRoles = grant.ontoUserBrief(existingBrief.Roles, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userRoles = grant.fresh(userBriefCopy, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userBrief := \u0026dbo4userus.UserSpaceBrief{\n\tSpaceBrief:    params.Space.Data.SpaceBrief,\n\tUserContactID: request.ContactID,\n\tRoles:         userRoles,\n}",
+      "userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)",
+      "userUpdates = append(userUpdates, update.ByFieldName(\"timestamp\", params.Started))",
+      "params.RecordUpdates = append(params.RecordUpdates, dalrecord.Updates{\n\tRecord:  targetUser.Record,\n\tUpdates: userUpdates,\n})"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:ensureSpaceMemberTx",
+    "write": "Roles: userRoles",
+    "sources": [
+      "targetUser = dbo4userus.NewUserEntry(request.UserID)",
+      "contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)",
+      "userID := request.UserID",
+      "bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).UserIDs()",
+      "userID = bound[0]",
+      "targetUser = dbo4userus.NewUserEntry(userID)",
+      "grant := roleWrite{grant: []string{const4contactus.SpaceMemberRoleMember}}",
+      "grant.grant = append(grant.grant, const4contactus.SpaceMemberRoleOwner, const4contactus.SpaceMemberRoleContributor)",
+      "params.MembershipChanged = true",
+      "updates := params.Space.Data.AddUserID(userID)",
+      "params.MembershipChanged = true",
+      "params.SpaceUpdates = append(params.SpaceUpdates, updates...)",
+      "params.MembershipChanged = true",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "userRoles = grant.ontoUserBrief(existingBrief.Roles, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userRoles = grant.fresh(userBriefCopy, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userBrief := \u0026dbo4userus.UserSpaceBrief{\n\tSpaceBrief:    params.Space.Data.SpaceBrief,\n\tUserContactID: request.ContactID,\n\tRoles:         userRoles,\n}",
+      "userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)",
+      "userUpdates = append(userUpdates, update.ByFieldName(\"timestamp\", params.Started))",
+      "params.RecordUpdates = append(params.RecordUpdates, dalrecord.Updates{\n\tRecord:  targetUser.Record,\n\tUpdates: userUpdates,\n})"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:ensureSpaceMemberTx",
+    "write": "update.ByFieldName(\"timestamp\", params.Started)",
+    "sources": [
+      "targetUser = dbo4userus.NewUserEntry(request.UserID)",
+      "contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)",
+      "userID := request.UserID",
+      "bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).UserIDs()",
+      "userID = bound[0]",
+      "targetUser = dbo4userus.NewUserEntry(userID)",
+      "grant := roleWrite{grant: []string{const4contactus.SpaceMemberRoleMember}}",
+      "grant.grant = append(grant.grant, const4contactus.SpaceMemberRoleOwner, const4contactus.SpaceMemberRoleContributor)",
+      "params.MembershipChanged = true",
+      "updates := params.Space.Data.AddUserID(userID)",
+      "params.MembershipChanged = true",
+      "params.SpaceUpdates = append(params.SpaceUpdates, updates...)",
+      "params.MembershipChanged = true",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID)",
+      "userRoles = grant.ontoUserBrief(existingBrief.Roles, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userRoles = grant.fresh(userBriefCopy, params.Contact.Data.Roles, contactBrief.Roles)",
+      "userBrief := \u0026dbo4userus.UserSpaceBrief{\n\tSpaceBrief:    params.Space.Data.SpaceBrief,\n\tUserContactID: request.ContactID,\n\tRoles:         userRoles,\n}",
+      "userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)",
+      "userUpdates = append(userUpdates, update.ByFieldName(\"timestamp\", params.Started))",
+      "params.RecordUpdates = append(params.RecordUpdates, dalrecord.Updates{\n\tRecord:  targetUser.Record,\n\tUpdates: userUpdates,\n})"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactMembershipRoles",
+    "write": "grant.onto(documentCopy, params.Contact.Data.Roles)",
+    "sources": [
+      "roles := grant.onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))",
+      "roles := grant.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactMembershipRoles",
+    "write": "params.Contact.Data.Roles = roles",
+    "sources": [
+      "roles := grant.onto(documentCopy, params.Contact.Data.Roles)",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))",
+      "roles := grant.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactMembershipRoles",
+    "write": "update.ByFieldName(\"roles\", roles)",
+    "sources": [
+      "roles := grant.onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))",
+      "roles := grant.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactMembershipRoles",
+    "write": "grant.onto(briefCopy, brief.Roles)",
+    "sources": [
+      "roles := grant.onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))",
+      "roles := grant.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactMembershipRoles",
+    "write": "brief.Roles = roles",
+    "sources": [
+      "roles := grant.onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))",
+      "roles := grant.onto(briefCopy, brief.Roles)"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactMembershipRoles",
+    "write": "update.ByFieldPath([]string{\"contacts\", params.Contact.ID, \"roles\"}, roles)",
+    "sources": [
+      "roles := grant.onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))",
+      "roles := grant.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactUserBinding",
+    "write": "update.ByFieldName(\"userID\", userID)"
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactUserBinding",
+    "write": "update.ByFieldName(\"joined\", true)"
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactUserBinding",
+    "write": "update.ByFieldPath([]string{\"contacts\", params.Contact.ID, \"userID\"}, userID)",
+    "sources": [
+      "params.Contact.Data.UserID = userID",
+      "params.Contact.Data.Joined = true",
+      "params.ContactUpdates = append(\n\tparams.ContactUpdates,\n\tupdate.ByFieldName(\"userID\", userID),\n\tupdate.ByFieldName(\"joined\", true),\n)"
+    ]
+  },
+  {
+    "function": "facade4contactus/ensure_space_member.go:updateContactUserBinding",
+    "write": "update.ByFieldPath([]string{\"contacts\", params.Contact.ID, \"joined\"}, true)",
+    "sources": [
+      "params.Contact.Data.UserID = userID",
+      "params.Contact.Data.Joined = true",
+      "params.ContactUpdates = append(\n\tparams.ContactUpdates,\n\tupdate.ByFieldName(\"userID\", userID),\n\tupdate.ByFieldName(\"joined\", true),\n)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:endMemberships",
+    "write": "revokeAuthority.onto(documentCopy, e.contact.Data.Roles)",
+    "sources": [
+      "module := params.SpaceModuleEntry.Data",
+      "ending := make(map[string]bool, len(contacts))",
+      "bound := make([][]string, len(contacts))",
+      "i, contact := range contacts",
+      "ending[contact.ID] = true",
+      "bound[i] = bindingOf(module, contact).UserIDs()",
+      "_, userID := range bound[i]",
+      "userIDs = append(userIDs, userID)",
+      "users, survivors, err := readBoundUsers(ctx, tx, params, userIDs, ending)",
+      "survivor, ok := survivors[params.UserID()]",
+      "_, role := range survivor.roles",
+      "keepsAccess := func(userID string) bool { _, ok := survivors[userID]; return ok }",
+      "_, ok := survivors[userID]",
+      "revokes := func(userID string) bool {\n\treturn !keepsAccess(userID) \u0026\u0026\n\t\t(slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID))\n}",
+      "rewritesUserBrief := func(userID string) bool {\n\tbrief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)\n\treturn users[userID].Record.Exists() \u0026\u0026 brief != nil \u0026\u0026 (!keepsAccess(userID) || ending[brief.UserContactID])\n}",
+      "brief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)",
+      "endsAccess := func(userIDs []string) bool {\n\treturn slices.ContainsFunc(userIDs, func(userID string) bool { return revokes(userID) || rewritesUserBrief(userID) })\n}",
+      "i, contact := range contacts",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "err = authorizeMembershipChange(params, contact, true)",
+      "_, userID := range bound[i]",
+      "revoked = append(revoked, userID)",
+      "ended = append(ended, endedMembership{contact: contact, changed: endsAccess(bound[i])})",
+      "err = refuseEmptyingSpace(params.Space.Data.UserIDs, revoked...)",
+      "i := range ended",
+      "e := \u0026ended[i]",
+      "roles := revokeAuthority.onto(documentCopy, e.contact.Data.Roles)",
+      "e.contact.Data.Roles = roles",
+      "e.rolesDropped, e.changed = true, true",
+      "brief := module.GetContactBriefByContactID(e.contact.ID)",
+      "e.changed = e.changed || bindingOf(module, e.contact).IsBound()",
+      "roles := revokeAuthority.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles",
+      "params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(e.contact.ID, \"roles\"), roles))",
+      "e.changed = true",
+      "_, userID := range userIDs",
+      "user := users[userID]",
+      "survivor, ok := survivors[userID]",
+      "updates = repointUserSpaceBrief(user.Data, params.Space.ID, survivor)",
+      "updates = updateUserRecordOnSpaceMemberRemoved(user.Data, params.Space.ID)",
+      "err = txUpdate(ctx, tx, user.Record.Key(), updates)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:endMemberships",
+    "write": "e.contact.Data.Roles = roles",
+    "sources": [
+      "module := params.SpaceModuleEntry.Data",
+      "ending := make(map[string]bool, len(contacts))",
+      "bound := make([][]string, len(contacts))",
+      "i, contact := range contacts",
+      "ending[contact.ID] = true",
+      "bound[i] = bindingOf(module, contact).UserIDs()",
+      "_, userID := range bound[i]",
+      "userIDs = append(userIDs, userID)",
+      "users, survivors, err := readBoundUsers(ctx, tx, params, userIDs, ending)",
+      "survivor, ok := survivors[params.UserID()]",
+      "_, role := range survivor.roles",
+      "keepsAccess := func(userID string) bool { _, ok := survivors[userID]; return ok }",
+      "_, ok := survivors[userID]",
+      "revokes := func(userID string) bool {\n\treturn !keepsAccess(userID) \u0026\u0026\n\t\t(slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID))\n}",
+      "rewritesUserBrief := func(userID string) bool {\n\tbrief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)\n\treturn users[userID].Record.Exists() \u0026\u0026 brief != nil \u0026\u0026 (!keepsAccess(userID) || ending[brief.UserContactID])\n}",
+      "brief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)",
+      "endsAccess := func(userIDs []string) bool {\n\treturn slices.ContainsFunc(userIDs, func(userID string) bool { return revokes(userID) || rewritesUserBrief(userID) })\n}",
+      "i, contact := range contacts",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "err = authorizeMembershipChange(params, contact, true)",
+      "_, userID := range bound[i]",
+      "revoked = append(revoked, userID)",
+      "ended = append(ended, endedMembership{contact: contact, changed: endsAccess(bound[i])})",
+      "err = refuseEmptyingSpace(params.Space.Data.UserIDs, revoked...)",
+      "i := range ended",
+      "e := \u0026ended[i]",
+      "roles := revokeAuthority.onto(documentCopy, e.contact.Data.Roles)",
+      "e.rolesDropped, e.changed = true, true",
+      "brief := module.GetContactBriefByContactID(e.contact.ID)",
+      "e.changed = e.changed || bindingOf(module, e.contact).IsBound()",
+      "roles := revokeAuthority.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles",
+      "params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(e.contact.ID, \"roles\"), roles))",
+      "e.changed = true",
+      "_, userID := range userIDs",
+      "user := users[userID]",
+      "survivor, ok := survivors[userID]",
+      "updates = repointUserSpaceBrief(user.Data, params.Space.ID, survivor)",
+      "updates = updateUserRecordOnSpaceMemberRemoved(user.Data, params.Space.ID)",
+      "err = txUpdate(ctx, tx, user.Record.Key(), updates)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:endMemberships",
+    "write": "revokeAuthority.onto(briefCopy, brief.Roles)",
+    "sources": [
+      "module := params.SpaceModuleEntry.Data",
+      "ending := make(map[string]bool, len(contacts))",
+      "bound := make([][]string, len(contacts))",
+      "i, contact := range contacts",
+      "ending[contact.ID] = true",
+      "bound[i] = bindingOf(module, contact).UserIDs()",
+      "_, userID := range bound[i]",
+      "userIDs = append(userIDs, userID)",
+      "users, survivors, err := readBoundUsers(ctx, tx, params, userIDs, ending)",
+      "survivor, ok := survivors[params.UserID()]",
+      "_, role := range survivor.roles",
+      "keepsAccess := func(userID string) bool { _, ok := survivors[userID]; return ok }",
+      "_, ok := survivors[userID]",
+      "revokes := func(userID string) bool {\n\treturn !keepsAccess(userID) \u0026\u0026\n\t\t(slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID))\n}",
+      "rewritesUserBrief := func(userID string) bool {\n\tbrief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)\n\treturn users[userID].Record.Exists() \u0026\u0026 brief != nil \u0026\u0026 (!keepsAccess(userID) || ending[brief.UserContactID])\n}",
+      "brief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)",
+      "endsAccess := func(userIDs []string) bool {\n\treturn slices.ContainsFunc(userIDs, func(userID string) bool { return revokes(userID) || rewritesUserBrief(userID) })\n}",
+      "i, contact := range contacts",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "err = authorizeMembershipChange(params, contact, true)",
+      "_, userID := range bound[i]",
+      "revoked = append(revoked, userID)",
+      "ended = append(ended, endedMembership{contact: contact, changed: endsAccess(bound[i])})",
+      "err = refuseEmptyingSpace(params.Space.Data.UserIDs, revoked...)",
+      "i := range ended",
+      "e := \u0026ended[i]",
+      "roles := revokeAuthority.onto(documentCopy, e.contact.Data.Roles)",
+      "e.contact.Data.Roles = roles",
+      "e.rolesDropped, e.changed = true, true",
+      "brief := module.GetContactBriefByContactID(e.contact.ID)",
+      "e.changed = e.changed || bindingOf(module, e.contact).IsBound()",
+      "roles := revokeAuthority.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles",
+      "params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(e.contact.ID, \"roles\"), roles))",
+      "e.changed = true",
+      "_, userID := range userIDs",
+      "user := users[userID]",
+      "survivor, ok := survivors[userID]",
+      "updates = repointUserSpaceBrief(user.Data, params.Space.ID, survivor)",
+      "updates = updateUserRecordOnSpaceMemberRemoved(user.Data, params.Space.ID)",
+      "err = txUpdate(ctx, tx, user.Record.Key(), updates)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:endMemberships",
+    "write": "brief.Roles = roles",
+    "sources": [
+      "module := params.SpaceModuleEntry.Data",
+      "ending := make(map[string]bool, len(contacts))",
+      "bound := make([][]string, len(contacts))",
+      "i, contact := range contacts",
+      "ending[contact.ID] = true",
+      "bound[i] = bindingOf(module, contact).UserIDs()",
+      "_, userID := range bound[i]",
+      "userIDs = append(userIDs, userID)",
+      "users, survivors, err := readBoundUsers(ctx, tx, params, userIDs, ending)",
+      "survivor, ok := survivors[params.UserID()]",
+      "_, role := range survivor.roles",
+      "keepsAccess := func(userID string) bool { _, ok := survivors[userID]; return ok }",
+      "_, ok := survivors[userID]",
+      "revokes := func(userID string) bool {\n\treturn !keepsAccess(userID) \u0026\u0026\n\t\t(slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID))\n}",
+      "rewritesUserBrief := func(userID string) bool {\n\tbrief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)\n\treturn users[userID].Record.Exists() \u0026\u0026 brief != nil \u0026\u0026 (!keepsAccess(userID) || ending[brief.UserContactID])\n}",
+      "brief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)",
+      "endsAccess := func(userIDs []string) bool {\n\treturn slices.ContainsFunc(userIDs, func(userID string) bool { return revokes(userID) || rewritesUserBrief(userID) })\n}",
+      "i, contact := range contacts",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "err = authorizeMembershipChange(params, contact, true)",
+      "_, userID := range bound[i]",
+      "revoked = append(revoked, userID)",
+      "ended = append(ended, endedMembership{contact: contact, changed: endsAccess(bound[i])})",
+      "err = refuseEmptyingSpace(params.Space.Data.UserIDs, revoked...)",
+      "i := range ended",
+      "e := \u0026ended[i]",
+      "roles := revokeAuthority.onto(documentCopy, e.contact.Data.Roles)",
+      "e.contact.Data.Roles = roles",
+      "e.rolesDropped, e.changed = true, true",
+      "brief := module.GetContactBriefByContactID(e.contact.ID)",
+      "e.changed = e.changed || bindingOf(module, e.contact).IsBound()",
+      "roles := revokeAuthority.onto(briefCopy, brief.Roles)",
+      "params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(e.contact.ID, \"roles\"), roles))",
+      "e.changed = true",
+      "_, userID := range userIDs",
+      "user := users[userID]",
+      "survivor, ok := survivors[userID]",
+      "updates = repointUserSpaceBrief(user.Data, params.Space.ID, survivor)",
+      "updates = updateUserRecordOnSpaceMemberRemoved(user.Data, params.Space.ID)",
+      "err = txUpdate(ctx, tx, user.Record.Key(), updates)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:endMemberships",
+    "write": "update.ByFieldPath(contactBriefFieldPath(e.contact.ID, \"roles\"), roles)",
+    "sources": [
+      "module := params.SpaceModuleEntry.Data",
+      "ending := make(map[string]bool, len(contacts))",
+      "bound := make([][]string, len(contacts))",
+      "i, contact := range contacts",
+      "ending[contact.ID] = true",
+      "bound[i] = bindingOf(module, contact).UserIDs()",
+      "_, userID := range bound[i]",
+      "userIDs = append(userIDs, userID)",
+      "users, survivors, err := readBoundUsers(ctx, tx, params, userIDs, ending)",
+      "survivor, ok := survivors[params.UserID()]",
+      "_, role := range survivor.roles",
+      "keepsAccess := func(userID string) bool { _, ok := survivors[userID]; return ok }",
+      "_, ok := survivors[userID]",
+      "revokes := func(userID string) bool {\n\treturn !keepsAccess(userID) \u0026\u0026\n\t\t(slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID))\n}",
+      "rewritesUserBrief := func(userID string) bool {\n\tbrief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)\n\treturn users[userID].Record.Exists() \u0026\u0026 brief != nil \u0026\u0026 (!keepsAccess(userID) || ending[brief.UserContactID])\n}",
+      "brief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID)",
+      "endsAccess := func(userIDs []string) bool {\n\treturn slices.ContainsFunc(userIDs, func(userID string) bool { return revokes(userID) || rewritesUserBrief(userID) })\n}",
+      "i, contact := range contacts",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "err = authorizeMembershipChange(params, contact, true)",
+      "_, userID := range bound[i]",
+      "revoked = append(revoked, userID)",
+      "ended = append(ended, endedMembership{contact: contact, changed: endsAccess(bound[i])})",
+      "err = refuseEmptyingSpace(params.Space.Data.UserIDs, revoked...)",
+      "i := range ended",
+      "e := \u0026ended[i]",
+      "roles := revokeAuthority.onto(documentCopy, e.contact.Data.Roles)",
+      "e.contact.Data.Roles = roles",
+      "e.rolesDropped, e.changed = true, true",
+      "brief := module.GetContactBriefByContactID(e.contact.ID)",
+      "e.changed = e.changed || bindingOf(module, e.contact).IsBound()",
+      "roles := revokeAuthority.onto(briefCopy, brief.Roles)",
+      "brief.Roles = roles",
+      "params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(e.contact.ID, \"roles\"), roles))",
+      "e.changed = true",
+      "_, userID := range userIDs",
+      "user := users[userID]",
+      "survivor, ok := survivors[userID]",
+      "updates = repointUserSpaceBrief(user.Data, params.Space.ID, survivor)",
+      "updates = updateUserRecordOnSpaceMemberRemoved(user.Data, params.Space.ID)",
+      "err = txUpdate(ctx, tx, user.Record.Key(), updates)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:confersMembership",
+    "write": "roleWrite{}.fresh(userBriefCopy, contact.Data.Roles, brief.Roles)",
+    "sources": [
+      "brief := module.GetContactBriefByContactID(contact.ID)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:repointUserSpaceBrief",
+    "write": "brief.UserContactID, brief.Roles = survivor.contactID, survivor.roles",
+    "sources": [
+      "brief := user.GetUserSpaceInfoByID(spaceID)"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:repointUserSpaceBrief",
+    "write": "update.ByFieldPath(update.FieldPath{\"spaces\", string(spaceID), \"userContactID\"}, survivor.contactID)"
+  },
+  {
+    "function": "facade4contactus/membership_end.go:repointUserSpaceBrief",
+    "write": "update.ByFieldPath(update.FieldPath{\"spaces\", string(spaceID), \"roles\"}, survivor.roles)"
+  },
+  {
+    "function": "facade4contactus/membership_end.go:removeFromUserIDs",
+    "write": "update.ByFieldName(\"userIDs\", moduleUserIDs)",
+    "sources": [
+      "isRevoked := func(id string) bool { return slices.Contains(userIDs, id) }",
+      "moduleUserIDs, removed := slice.RemoveInPlace(params.SpaceModuleEntry.Data.UserIDs, isRevoked)",
+      "params.SpaceModuleEntry.Data.UserIDs = moduleUserIDs",
+      "spaceUserIDs, removed := slice.RemoveInPlace(params.Space.Data.UserIDs, isRevoked)",
+      "params.Space.Data.UserIDs = spaceUserIDs",
+      "params.SpaceUpdates = append(params.SpaceUpdates, update.ByFieldName(\"userIDs\", spaceUserIDs))"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:removeFromUserIDs",
+    "write": "update.ByFieldName(\"userIDs\", spaceUserIDs)",
+    "sources": [
+      "isRevoked := func(id string) bool { return slices.Contains(userIDs, id) }",
+      "moduleUserIDs, removed := slice.RemoveInPlace(params.SpaceModuleEntry.Data.UserIDs, isRevoked)",
+      "params.SpaceModuleEntry.Data.UserIDs = moduleUserIDs",
+      "spaceUserIDs, removed := slice.RemoveInPlace(params.Space.Data.UserIDs, isRevoked)",
+      "params.Space.Data.UserIDs = spaceUserIDs",
+      "params.SpaceUpdates = append(params.SpaceUpdates, update.ByFieldName(\"userIDs\", spaceUserIDs))"
+    ]
+  },
+  {
+    "function": "facade4contactus/membership_end.go:endContactMembership",
+    "write": "update.ByFieldName(\"roles\", e.contact.Data.Roles)",
+    "sources": [
+      "ended, err := endMemberships(ctx, tx, params.ContactusSpaceWorkerParams, []dal4contactus.ContactEntry{params.Contact}, removeBrief,\n\tfunc(dal4contactus.ContactEntry) bool { return true })",
+      "_, e := range ended",
+      "params.ContactUpdates = requeueUpdate(params.ContactUpdates, update.ByFieldName(\"roles\", e.contact.Data.Roles))",
+      "params.MembershipChanged = params.MembershipChanged || e.changed"
+    ]
+  },
+  {
+    "function": "facade4contactus/remove_member.go:removeSpaceMemberTx",
+    "write": "(roleWrite{revoke: []string{const4contactus.SpaceMemberRoleMember}}).onto(documentCopy, params.Contact.Data.Roles)",
+    "sources": [
+      "roles := (roleWrite{revoke: []string{const4contactus.SpaceMemberRoleMember}}).onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))"
+    ]
+  },
+  {
+    "function": "facade4contactus/remove_member.go:removeSpaceMemberTx",
+    "write": "params.Contact.Data.Roles = roles",
+    "sources": [
+      "roles := (roleWrite{revoke: []string{const4contactus.SpaceMemberRoleMember}}).onto(documentCopy, params.Contact.Data.Roles)",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))"
+    ]
+  },
+  {
+    "function": "facade4contactus/remove_member.go:removeSpaceMemberTx",
+    "write": "update.ByFieldName(\"roles\", roles)",
+    "sources": [
+      "roles := (roleWrite{revoke: []string{const4contactus.SpaceMemberRoleMember}}).onto(documentCopy, params.Contact.Data.Roles)",
+      "params.Contact.Data.Roles = roles",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", roles))"
+    ]
+  },
+  {
+    "function": "facade4contactus/remove_member.go:updateUserRecordOnSpaceMemberRemoved",
+    "write": "update.ByFieldName(\"spaces\", user.Spaces)",
+    "sources": [
+      "user.SpaceIDs = slice.RemoveInPlaceByValue(user.SpaceIDs, string(spaceID))",
+      "user.DefaultSpaceID = \"\""
+    ]
+  },
+  {
+    "function": "facade4contactus/remove_member.go:updateUserRecordOnSpaceMemberRemoved",
+    "write": "update.ByFieldName(\"spaceIDs\", user.SpaceIDs)",
+    "sources": [
+      "user.SpaceIDs = slice.RemoveInPlaceByValue(user.SpaceIDs, string(spaceID))",
+      "user.DefaultSpaceID = \"\""
+    ]
+  },
+  {
+    "function": "facade4contactus/remove_member.go:updateUserRecordOnSpaceMemberRemoved",
+    "write": "update.ByFieldName(\"defaultSpaceRef\", \"\")"
+  },
+  {
+    "function": "facade4contactus/role_writes.go:ontoUserBrief",
+    "write": "w.onto(userBriefCopy, userRoles)"
+  },
+  {
+    "function": "facade4contactus/role_writes.go:fresh",
+    "write": "w.onto(kind, standingRoles(document, brief))"
+  },
+  {
+    "function": "facade4contactus/role_writes.go:fresh",
+    "write": "w.onto(kind, slices.DeleteFunc(slices.Clone(document), func(role string) bool {\n\treturn facade4invitus.IsAuthorityConferringSpaceMemberRole(role) \u0026\u0026 !slices.Contains(brief, role)\n}))"
+  },
+  {
+    "function": "facade4contactus/role_writes.go:CreatorRoles",
+    "write": "roleWrite{grant: append(slices.Clone(granted), const4contactus.SpaceMemberRoleMember)}.fresh(documentCopy, nil, nil)"
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "update.ByFieldName(\"membershipGeneration\", epochs.MembershipGeneration)",
+    "sources": [
+      "epochs := new(briefs4contactus.ContactBase)"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "update.ByFieldName(\"bindingGeneration\", epochs.BindingGeneration)",
+    "sources": [
+      "epochs := new(briefs4contactus.ContactBase)"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "update.ByFieldName(\"status\", status)"
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "update.ByFieldName(\"roles\", w.contact.Data.Roles)",
+    "sources": [
+      "epochs := new(briefs4contactus.ContactBase)",
+      "_, w := range writes",
+      "w.contact.Data.Status = status",
+      "_, w := range writes",
+      "w.contact.Data.MembershipGeneration = epochs.MembershipGeneration",
+      "w.contact.Data.BindingGeneration = epochs.BindingGeneration"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "tx.Update(ctx, w.contact.Key, updates)",
+    "sources": [
+      "epochs := new(briefs4contactus.ContactBase)",
+      "epochUpdates := []update.Update{\n\tupdate.ByFieldName(\"membershipGeneration\", epochs.MembershipGeneration),\n\tupdate.ByFieldName(\"bindingGeneration\", epochs.BindingGeneration),\n}",
+      "_, w := range writes",
+      "updates := slices.Clone(epochUpdates)",
+      "w.contact.Data.Status = status",
+      "updates = append(updates, update.ByFieldName(\"status\", status))",
+      "updates = append(updates, update.ByFieldName(\"roles\", w.contact.Data.Roles))",
+      "_, w := range writes",
+      "w.contact.Data.MembershipGeneration = epochs.MembershipGeneration",
+      "w.contact.Data.BindingGeneration = epochs.BindingGeneration"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "tx.UpdateMulti(ctx, statusOnly, append(slices.Clone(epochUpdates), update.ByFieldName(\"status\", status)))",
+    "sources": [
+      "epochs := new(briefs4contactus.ContactBase)",
+      "epochUpdates := []update.Update{\n\tupdate.ByFieldName(\"membershipGeneration\", epochs.MembershipGeneration),\n\tupdate.ByFieldName(\"bindingGeneration\", epochs.BindingGeneration),\n}",
+      "statusOnly := make([]*record.Key, 0, len(writes))",
+      "_, w := range writes",
+      "w.contact.Data.Status = status",
+      "statusOnly = append(statusOnly, w.contact.Key)",
+      "_, w := range writes",
+      "w.contact.Data.MembershipGeneration = epochs.MembershipGeneration",
+      "w.contact.Data.BindingGeneration = epochs.BindingGeneration"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:writeContactsStatus",
+    "write": "update.ByFieldName(\"status\", status)"
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:restoreBriefs",
+    "write": "params.SpaceModuleEntry.Data.AddContact(contact.ID, restoredBrief(contact, nil))",
+    "sources": [
+      "_, contact := range contacts"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:restoredBrief",
+    "write": "brief.Roles = grant.fresh(briefCopy, contact.Data.Roles, nil)",
+    "sources": [
+      "grant := roleWrite{grant: slices.DeleteFunc(slices.Clone(granted), func(role string) bool {\n\treturn !slices.Contains(contact.Data.Roles, role)\n})}",
+      "brief := contact.Data.ContactBrief"
+    ]
+  },
+  {
+    "function": "facade4contactus/set_contact_status.go:restoredBrief",
+    "write": "grant.fresh(briefCopy, contact.Data.Roles, nil)",
+    "sources": [
+      "grant := roleWrite{grant: slices.DeleteFunc(slices.Clone(granted), func(role string) bool {\n\treturn !slices.Contains(contact.Data.Roles, role)\n})}"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value)"
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldName(\"names\", request.Names)"
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "updateContactBriefField(\"names\", contact.Data.Names)",
+    "sources": [
+      "contact := params.Contact",
+      "updateContactBriefField := func(field string, value any) {\n\tparams.SpaceModuleEntry.Record.MarkAsChanged()\n\tparams.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\t\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))\n}",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))",
+      "contact.Data.Names = request.Names",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"names\", request.Names))",
+      "contact.Data.Address = request.Address",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"address\", request.Address))",
+      "vat := *request.VatNumber",
+      "contact.Data.VATNumber = vat",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"vatNumber\", vat))",
+      "contact.Data.Gender = request.Gender",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"gender\", request.Gender))",
+      "contact.Data.AgeGroup = request.AgeGroup",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup))",
+      "dob := *request.DateOfBirth",
+      "contact.Data.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"dob\", dob))",
+      "params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)",
+      "granted = request.Roles.Add",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tparams.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldName(\"address\", request.Address)"
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldName(\"vatNumber\", vat)",
+    "sources": [
+      "vat := *request.VatNumber"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldName(\"gender\", request.Gender)"
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "updateContactBriefField(\"gender\", contact.Data.Gender)",
+    "sources": [
+      "contact := params.Contact",
+      "updateContactBriefField := func(field string, value any) {\n\tparams.SpaceModuleEntry.Record.MarkAsChanged()\n\tparams.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\t\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))\n}",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))",
+      "contact.Data.Names = request.Names",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"names\", request.Names))",
+      "contact.Data.Address = request.Address",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"address\", request.Address))",
+      "vat := *request.VatNumber",
+      "contact.Data.VATNumber = vat",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"vatNumber\", vat))",
+      "contact.Data.Gender = request.Gender",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"gender\", request.Gender))",
+      "contact.Data.AgeGroup = request.AgeGroup",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup))",
+      "dob := *request.DateOfBirth",
+      "contact.Data.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"dob\", dob))",
+      "params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)",
+      "granted = request.Roles.Add",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tparams.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup)",
+    "sources": [
+      "contact := params.Contact",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))",
+      "contact.Data.Names = request.Names",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"names\", request.Names))",
+      "contact.Data.Address = request.Address",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"address\", request.Address))",
+      "vat := *request.VatNumber",
+      "contact.Data.VATNumber = vat",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"vatNumber\", vat))",
+      "contact.Data.Gender = request.Gender",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"gender\", request.Gender))",
+      "contact.Data.AgeGroup = request.AgeGroup",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup))",
+      "dob := *request.DateOfBirth",
+      "contact.Data.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"dob\", dob))",
+      "params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)",
+      "granted = request.Roles.Add",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tparams.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "updateContactBriefField(\"ageGroup\", contact.Data.AgeGroup)",
+    "sources": [
+      "contact := params.Contact",
+      "updateContactBriefField := func(field string, value any) {\n\tparams.SpaceModuleEntry.Record.MarkAsChanged()\n\tparams.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\t\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))\n}",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))",
+      "contact.Data.Names = request.Names",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"names\", request.Names))",
+      "contact.Data.Address = request.Address",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"address\", request.Address))",
+      "vat := *request.VatNumber",
+      "contact.Data.VATNumber = vat",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"vatNumber\", vat))",
+      "contact.Data.Gender = request.Gender",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"gender\", request.Gender))",
+      "contact.Data.AgeGroup = request.AgeGroup",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup))",
+      "dob := *request.DateOfBirth",
+      "contact.Data.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"dob\", dob))",
+      "params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)",
+      "granted = request.Roles.Add",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tparams.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "update.ByFieldName(\"dob\", dob)",
+    "sources": [
+      "dob := *request.DateOfBirth"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "updateContactBriefField(\"dob\", contact.Data.DoB)",
+    "sources": [
+      "contact := params.Contact",
+      "updateContactBriefField := func(field string, value any) {\n\tparams.SpaceModuleEntry.Record.MarkAsChanged()\n\tparams.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\t\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))\n}",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))",
+      "contact.Data.Names = request.Names",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"names\", request.Names))",
+      "contact.Data.Address = request.Address",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"address\", request.Address))",
+      "vat := *request.VatNumber",
+      "contact.Data.VATNumber = vat",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"vatNumber\", vat))",
+      "contact.Data.Gender = request.Gender",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"gender\", request.Gender))",
+      "contact.Data.AgeGroup = request.AgeGroup",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup))",
+      "dob := *request.DateOfBirth",
+      "contact.Data.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"dob\", dob))",
+      "params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)",
+      "granted = request.Roles.Add",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tparams.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact.go:updateContactTxWorker",
+    "write": "updateContactBriefField(\"roles\", contactBrief.Roles)",
+    "sources": [
+      "contact := params.Contact",
+      "contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)",
+      "updateContactBriefField := func(field string, value any) {\n\tparams.SpaceModuleEntry.Record.MarkAsChanged()\n\tparams.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\t\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))\n}",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath(contactBriefFieldPath(request.ContactID, field), value))",
+      "names := *request.Names",
+      "contact.Data.Names = request.Names",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"names\", request.Names))",
+      "contactBrief.Names = \u0026names",
+      "contact.Data.Address = request.Address",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"address\", request.Address))",
+      "vat := *request.VatNumber",
+      "contact.Data.VATNumber = vat",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"vatNumber\", vat))",
+      "contact.Data.Gender = request.Gender",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"gender\", request.Gender))",
+      "contactBrief.Gender = request.Gender",
+      "contact.Data.AgeGroup = request.AgeGroup",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"ageGroup\", contact.Data.AgeGroup))",
+      "contactBrief.AgeGroup = request.AgeGroup",
+      "dob := *request.DateOfBirth",
+      "contact.Data.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"dob\", dob))",
+      "contactBrief.DoB = dob",
+      "params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)",
+      "granted = request.Roles.Add",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tparams.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "after: write.onto(documentCopy, contact.Data.Roles)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "write.onto(documentCopy, contact.Data.Roles)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "write.onto(briefCopy, brief.Roles)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "after: briefAfter",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "after: write.ontoUserBrief(userRoles, change.document.after, briefAfter)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "write.ontoUserBrief(userRoles, change.document.after, briefAfter)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "change.document.after = exMember.onto(documentCopy, change.document.after)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "exMember.onto(documentCopy, change.document.after)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "exMember.onto(briefCopy, change.brief.after)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "contact.Data.Roles = change.document.after",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "update.ByFieldName(\"roles\", contact.Data.Roles)",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))",
+      "brief.Roles = change.brief.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:updateContactRoles",
+    "write": "brief.Roles = change.brief.after",
+    "sources": [
+      "err := validateContactRoleWrite(params, roles)",
+      "module, contact := params.SpaceModuleEntry.Data, params.Contact",
+      "write := roleWrite{grant: roles.Add, revoke: roles.Remove}",
+      "change := \u0026contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}",
+      "brief := module.GetContactBriefByContactID(contact.ID)",
+      "briefAfter = write.onto(briefCopy, brief.Roles)",
+      "change.brief = \u0026rolesCopy{before: brief.Roles, after: briefAfter}",
+      "binding := bindingOf(module, contact)",
+      "_, userID := range binding.UserIDs()",
+      "user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)",
+      "userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles",
+      "change.users = append(change.users, rolesCopy{user: user, before: userRoles,\n\tafter: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})",
+      "err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify())",
+      "listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {\n\treturn slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)\n})",
+      "change.ended = change.endsMembership(roles, listed)",
+      "exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}",
+      "change.document.after = exMember.onto(documentCopy, change.document.after)",
+      "change.brief.after = exMember.onto(briefCopy, change.brief.after)",
+      "contact.Data.Roles = change.document.after",
+      "params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName(\"roles\", contact.Data.Roles))"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:writeContactRolesChange",
+    "write": "brief.Roles = rc.after",
+    "sources": [
+      "_, rc := range change.users",
+      "brief := rc.user.Data.GetUserSpaceInfoByID(params.Space.ID)"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_contact_roles.go:writeContactRolesChange",
+    "write": "update.ByFieldPath(update.FieldPath{\"spaces\", string(params.Space.ID), \"roles\"}, brief.Roles)",
+    "sources": [
+      "_, rc := range change.users",
+      "brief := rc.user.Data.GetUserSpaceInfoByID(params.Space.ID)",
+      "brief.Roles = rc.after"
+    ]
+  },
+  {
+    "function": "facade4contactus/update_parent_contact.go:updateParentContact",
+    "write": "tx.Update(ctx, parent.Key, updates)",
+    "sources": [
+      "contactBrief := \u0026briefs4contactus.ContactBrief{\n\tType:   contact.Data.Type,\n\tGender: contact.Data.Gender,\n\tNames:  contact.Data.Names,\n}",
+      "contactBrief.RelatedAs = RelatedAsChild",
+      "updates := parent.Data.SetContactBrief(spaceID, contact.ID, contactBrief)"
+    ]
+  },
+  {
+    "function": "contactusext/invitus_contributor.go:AddContact",
+    "write": "s.params.SpaceModuleEntry.Data.AddContact(contactID, brief)"
+  },
+  {
+    "function": "contactusext/spaceus_contributor.go:BuildSpaceCreationRecords",
+    "write": "creatorBrief.Roles = facade4contactus.CreatorRoles(creatorBrief.Roles)"
+  },
+  {
+    "function": "contactusext/spaceus_contributor.go:BuildSpaceCreationRecords",
+    "write": "facade4contactus.CreatorRoles(creatorBrief.Roles)",
+    "sources": [
+      "creatorBrief.Roles = facade4contactus.CreatorRoles(creatorBrief.Roles)"
+    ]
+  },
+  {
+    "function": "contactusext/spaceus_contributor.go:BuildSpaceCreationRecords",
+    "write": "contactusSpace.Data.AddContact(userContactID, \u0026creatorBrief)",
+    "sources": [
+      "creatorBrief.Roles = facade4contactus.CreatorRoles(creatorBrief.Roles)",
+      "contactusSpace := dal4contactus.NewContactusSpaceEntry(spaceID)"
+    ]
+  },
+  {
+    "function": "contactusext/spaceus_contributor.go:newMemberContactEntryFromContactBrief",
+    "write": "member.Data.ContactBrief = memberBrief",
+    "sources": [
+      "member = dal4contactus.NewContactEntry(spaceID, contactID)",
+      "member.Data.Status = dbmodels.StatusActive",
+      "member.Data.Roles = facade4contactus.CreatorRoles(memberBrief.Roles)",
+      "member.Data.CreatedAt = now",
+      "member.Data.CreatedBy = byUserID"
+    ]
+  },
+  {
+    "function": "contactusext/spaceus_contributor.go:newMemberContactEntryFromContactBrief",
+    "write": "member.Data.Roles = facade4contactus.CreatorRoles(memberBrief.Roles)",
+    "sources": [
+      "member = dal4contactus.NewContactEntry(spaceID, contactID)",
+      "member.Data.ContactBrief = memberBrief",
+      "member.Data.Status = dbmodels.StatusActive",
+      "member.Data.CreatedAt = now",
+      "member.Data.CreatedBy = byUserID"
+    ]
+  },
+  {
+    "function": "contactusext/spaceus_contributor.go:newMemberContactEntryFromContactBrief",
+    "write": "facade4contactus.CreatorRoles(memberBrief.Roles)"
+  },
+  {
+    "function": "contactusext/userus_contributor.go:CollectUserContactCountryUpdates",
+    "write": "update.ByFieldName(\"countryID\", countryID)"
+  },
+  {
+    "function": "contactusext/userus_contributor.go:CollectUserContactCountryUpdates",
+    "write": "update.ByFieldPath([]string{\"contacts\", contactID, \"countryID\"}, countryID)",
+    "sources": [
+      "params.Space.Data.CountryID = countryID",
+      "params.SpaceUpdates = append(params.SpaceUpdates, update.ByFieldName(\"countryID\", countryID))",
+      "contactID, userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(userID)",
+      "userContactBrief.CountryID = countryID",
+      "params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,\n\tupdate.ByFieldPath([]string{\"contacts\", contactID, \"countryID\"}, countryID))"
+    ]
+  },
+  {
+    "function": "contactusext/userus_contributor.go:CollectUserContactCountryUpdates",
+    "write": "update.ByFieldName(\"countryID\", countryID)"
+  },
+  {
+    "function": "contactusext/userus_contributor.go:ApplyUserContactCountryUpdates",
+    "write": "tx.Update(ctx, pendingUpdate.Key, pendingUpdate.Updates)",
+    "sources": [
+      "_, pendingUpdate := range updates"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:Apply",
+    "write": "p.tx.Update(ctx, p.moduleKey, p.moduleUpdates)",
+    "sources": [
+      "p.applied = true"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:Apply",
+    "write": "p.tx.Update(ctx, NewContactKey(coretypes.SpaceID(p.snapshot.SpaceID), p.snapshot.ContactID), []update.Update{update.ByFieldName(\"membershipGeneration\", p.snapshot.MembershipGeneration), update.ByFieldName(\"bindingGeneration\", p.snapshot.BindingGeneration)})",
+    "sources": [
+      "p.applied = true"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:Apply",
+    "write": "update.ByFieldName(\"membershipGeneration\", p.snapshot.MembershipGeneration)",
+    "sources": [
+      "p.applied = true"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:Apply",
+    "write": "update.ByFieldName(\"bindingGeneration\", p.snapshot.BindingGeneration)",
+    "sources": [
+      "p.applied = true"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:Apply",
+    "write": "p.tx.Insert(ctx, event)",
+    "sources": [
+      "event, err = contractdal.NewAuthorityEventRecord(p.event)",
+      "err = p.tx.Update(ctx, p.moduleKey, p.moduleUpdates)",
+      "err = p.tx.Update(ctx, NewContactKey(coretypes.SpaceID(p.snapshot.SpaceID), p.snapshot.ContactID), []update.Update{update.ByFieldName(\"membershipGeneration\", p.snapshot.MembershipGeneration), update.ByFieldName(\"bindingGeneration\", p.snapshot.BindingGeneration)})",
+      "err = p.tx.Insert(ctx, event)",
+      "p.applied = true"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:ApplyContactAuthorityEnrollmentPlans",
+    "write": "update.ByFieldName(\"userIDs\", union.userIDs)",
+    "sources": [
+      "unique := make([]*PreparedContactAuthorityEnrollment, 0, len(plans))",
+      "seen := make(map[*PreparedContactAuthorityEnrollment]struct{}, len(plans))",
+      "_, plan := range plans",
+      "_, ok := seen[plan]",
+      "seen[plan] = struct{}{}",
+      "unique = append(unique, plan)",
+      "unions := make(map[string]*moduleUnion)",
+      "_, plan := range unique",
+      "key := plan.moduleKey.String()",
+      "union := unions[key]",
+      "union = \u0026moduleUnion{owner: plan, seen: make(map[string]struct{})}",
+      "unions[key] = union",
+      "_, moduleUpdate := range plan.moduleUpdates",
+      "userIDs, ok := moduleUpdate.Value().([]string)",
+      "_, userID := range userIDs",
+      "_, exists := union.seen[userID]",
+      "union.seen[userID] = struct{}{}",
+      "union.userIDs = append(union.userIDs, userID)",
+      "_, plan := range unique",
+      "union := unions[plan.moduleKey.String()]",
+      "plan.moduleUpdates = []update.Update{update.ByFieldName(\"userIDs\", union.userIDs)}",
+      "plan.moduleUpdates = nil",
+      "_, plan := range unique"
+    ]
+  },
+  {
+    "function": "dal4contactus/authority_events.go:InsertContactAuthorityEvent",
+    "write": "tx.Insert(ctx, eventRecord)",
+    "sources": [
+      "event := contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: contactID, UserID: base.UserID, MembershipGeneration: base.MembershipGeneration, BindingGeneration: base.BindingGeneration, Status: string(base.Status), Member: slices.Contains(base.Roles, const4contactus.SpaceMemberRoleMember), ObservedAt: at.UTC()}",
+      "event.TransitionKind = transitionKind[0]",
+      "eventRecord, err := contractdal.NewAuthorityEventRecord(event)"
+    ]
+  },
+  {
+    "function": "dal4contactus/contact_entry.go:NewContactEntryWithData",
+    "write": "contact.Data = data",
+    "sources": [
+      "key := NewContactKey(spaceID, contactID)",
+      "contact.ID = contactID",
+      "contact.FullID = string(spaceID) + \":\" + contactID",
+      "contact.Key = key",
+      "contact.Record = dalrecord.NewRecordWithData(key, data)"
+    ]
+  },
+  {
+    "function": "dal4contactus/contact_worker.go:applyContactUpdates",
+    "write": "update.ByFieldName(\"membershipGeneration\", params.Contact.Data.MembershipGeneration)",
+    "sources": [
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"membershipGeneration\", params.Contact.Data.MembershipGeneration),\n\tupdate.ByFieldName(\"bindingGeneration\", params.Contact.Data.BindingGeneration))",
+      "params.ContactUpdates = nil",
+      "params.InitializeAuthority = false",
+      "params.MembershipChanged = false",
+      "current := params.authority()",
+      "params.authorityBefore = \u0026current"
+    ]
+  },
+  {
+    "function": "dal4contactus/contact_worker.go:applyContactUpdates",
+    "write": "update.ByFieldName(\"bindingGeneration\", params.Contact.Data.BindingGeneration)",
+    "sources": [
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"membershipGeneration\", params.Contact.Data.MembershipGeneration),\n\tupdate.ByFieldName(\"bindingGeneration\", params.Contact.Data.BindingGeneration))",
+      "params.ContactUpdates = nil",
+      "params.InitializeAuthority = false",
+      "params.MembershipChanged = false",
+      "current := params.authority()",
+      "params.authorityBefore = \u0026current"
+    ]
+  },
+  {
+    "function": "dal4contactus/contact_worker.go:applyContactUpdates",
+    "write": "tx.Update(ctx, params.Contact.Record.Key(), params.ContactUpdates)",
+    "sources": [
+      "params.ContactUpdates = append(params.ContactUpdates,\n\tupdate.ByFieldName(\"membershipGeneration\", params.Contact.Data.MembershipGeneration),\n\tupdate.ByFieldName(\"bindingGeneration\", params.Contact.Data.BindingGeneration))",
+      "params.ContactUpdates = nil",
+      "params.InitializeAuthority = false",
+      "params.MembershipChanged = false",
+      "current := params.authority()",
+      "params.authorityBefore = \u0026current"
+    ]
+  }
+]

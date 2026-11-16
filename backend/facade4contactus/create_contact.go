@@ -91,6 +91,9 @@ func CreateContactTx(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return
 	}
+	if err = dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, params.UserID()); err != nil {
+		return contact, err
+	}
 	userID := params.UserID()
 	now := params.Started
 	// The caller is resolved the one way every gate resolves one

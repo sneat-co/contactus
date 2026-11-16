@@ -31,6 +31,7 @@ var rolesOfABrief = map[string]bool{"Roles": true, "RolesField": true, "HasRole"
 // to resolve a user from the briefs, and why each is not a second resolution
 // of a caller's authority.
 var briefResolutionNotForAuthority = map[string]string{
+	"dal4contactus/caller_bindings.go:ValidateCallerBindings":             "loads all candidate documents to validate binding consistency; never derives roles or grants authority",
 	"contactusext/userus_contributor.go:CollectUserContactCountryUpdates": "sets the country of the user's own contact; decides no authority",
 	"contactusext/invitus_contributor.go:GetContactBriefByUserID":         "the SpaceContactsSession method facade4invitus calls; invitus resolves its own callers (contactBriefByUserID), see the invitus gap issue",
 	"facade4contactus/membership_end.go:readBoundUsers":                   "lists the briefs of the TARGET user whose membership ends, to find a surviving one; no caller's authority",

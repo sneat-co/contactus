@@ -30,8 +30,9 @@ import (
 //     missing copy holds none -- and then takes the delta (roleWrite.fresh).
 //     It is never a copy of one other copy wholesale.
 //
-// TestRoleWrites_EverySiteGoesThroughThePrimitive lists every assignment of a
-// Roles field in this package and contactusext and fails on a new one.
+// TestRolePersistence_MatchesReviewedSitesAndProducers pins each role assignment,
+// field-path/whole-object persistence boundary, and local producer expression.
+// It is a review tripwire, not a proof about external callers or dependencies.
 
 // roleCopyKind is the copy of a contact's roles a write lands on.
 type roleCopyKind int

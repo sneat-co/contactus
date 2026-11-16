@@ -65,7 +65,8 @@ type spaceContactsSession struct {
 	// claimRefusal: why the contact LoadMemberContact loaded may not be
 	// claimed (facade4contactus.RefuseInviteClaimOntoEndedMembership), or nil.
 	// RunSpaceContactsTx returns it only after invitus's worker succeeded.
-	claimRefusal error
+	claimRefusal   error
+	inviterRefusal error
 }
 
 func (s *spaceContactsSession) Space() dbo4spaceus.SpaceEntry {
@@ -160,7 +161,25 @@ func (s *spaceContactsSession) AppendSpaceUpdates(updates ...update.Update) {
 }
 
 func (s *spaceContactsSession) GetRecords(ctx context.Context, tx dal.ReadSession, extraRecords ...record.Record) error {
-	return s.params.GetRecords(ctx, tx, extraRecords...)
+	if err := s.params.GetRecords(ctx, tx, extraRecords...); err != nil {
+		return err
+	}
+	if !s.claiming {
+		return nil
+	}
+	// Claim loads its invite here, before the PIN check. Read the inviter's
+	// authority now but reveal no refusal until the worker validates the proof.
+	for _, r := range extraRecords {
+		if !r.Exists() {
+			continue
+		}
+		if invite, ok := r.Data().(*dbo4invitus.InviteDbo); ok {
+			s.inviterRefusal = facade4contactus.AuthorizeInviteFromUser(ctx, tx, s.params, invite.FromUserID)
+			return nil
+		}
+	}
+	// Mass-invite creation has no loaded invite and is authorized as its caller.
+	return facade4contactus.AuthorizeInviteFromUser(ctx, tx, s.params, s.params.UserID())
 }
 
 func (s *spaceContactsSession) NewMemberContact(contactID string) facade4invitus.MemberContact {
@@ -246,7 +265,10 @@ func (invitusContactusAccess) RunSpaceContactsTx(
 			// of facade4contactus/user_binding.go). The error aborts the
 			// transaction: nothing the worker queued or wrote is committed,
 			// and the queued space and module updates are never applied.
-			return session.claimRefusal
+			if session.claimRefusal != nil {
+				return session.claimRefusal
+			}
+			return session.inviterRefusal
 		})
 }
 
