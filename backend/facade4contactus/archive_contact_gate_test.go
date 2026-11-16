@@ -168,8 +168,7 @@ func TestArchiveContact_SelfArchiveResolvedByBriefLookupAlone(t *testing.T) {
 		ArchiveContact(userCtx(ctx, gateBriefOnlyUserID), archiveRequest(gateBriefOnlyContactID)),
 		"the caller owns this contact per the brief, so self-archive must be allowed")
 
-	require.NotContains(t, readRoleGateBriefRoles(t, db, gateBriefOnlyContactID),
-		const4contactus.SpaceMemberRoleMember)
+	requireArchived(t, db, gateBriefOnlyContactID)
 }
 
 // TestArchiveContact_SelfArchiveResolvedByContactDocumentAlone pins the SECOND
@@ -193,8 +192,7 @@ func TestArchiveContact_SelfArchiveResolvedByContactDocumentAlone(t *testing.T) 
 		ArchiveContact(userCtx(ctx, gateDocOnlyUserID), archiveRequest(gateDocOnlyContactID)),
 		"the caller owns this contact per the contact document, so self-archive must be allowed")
 
-	require.NotContains(t, readRoleGateBriefRoles(t, db, gateDocOnlyContactID),
-		const4contactus.SpaceMemberRoleMember)
+	requireArchived(t, db, gateDocOnlyContactID)
 }
 
 // TestArchiveContact_DriftedIdentityDoesNotLetAStrangerThrough is the control

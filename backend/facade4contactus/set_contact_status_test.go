@@ -136,15 +136,15 @@ func TestSetContactsStatusTxWorker_Errors(t *testing.T) {
 		require.Contains(t, err.Error(), "failed to get descendant contacts")
 	})
 
-	t.Run("applyContactsStatusChange validation error", func(t *testing.T) {
+	t.Run("changeContactsStatus validation error", func(t *testing.T) {
 		invalidContact := dal4contactus.NewContactEntry(testSpaceID, "invalid")
 		invalidContact.Data.Status = dbmodels.StatusActive // different from new status
 		// Missing Type, Names, etc. will fail Data.Validate()
-		err := applyContactsStatusChange(ctx, mockStatusTx{}, params, nil, []dal4contactus.ContactEntry{invalidContact}, dbmodels.StatusArchived)
+		err := changeContactsStatus(ctx, mockStatusTx{}, params, nil, []dal4contactus.ContactEntry{invalidContact}, dbmodels.StatusArchived)
 		require.Error(t, err)
 	})
 
-	t.Run("applyContactsStatusChange UpdateMulti error", func(t *testing.T) {
+	t.Run("changeContactsStatus UpdateMulti error", func(t *testing.T) {
 		validContact := dal4contactus.NewContactEntry(testSpaceID, "c1")
 		validContact.Data.Type = briefs4contactus.ContactTypePerson
 		validContact.Data.Status = dbmodels.StatusActive
@@ -158,7 +158,7 @@ func TestSetContactsStatusTxWorker_Errors(t *testing.T) {
 		validContact.Data.IncreaseVersion(time.Now(), "seed")
 
 		tx := mockStatusTx{updateMultiErr: errors.New("update multi failed")}
-		err := applyContactsStatusChange(ctx, tx, params, nil, []dal4contactus.ContactEntry{validContact}, dbmodels.StatusArchived)
+		err := changeContactsStatus(ctx, tx, params, nil, []dal4contactus.ContactEntry{validContact}, dbmodels.StatusArchived)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to update contact records to set status to")
 	})

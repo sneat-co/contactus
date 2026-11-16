@@ -79,7 +79,8 @@ func seedBoundContact(t *testing.T, db dal.DB, userID, contactID string, contact
 }
 
 // relateAsChildren records childIDs as "child" related contacts of parentID,
-// under the given space's key prefix, as updateParentContact does.
+// under the given space's key prefix, as updateParentContact does, and, for
+// contacts of this space, sets each child's parentID as create_contact does.
 func relateAsChildren(t *testing.T, db dal.DB, parentID string, keySpaceID string, childIDs ...string) {
 	t.Helper()
 	updates := make([]update.Update, 0, len(childIDs))
@@ -89,6 +90,14 @@ func relateAsChildren(t *testing.T, db dal.DB, parentID string, keySpaceID strin
 		updates = append(updates, update.ByFieldPath(update.FieldPath{"contacts", keySpaceID + "_" + childID}, child))
 	}
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if keySpaceID == string(testSpaceID) {
+			for _, childID := range childIDs {
+				if err := tx.Update(ctx, dal4contactus.NewContactKey(testSpaceID, childID),
+					[]update.Update{update.ByFieldName("parentID", parentID)}); err != nil {
+					return err
+				}
+			}
+		}
 		return tx.Update(ctx, dal4contactus.NewContactKey(testSpaceID, parentID), updates)
 	}))
 }
@@ -554,20 +563,6 @@ func TestDeleteContact_DiamondCascadeHandlesEachContactOnce(t *testing.T) {
 	require.Equal(t, dbmodels.StatusDeleted, readRoleGateContact(t, db, childContact2).Data.Status)
 }
 
-// dropAuthorityRoles on a contact that has no brief in the module record
-// (drift) strips the document and queues nothing for the module.
-func TestDropAuthorityRoles_ContactWithoutBrief(t *testing.T) {
-	params := dal4contactus.NewContactWorkerParams(
-		dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID), "nobrief")
-	params.Contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember, roleAdmin, const4contactus.SpaceMemberRoleExcluded}
-	params.ContactUpdates = []update.Update{update.ByFieldName("roles", params.Contact.Data.Roles)}
-	dropAuthorityRoles(params)
-	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleExcluded}, params.Contact.Data.Roles)
-	require.Len(t, params.ContactUpdates, 1, "re-queued, not queued twice")
-	require.Equal(t, params.Contact.Data.Roles, params.ContactUpdates[0].Value())
-	require.Empty(t, params.SpaceModuleUpdates)
-}
-
 // Reactivation gap: delete_contact, set_contacts_status archived/deleted and
 // remove_space_member delete the brief but kept the authority-conferring roles
 // on the contact DOCUMENT, which stays (delete_contact is a soft delete: it sets
@@ -623,32 +618,4 @@ func TestEndMembership_ReactivationRestoresNoAuthority(t *testing.T) {
 			})
 		}
 	}
-}
-
-// A failed write of a stripped contact is returned, and no other contact is
-// written after it.
-func TestUpdateContactsEndingMembership_UpdateFails(t *testing.T) {
-	contact := dal4contactus.NewContactEntry(testSpaceID, roleGateMemberContactID)
-	contact.Data.UserID = roleGateMemberUserID
-	contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember, roleAdmin}
-	err := updateContactsEndingMembership(context.Background(), mockFailUpdateTx{}, []dal4contactus.ContactEntry{contact},
-		[]update.Update{update.ByFieldName("status", dbmodels.StatusDeleted)})
-	require.ErrorContains(t, err, "tx update failed")
-}
-
-// Only a document bound to a user is stripped: an unbound contact's roles
-// name no inviter the claim check could resolve.
-func TestRolesAfterMembershipEnd(t *testing.T) {
-	contact := dal4contactus.NewContactEntry(testSpaceID, roleGateMemberContactID)
-	contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember, roleAdmin}
-	_, strip := rolesAfterMembershipEnd(contact.Data)
-	require.False(t, strip, "unbound")
-	contact.Data.UserID = roleGateMemberUserID
-	roles, strip := rolesAfterMembershipEnd(contact.Data)
-	require.True(t, strip)
-	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, roles)
-	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember, roleAdmin}, contact.Data.Roles, "input untouched")
-	contact.Data.Roles = roles
-	_, strip = rolesAfterMembershipEnd(contact.Data)
-	require.False(t, strip, "nothing left to strip")
 }

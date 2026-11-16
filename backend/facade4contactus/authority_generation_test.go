@@ -32,6 +32,12 @@ func TestNativeMembershipEpochsArchiveAndRejoin(t *testing.T) {
 	archived := readMembershipContact(t, db).Data.ContactBase
 	require.NotEqual(t, first.MembershipGeneration, archived.MembershipGeneration)
 	require.NotEqual(t, first.BindingGeneration, archived.BindingGeneration)
+	// archive_contact archives the contact as set_contacts_status archived
+	// does, and ensure_space_member admits only onto an active contact: the
+	// contact is reactivated before the user rejoins.
+	require.Error(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request), "no rejoin onto an archived contact")
+	require.NoError(t, SetContactsStatus(userCtx(ctx, membershipManagerID), dto4contactus.SetContactsStatusRequest{
+		ContactsRequest: dto4contactus.ContactsRequest{SpaceRequest: request.SpaceRequest, ContactIDs: []string{membershipContactID}}, Status: "active"}))
 	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request))
 	rejoined := readMembershipContact(t, db).Data.ContactBase
 	require.NotEqual(t, archived.MembershipGeneration, rejoined.MembershipGeneration)
@@ -107,15 +113,14 @@ func TestPublicUpdateContactPreservesEpochsAndWritesOnce(t *testing.T) {
 	after = readMembershipContact(t, db).Data.ContactBase
 	require.Equal(t, before.MembershipGeneration, after.MembershipGeneration)
 	require.Equal(t, before.BindingGeneration, after.BindingGeneration)
-	require.NoError(t, ArchiveContact(userCtx(ctx, membershipManagerID), request.ContactRequest))
-	archived := readMembershipContact(t, db).Data.ContactBase
+	// archive_contact (now set_contacts_status archived for one contact)
+	// rotates the epochs and writes the contact once.
 	observed.writes = 0
-	_, _, _, err = UpdateContact(userCtx(ctx, membershipManagerID), dto4contactus.UpdateContactRequest{ContactRequest: request.ContactRequest, Roles: &dto4contactus.SetRolesRequest{Add: []string{"member"}}})
-	require.NoError(t, err)
+	require.NoError(t, ArchiveContact(userCtx(ctx, membershipManagerID), request.ContactRequest))
 	require.Equal(t, 1, observed.writes)
-	restored := readMembershipContact(t, db).Data.ContactBase
-	require.NotEqual(t, archived.MembershipGeneration, restored.MembershipGeneration)
-	require.NotEqual(t, archived.BindingGeneration, restored.BindingGeneration)
+	archived := readMembershipContact(t, db).Data.ContactBase
+	require.NotEqual(t, after.MembershipGeneration, archived.MembershipGeneration)
+	require.NotEqual(t, after.BindingGeneration, archived.BindingGeneration)
 }
 
 func TestLegacyProfileEditDoesNotEnrollAuthority(t *testing.T) {

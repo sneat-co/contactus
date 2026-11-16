@@ -7,6 +7,8 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"slices"
+
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
@@ -63,42 +65,120 @@ func setContactsStatusTxWorker(
 	if err != nil {
 		return err
 	}
+	return changeContactsStatus(ctx, tx, params, topContacts, cascade, status)
+}
 
-	// A plain member may not change the status of a contact bound to another
-	// user, whatever the status, nor remove its brief (archived/deleted remove
-	// the brief of every contact of the cascade).
-	removesBriefs := status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted
-	var touched []dal4contactus.ContactEntry
+// changeContactsStatus sets status on every contact of cascade (the
+// requested topContacts and their child cascades, read already), for
+// set_contacts_status, archive_contact and delete_contact.
+//
+// archived and deleted end the membership of EVERY contact of the cascade
+// through the one routine (endMemberships, briefs removed), including a
+// contact already in that status that still holds authority, a brief, a
+// listing or a user brief (Carbon review M6, round 3). Any other status is a
+// status change only: a contact bound to a user whose status changes is
+// authorised (authorizeBoundContactWrite), and active gives a brief back to
+// every requested contact and every contact it reactivates
+// (restoreBriefs).
+func changeContactsStatus(
+	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
+	topContacts, cascade []dal4contactus.ContactEntry, status string,
+) (err error) {
+	changesStatus := func(contact dal4contactus.ContactEntry) bool { return contact.Data.Status != status }
+	before := make(map[string]contract4contactus.ContactAuthorityState, len(cascade))
 	for _, contact := range cascade {
-		if contact.Data.Status != status || (removesBriefs && params.SpaceModuleEntry.Data.HasContact(contact.ID)) {
-			touched = append(touched, contact)
-		}
+		before[contact.ID] = dal4contactus.NewContactAuthorityState(contact.Data.ContactBase)
 	}
-	if err = authorizeBoundContactWrites(params, touched); err != nil {
-		return err
-	}
-	if status == dbmodels.StatusActive {
-		if err = restoreBriefs(params, topContacts); err != nil {
+	var writes []contactStatusWrite
+	if status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted {
+		var ended []endedMembership
+		if ended, err = endMemberships(ctx, tx, params, cascade, true, changesStatus); err != nil {
 			return err
 		}
-	}
-
-	// Archiving or deleting a member contact ends that membership exactly as
-	// remove_space_member does (sneat-go#1399 B3). The user reads join the
-	// read phase above; revokeSpaceAccess only writes.
-	if removesBriefs {
-		var ending []dal4contactus.ContactEntry
+		for _, e := range ended {
+			writes = append(writes, contactStatusWrite{contact: e.contact, before: before[e.contact.ID], rolesDropped: e.rolesDropped})
+		}
+	} else {
+		var changing []dal4contactus.ContactEntry
 		for _, contact := range cascade {
-			if contact.Data.Status != status {
-				ending = append(ending, contact)
+			if changesStatus(contact) {
+				changing = append(changing, contact)
+				writes = append(writes, contactStatusWrite{contact: contact, before: before[contact.ID]})
 			}
 		}
-		if err = endContactMemberships(ctx, tx, params, ending); err != nil {
+		if err = authorizeBoundContactWrites(params, changing); err != nil {
+			return err
+		}
+		if status == dbmodels.StatusActive {
+			if err = restoreBriefs(params, append(slices.Clone(topContacts), changing...)); err != nil {
+				return err
+			}
+		}
+	}
+	return writeContactsStatus(ctx, tx, params, writes, status)
+}
+
+// contactStatusWrite is one contact document changeContactsStatus writes,
+// with its authority state before the change.
+type contactStatusWrite struct {
+	contact      dal4contactus.ContactEntry
+	before       contract4contactus.ContactAuthorityState
+	rolesDropped bool
+}
+
+// writeContactsStatus writes every contact of writes once -- its status where
+// it changes, its roles where endMemberships dropped any, new authority epochs
+// -- and its authority event. Contacts whose only change is the status share
+// one tx.UpdateMulti. It only writes.
+func writeContactsStatus(
+	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
+	writes []contactStatusWrite, status string,
+) error {
+	if len(writes) == 0 {
+		return nil
+	}
+	epochs := new(briefs4contactus.ContactBase)
+	epochs.RotateAuthorityGenerations()
+	epochUpdates := []update.Update{
+		update.ByFieldName("membershipGeneration", epochs.MembershipGeneration),
+		update.ByFieldName("bindingGeneration", epochs.BindingGeneration),
+	}
+	statusOnly := make([]*record.Key, 0, len(writes))
+	for _, w := range writes {
+		updates := slices.Clone(epochUpdates)
+		statusChanges := w.contact.Data.Status != status
+		if statusChanges {
+			w.contact.Data.Status = status
+			updates = append(updates, update.ByFieldName("status", status))
+		}
+		if err := w.contact.Data.Validate(); err != nil {
+			return err
+		}
+		if !w.rolesDropped && statusChanges {
+			statusOnly = append(statusOnly, w.contact.Key)
+			continue
+		}
+		if w.rolesDropped {
+			updates = append(updates, update.ByFieldName("roles", w.contact.Data.Roles))
+		}
+		if err := tx.Update(ctx, w.contact.Key, updates); err != nil {
+			return fmt.Errorf("failed to update contact record to set status to %v: %w", status, err)
+		}
+	}
+	if len(statusOnly) > 0 {
+		if err := tx.UpdateMulti(ctx, statusOnly, append(slices.Clone(epochUpdates), update.ByFieldName("status", status))); err != nil {
+			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
+		}
+	}
+	for _, w := range writes {
+		w.contact.Data.MembershipGeneration = epochs.MembershipGeneration
+		w.contact.Data.BindingGeneration = epochs.BindingGeneration
+		transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&w.before, dal4contactus.NewContactAuthorityState(w.contact.Data.ContactBase))
+		if err := dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, w.contact.ID, w.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
 			return err
 		}
 	}
-
-	return applyContactsStatusChange(ctx, tx, params, topContacts, cascade, status)
+	return nil
 }
 
 // collectContactsForStatusChange reads every requested contact and its
@@ -133,88 +213,13 @@ func collectContactsForStatusChange(
 	return topContacts, cascade, nil
 }
 
-// applyContactsStatusChange mutates and validates every changed contact in
-// memory, persists them with a single batched update, and queues the space
-// contacts-brief updates (applied after the whole worker returns, see
-// applySpaceModuleUpdates). It must only run after every read for the whole
-// request has completed.
-func applyContactsStatusChange(
-	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
-	topContacts []dal4contactus.ContactEntry, cascade []dal4contactus.ContactEntry, status string,
-) (err error) {
-	// Bulk status writes bypass ContactWorker, so capture each contact's
-	// original scalar authority facts before mutation. The epoch rotation below
-	// is a write cause, not proof of a genuine transition.
-	type statusChangedContact struct {
-		contact dal4contactus.ContactEntry
-		before  contract4contactus.ContactAuthorityState
-	}
-	contactKeys := make([]*record.Key, 0, len(cascade))
-	changedContacts := make([]statusChangedContact, 0, len(cascade))
-	for _, contactToUpdate := range cascade {
-		if contactToUpdate.Data.Status != status {
-			changedContacts = append(changedContacts, statusChangedContact{
-				contact: contactToUpdate,
-				before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
-			})
-			contactToUpdate.Data.Status = status
-			contactKeys = append(contactKeys, contactToUpdate.Key)
-			if err = contactToUpdate.Data.Validate(); err != nil {
-				return err
-			}
-		}
-	}
-	if len(contactKeys) > 0 {
-		epochs := new(briefs4contactus.ContactBase)
-		epochs.RotateAuthorityGenerations()
-		updates := []update.Update{
-			update.ByFieldName("status", status),
-			update.ByFieldName("membershipGeneration", epochs.MembershipGeneration),
-			update.ByFieldName("bindingGeneration", epochs.BindingGeneration),
-		}
-		if status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted {
-			// Membership ends and the documents survive, so they keep no
-			// authority role (rolesAfterMembershipEnd).
-			ending := make([]dal4contactus.ContactEntry, 0, len(changedContacts))
-			for _, changed := range changedContacts {
-				ending = append(ending, changed.contact)
-			}
-			err = updateContactsEndingMembership(ctx, tx, ending, updates)
-		} else {
-			err = tx.UpdateMulti(ctx, contactKeys, updates)
-		}
-		if err != nil {
-			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
-		}
-		for _, changed := range changedContacts {
-			changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
-			changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-			transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&changed.before, dal4contactus.NewContactAuthorityState(changed.contact.Data.ContactBase))
-			if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
-				return err
-			}
-		}
-	}
-
-	// Keep the space contacts brief in sync with the new status. AddSpaceModuleUpdates
-	// records each update and marks the module record as changed so that
-	// applySpaceModuleUpdates persists it (insert/update/delete-field) after the worker.
-	switch status {
-	case dbmodels.StatusArchived, dbmodels.StatusDeleted:
-		for _, contactToUpdate := range cascade {
-			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactToUpdate.ID))
-		}
-	}
-	return nil
-}
-
-// restoreBriefs gives every requested contact that has no brief its brief
-// back, for set_contacts_status active. Each restore is gated first
+// restoreBriefs gives every one of contacts (the requested ones and the ones
+// set_contacts_status active reactivates) that has no brief its brief back. Each restore is gated first
 // (authorizeBriefRestore), in the read phase, and is added to the in-memory
 // record at once, so a second requested contact bound to the same user is a
 // second binding. It only queues.
-func restoreBriefs(params *dal4contactus.ContactusSpaceWorkerParams, topContacts []dal4contactus.ContactEntry) error {
-	for _, contact := range topContacts {
+func restoreBriefs(params *dal4contactus.ContactusSpaceWorkerParams, contacts []dal4contactus.ContactEntry) error {
+	for _, contact := range contacts {
 		// Only (re)add a brief entry that is not already there -- typically
 		// one a prior Archived/Deleted transition removed via RemoveContact.
 		// AddContact replaces the WHOLE contacts.<id> value with the freshly

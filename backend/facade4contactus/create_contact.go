@@ -93,7 +93,7 @@ func CreateContactTx(
 	}
 	userID := params.UserID()
 	now := params.Started
-	userContactID, userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(userID)
+	userContactID, userContactBrief := callerContact(params.SpaceModuleEntry.Data, userID)
 	if !userCanBeNonSpaceMember && (userContactBrief == nil || !userContactBrief.IsSpaceMember()) {
 		err = errors.New("user is not a member of the space")
 		return
@@ -122,7 +122,7 @@ func CreateContactTx(
 	// request.person's whole ContactBase is copied onto the contact below, so
 	// person.roles and person.userID are caller-supplied too. person.roles
 	// passes the same gate. person.userID binds the contact -- and its brief,
-	// which every gate resolves callers through (GetContactBriefByUserID) and
+	// which every gate resolves callers through (callerContact) and
 	// the invite-claim re-check reads -- to a user: a second brief bound to
 	// the caller carrying owner made them owner in a random share of
 	// requests, and one bound to the owner disarmed the owner the same way.

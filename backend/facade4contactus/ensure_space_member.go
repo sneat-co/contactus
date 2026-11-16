@@ -9,6 +9,7 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -96,7 +97,7 @@ func ensureSpaceMemberTx(
 		return fmt.Errorf("%w: contact brief does not exist", facade.ErrBadRequest)
 	}
 	if request.Authorisation == dto4contactus.SpaceMembershipByManager {
-		_, actorBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(actorUserID)
+		_, actorBrief := callerContact(params.SpaceModuleEntry.Data, actorUserID)
 		if !canManageMembership(actorBrief) {
 			return errSpaceMembershipManagementRequired()
 		}
@@ -106,10 +107,25 @@ func ensureSpaceMemberTx(
 	// its membership would count as ended (membershipEnded) the moment it was
 	// granted, and the next role edit of the contact would revoke it again.
 	// The excluded/ex-member role is removed first, through update_contact.
-	if params.Contact.Data.HasRole(const4contactus.SpaceMemberRoleExcluded) ||
-		params.Contact.Data.HasRole(const4contactus.SpaceMemberRoleExMember) {
+	// Either copy counts: the document's roles or its brief's.
+	if holdsEndedMembershipRole(params.SpaceModuleEntry.Data, params.Contact) {
 		return fmt.Errorf("%w: contact is excluded from the space or is an ex-member; remove that role before admitting it",
 			facade.ErrBadRequest)
+	}
+
+	// The user admitted: the one requested or, when none is, the user the
+	// contact is already bound to (Carbon review M5, round 3). A bound contact
+	// promoted without request.UserID used to get its roles while its user
+	// stayed out of space.userIDs and without a brief of the space.
+	userID := request.UserID
+	if userID == "" {
+		if userID = boundUserID(params.SpaceModuleEntry.Data, params.Contact); userID != "" {
+			// Still the read phase: nothing has been written yet.
+			targetUser = dbo4userus.NewUserEntry(userID)
+			if err := tx.GetMulti(ctx, []dalrecord.Record{targetUser.Record}); err != nil {
+				return fmt.Errorf("failed to load the bound user: %w", err)
+			}
+		}
 	}
 
 	roles := []string{const4contactus.SpaceMemberRoleMember}
@@ -122,32 +138,31 @@ func ensureSpaceMemberTx(
 	}
 	updateContactMembershipRoles(params, contactBrief, roles)
 
-	if request.UserID == "" {
-		// Roles were (possibly) added to a contact that may already be bound
-		// to a user: that user's brief of the space follows the contact
-		// (Carbon review M4).
-		return syncUserSpaceRoles(ctx, tx, params, params.Contact.Data.Roles)
+	if userID == "" || (request.UserID == "" && !targetUser.Record.Exists()) {
+		// Nobody to admit: an unbound contact, or one bound to a user who has
+		// no user record yet.
+		return nil
 	}
 	if !targetUser.Record.Exists() {
 		return fmt.Errorf("%w: target user does not exist", facade.ErrBadRequest)
 	}
-	if params.Contact.Data.UserID != "" && params.Contact.Data.UserID != request.UserID {
+	if params.Contact.Data.UserID != "" && params.Contact.Data.UserID != userID {
 		return fmt.Errorf("%w: contact is already bound to another user", facade.ErrBadRequest)
 	}
-	if contactBrief.UserID != "" && contactBrief.UserID != request.UserID {
+	if contactBrief.UserID != "" && contactBrief.UserID != userID {
 		return fmt.Errorf("%w: contact brief is already bound to another user", facade.ErrBadRequest)
 	}
-	if err := refuseSecondUserBinding(params.SpaceModuleEntry.Data, request.ContactID, request.UserID); err != nil {
+	if err := refuseSecondUserBinding(params.SpaceModuleEntry.Data, request.ContactID, userID); err != nil {
 		return err
 	}
 
-	updateContactUserBinding(params, contactBrief, request.UserID)
-	moduleUserUpdates := params.SpaceModuleEntry.Data.AddUserID(request.UserID)
+	updateContactUserBinding(params, contactBrief, userID)
+	moduleUserUpdates := params.SpaceModuleEntry.Data.AddUserID(userID)
 	if len(moduleUserUpdates) > 0 {
 		params.MembershipChanged = true
 	}
 	params.AddSpaceModuleUpdates(moduleUserUpdates...)
-	if updates := params.Space.Data.AddUserID(request.UserID); len(updates) > 0 {
+	if updates := params.Space.Data.AddUserID(userID); len(updates) > 0 {
 		params.MembershipChanged = true
 		params.SpaceUpdates = append(params.SpaceUpdates, updates...)
 		params.Space.Record.MarkAsChanged()
@@ -229,9 +244,9 @@ func errSpaceMembershipManagementRequired() error {
 // different idea of who the caller is. On every route the self branch is
 // "leave the space": it only ever revokes the caller's own access. The rule
 // itself must stay single.
-func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error {
-	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
-	if targetIsCaller || canManageMembership(callerBrief) {
+func authorizeMembershipChange(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) error {
+	brief, targetIsCaller := callerAuthorityOverContact(params, contact)
+	if targetIsCaller || canManageMembership(brief) {
 		return nil
 	}
 	return errSpaceMembershipManagementRequired()
@@ -280,4 +295,20 @@ func updateContactUserBinding(
 			update.ByFieldPath([]string{"contacts", params.Contact.ID, "joined"}, true),
 		)
 	}
+}
+
+// holdsEndedMembershipRole reports whether contact holds "excluded" or
+// "ex-member" on its document or on its brief in module: a contact whose
+// membership was ended by a manager and must not be re-admitted as it stands.
+func holdsEndedMembershipRole(module *dbo4contactus.ContactusSpaceDbo, contact dal4contactus.ContactEntry) bool {
+	rolesOf := [][]string{contact.Data.Roles}
+	if brief := module.GetContactBriefByContactID(contact.ID); brief != nil {
+		rolesOf = append(rolesOf, brief.Roles)
+	}
+	for _, roles := range rolesOf {
+		if slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) || slices.Contains(roles, const4contactus.SpaceMemberRoleExMember) {
+			return true
+		}
+	}
+	return false
 }

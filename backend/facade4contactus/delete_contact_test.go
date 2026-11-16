@@ -12,6 +12,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
@@ -19,6 +20,8 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/person"
+	"github.com/strongo/strongoapp/with"
 )
 
 type mockDeleteTx struct {
@@ -34,7 +37,28 @@ func (m mockDeleteTx) GetMulti(ctx context.Context, records []record.Record) err
 	if m.ReadwriteTransaction != nil {
 		return m.ReadwriteTransaction.GetMulti(ctx, records)
 	}
+	for _, r := range records {
+		r.SetError(nil)
+		if data, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
+			fillValidContact(data)
+		}
+	}
 	return nil
+}
+
+// fillValidContact makes data a valid active person contact, as a stored one
+// is: the status writers validate each contact they write.
+func fillValidContact(data *dbo4contactus.ContactDbo) {
+	data.Type = briefs4contactus.ContactTypePerson
+	data.Status = dbmodels.StatusActive
+	data.Gender = dbmodels.GenderUnknown
+	data.AgeGroup = dbmodels.AgeGroupAdult
+	data.Names = &person.NameFields{FirstName: "Valid"}
+	data.CountryID = with.UnknownCountryID
+	data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	data.CreatedAt = time.Now()
+	data.CreatedBy = "seed"
+	data.IncreaseVersion(time.Now(), "seed")
 }
 
 func (m mockDeleteTx) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
@@ -143,8 +167,7 @@ func (m *mockDeleteWithChildTx) GetMulti(ctx context.Context, records []record.R
 	if m.calls == 1 {
 		for _, r := range records {
 			if data, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
-				data.Type = briefs4contactus.ContactTypePerson
-				data.Status = dbmodels.StatusActive
+				fillValidContact(data)
 				childBrief := &briefs4contactus.ContactBrief{}
 				childBrief.RelatedAs = RelatedAsChild
 				data.Contacts = map[string]*briefs4contactus.ContactBrief{
@@ -158,9 +181,10 @@ func (m *mockDeleteWithChildTx) GetMulti(ctx context.Context, records []record.R
 		return errors.New("child GetMulti failed")
 	}
 	for _, r := range records {
+		r.SetError(nil)
 		if data, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
-			data.Type = briefs4contactus.ContactTypePerson
-			data.Status = dbmodels.StatusActive
+			fillValidContact(data)
+			data.ParentID = "parent_contact"
 		}
 	}
 	return nil

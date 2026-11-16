@@ -117,7 +117,7 @@ func runRemoveMemberWorker(t *testing.T, ctx context.Context, actorUserID, conta
 	t.Helper()
 	err = dal4contactus.RunContactWorker(userCtx(ctx, actorUserID), removeMemberRequest(contactID),
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams) error {
-			if workerErr := removeSpaceMemberTx(ctx, tx, removeMemberRequest(contactID), params); workerErr != nil {
+			if workerErr := removeSpaceMemberTx(ctx, tx, params); workerErr != nil {
 				return workerErr
 			}
 			moduleUpdates = params.SpaceModuleUpdates
@@ -363,7 +363,10 @@ func TestRemoveSpaceMember_GetRecordsError(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestRemoveSpaceMember_GetUserError(t *testing.T) {
+// Carbon review M4.2 (round 3): remove_space_member failed outright when the
+// bound user had no users/{uid} record, so drifted data could never be
+// removed. The membership now ends and the missing record is left missing.
+func TestRemoveSpaceMember_MissingUserRecordIsTolerated(t *testing.T) {
 	ctx, db := newRemoveMemberFixture(t)
 	// Seed a contact whose brief has UserID "unseeded_user" which does not exist in userus
 	now := time.Now()
@@ -387,7 +390,7 @@ func TestRemoveSpaceMember_GetUserError(t *testing.T) {
 	brief.UserID = "unseeded_user"
 	insertContactAndBrief(t, db, contact, brief)
 
-	// Add unseeded_user to space.Data.UserIDs so refuseRemovalOfLastSpaceUser passes
+	// Add unseeded_user to space.Data.UserIDs so refuseEmptyingSpace passes
 	err := db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		spaceEntry := dbo4spaceus.NewSpaceEntry(testSpaceID)
 		if err := tx.Get(ctx, spaceEntry.Record); err != nil {
@@ -399,7 +402,11 @@ func TestRemoveSpaceMember_GetUserError(t *testing.T) {
 	require.NoError(t, err)
 
 	err = RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), removeMemberRequest("unseeded_contact"))
-	require.Error(t, err)
+	require.NoError(t, err)
+	require.NotContains(t, readSpaceUserIDs(t, db), "unseeded_user")
+	require.False(t, readModuleBrief(t, db, "unseeded_contact"))
+	user := dbo4userus.NewUserEntry("unseeded_user")
+	require.True(t, record.IsNotFound(db.Get(ctx, user.Record)), "no user record is created")
 }
 
 func TestRemoveSpaceMember_TxUpdateError(t *testing.T) {

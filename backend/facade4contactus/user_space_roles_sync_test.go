@@ -161,24 +161,76 @@ func requireMemberLostSpace(t *testing.T, db dal.DB) {
 	require.NotContains(t, readContactusModuleUserIDs(t, db), roleGateMemberUserID)
 }
 
-// countUserRecordIO counts reads and writes of user documents for the rest of
-// the test.
-func countUserRecordIO(t *testing.T) (reads, writes *int) {
-	t.Helper()
-	reads, writes = new(int), new(int)
-	origGet, origUpdate := getUserRecord, txUpdate
-	t.Cleanup(func() { getUserRecord, txUpdate = origGet, origUpdate })
-	getUserRecord = func(ctx context.Context, tx dal.ReadSession, user dbo4userus.UserEntry) error {
-		*reads++
-		return origGet(ctx, tx, user)
-	}
-	txUpdate = func(ctx context.Context, tx dal.ReadwriteTransaction, key *record.Key, data []update.Update, opts ...dal.Precondition) error {
-		if key.Collection() == dbo4userus.UsersCollection {
-			*writes++
+// userIODB wraps a test DB to count, in its read-write transactions, the
+// reads and writes of user documents, and to fail every user read with readErr
+// when it is set.
+type userIODB struct {
+	dal.DB
+	reads, writes *int
+	readErr       error
+}
+
+type userIOTx struct {
+	dal.ReadwriteTransaction
+	db userIODB
+}
+
+func (db userIODB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, opts ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return f(ctx, userIOTx{ReadwriteTransaction: tx, db: db})
+	}, opts...)
+}
+
+func (tx userIOTx) countRead(records ...record.Record) error {
+	for _, r := range records {
+		if r.Key().Collection() == dbo4userus.UsersCollection {
+			if tx.db.readErr != nil {
+				return tx.db.readErr
+			}
+			*tx.db.reads++
 		}
-		return origUpdate(ctx, tx, key, data, opts...)
 	}
-	return reads, writes
+	return nil
+}
+
+func (tx userIOTx) Get(ctx context.Context, r record.Record) error {
+	if err := tx.countRead(r); err != nil {
+		return err
+	}
+	return tx.ReadwriteTransaction.Get(ctx, r)
+}
+
+func (tx userIOTx) GetMulti(ctx context.Context, records []record.Record) error {
+	if err := tx.countRead(records...); err != nil {
+		return err
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
+}
+
+func (tx userIOTx) Update(ctx context.Context, key *record.Key, updates []update.Update, opts ...dal.Precondition) error {
+	if key.Collection() == dbo4userus.UsersCollection {
+		*tx.db.writes++
+	}
+	return tx.ReadwriteTransaction.Update(ctx, key, updates, opts...)
+}
+
+// countUserRecordIO returns ctx with its DB wrapped to count the reads and
+// writes of user documents.
+func countUserRecordIO(t *testing.T, ctx context.Context) (_ context.Context, reads, writes *int) {
+	t.Helper()
+	db, err := facade.GetSneatDB(ctx)
+	require.NoError(t, err)
+	reads, writes = new(int), new(int)
+	return facade.WithSneatDB(ctx, userIODB{DB: db, reads: reads, writes: writes}), reads, writes
+}
+
+// failUserReads returns ctx with its DB wrapped to fail every user read.
+func failUserReads(t *testing.T, ctx context.Context) context.Context {
+	t.Helper()
+	db, err := facade.GetSneatDB(ctx)
+	require.NoError(t, err)
+	return facade.WithSneatDB(ctx, userIODB{DB: db, reads: new(int), writes: new(int),
+		readErr: errors.New("simulated user read failure")})
 }
 
 // checkingDB wraps the test DB so that every tx.Update / tx.UpdateMulti batch
@@ -280,7 +332,7 @@ func TestUpdateContact_DemotionSyncsUserSpaceBrief(t *testing.T) {
 			require.Equal(t, []string{const4contactus.SpaceMemberRoleMember, roleAdmin},
 				userBriefOf(t, db, roleGateMemberUserID).Roles, "grant must reach the user brief")
 
-			reads, writes := countUserRecordIO(t)
+			ctx, reads, writes := countUserRecordIO(t, ctx)
 			_, _, _, err = UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 				setRolesRequest(roleGateMemberContactID, nil, []string{roleAdmin}))
 			require.NoError(t, err, "owner demotes the admin")
@@ -307,7 +359,7 @@ func TestEndMembership_DropsSpaceFromBoundUser(t *testing.T) {
 				grantAdminToMember(t, ctx, db)
 				ctx = withCheckingDB(t, db, retry)
 
-				reads, writes := countUserRecordIO(t)
+				ctx, reads, writes := countUserRecordIO(t, ctx)
 				require.NoError(t, run(ctx, roleGateMemberContactID))
 				requireMemberLostSpace(t, db)
 				if !retry {
@@ -335,7 +387,7 @@ func TestUserSpaceRolesSync_ContactWithoutUserTouchesNoUserRecord(t *testing.T) 
 	for name, run := range routes {
 		t.Run(name, func(t *testing.T) {
 			ctx, db := newRemoveMemberFixture(t)
-			reads, writes := countUserRecordIO(t)
+			ctx, reads, writes := countUserRecordIO(t, ctx)
 			require.NoError(t, run(ctx, roleGateOtherContactID))
 			require.Zero(t, *reads, "no bound user, no user read")
 			require.Zero(t, *writes, "no bound user, no user write")
@@ -349,7 +401,7 @@ func TestUserSpaceRolesSync_ContactWithoutUserTouchesNoUserRecord(t *testing.T) 
 // A non-role edit of a bound contact does not read the user record.
 func TestUpdateContact_NonRoleEditCostsNoUserRead(t *testing.T) {
 	ctx, _ := newRemoveMemberFixture(t)
-	reads, writes := countUserRecordIO(t)
+	ctx, reads, writes := countUserRecordIO(t, ctx)
 	req := setRolesRequest(roleGateMemberContactID, nil, nil)
 	req.Roles = nil
 	req.Names = &person.NameFields{FirstName: "Renamed"}
@@ -431,19 +483,22 @@ func TestReadLinkedUserOfContact(t *testing.T) {
 		requireWarnings(t) // no longer in the space: nothing to warn about
 	})
 	t.Run("read error", func(t *testing.T) {
-		orig := getUserRecord
-		defer func() { getUserRecord = orig }()
-		getUserRecord = func(context.Context, dal.ReadSession, dbo4userus.UserEntry) error {
-			return errors.New("simulated user read failure")
-		}
-		_, err := read(roleGateMemberContactID, roleGateMemberUserID)
+		failing := failUserReads(t, ctx)
+		failingDB, err := facade.GetSneatDB(failing)
+		require.NoError(t, err)
+		err = failingDB.RunReadwriteTransaction(failing, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			_, err := readLinkedUserOfContact(ctx, tx, testSpaceID, roleGateMemberContactID, roleGateMemberUserID)
+			return err
+		})
 		require.ErrorContains(t, err, "simulated user read failure")
 	})
 }
 
 func TestSyncUserSpaceRoles_RolesAlreadyEqualWriteNothing(t *testing.T) {
-	ctx, db := newRemoveMemberFixture(t)
-	reads, writes := countUserRecordIO(t)
+	ctx, _ := newRemoveMemberFixture(t)
+	ctx, reads, writes := countUserRecordIO(t, ctx)
+	db, err := facade.GetSneatDB(ctx)
+	require.NoError(t, err)
 	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		params := dal4contactus.NewContactWorkerParams(
 			dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID),
@@ -502,7 +557,7 @@ func TestUpdateContact_SyncsOnlyWellKnownRoles(t *testing.T) {
 // edit costs a read and no write.
 func TestUpdateContact_ProductRoleEditWritesNoUserRecord(t *testing.T) {
 	ctx, _ := newRemoveMemberFixture(t)
-	reads, writes := countUserRecordIO(t)
+	ctx, reads, writes := countUserRecordIO(t, ctx)
 	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 		setRolesRequest(roleGateMemberContactID, []string{productRole}, nil))
 	require.NoError(t, err)
@@ -510,68 +565,39 @@ func TestUpdateContact_ProductRoleEditWritesNoUserRecord(t *testing.T) {
 	require.Zero(t, *writes)
 }
 
-func TestRevokeSpaceAccess(t *testing.T) {
+func TestRemoveFromUserIDs(t *testing.T) {
 	newParams := func(userIDs ...string) *dal4contactus.ContactusSpaceWorkerParams {
 		params := dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID)
 		params.Space.Data.UserIDs = slices.Clone(userIDs)
 		params.SpaceModuleEntry.Data.UserIDs = slices.Clone(userIDs)
 		return params
 	}
-	newUser := func(id string) *dbo4userus.UserEntry {
-		user := dbo4userus.NewUserEntry(id)
-		user.Data.Spaces = map[string]*dbo4userus.UserSpaceBrief{string(testSpaceID): {UserContactID: id + "c"}}
-		user.Data.SpaceIDs = []string{string(testSpaceID)}
-		return &user
-	}
-	stubWrites := func(t *testing.T, err error) *int {
-		writes := new(int)
-		orig := txUpdate
-		t.Cleanup(func() { txUpdate = orig })
-		txUpdate = func(context.Context, dal.ReadwriteTransaction, *record.Key, []update.Update, ...dal.Precondition) error {
-			*writes++
-			return err
-		}
-		return writes
-	}
-
-	t.Run("no users is a no-op", func(t *testing.T) {
-		writes := stubWrites(t, nil)
-		params := newParams("a", "b")
-		require.NoError(t, revokeSpaceAccess(context.Background(), nil, params, nil, nil))
-		require.Zero(t, *writes)
-		require.Empty(t, params.SpaceUpdates)
-		require.Empty(t, params.SpaceModuleUpdates)
-	})
 	t.Run("several users queue each userIDs list once", func(t *testing.T) {
-		writes := stubWrites(t, nil)
 		params := newParams("a", "b", "c")
-		require.NoError(t, revokeSpaceAccess(context.Background(), nil, params, newUser("a"), nil, newUser("b")))
-		require.Equal(t, 2, *writes)
+		removeFromUserIDs(params, []string{"a", "b"})
 		require.Equal(t, []string{"c"}, params.Space.Data.UserIDs)
+		require.Equal(t, []string{"c"}, params.SpaceModuleEntry.Data.UserIDs)
 		require.Len(t, params.SpaceUpdates, 1)
 		require.Len(t, params.SpaceModuleUpdates, 1)
-		require.NoError(t, fieldPathPrefixConflict(params.SpaceUpdates))
-		require.NoError(t, fieldPathPrefixConflict(params.SpaceModuleUpdates))
 	})
-	t.Run("user already absent from userIDs queues no list update", func(t *testing.T) {
-		writes := stubWrites(t, nil)
+	t.Run("users absent from userIDs queue no list update", func(t *testing.T) {
 		params := newParams("b")
-		require.NoError(t, revokeSpaceAccess(context.Background(), nil, params, newUser("a")))
-		require.Equal(t, 1, *writes, "the stale user record is still cleaned")
+		removeFromUserIDs(params, []string{"a"})
 		require.Empty(t, params.SpaceUpdates)
 		require.Empty(t, params.SpaceModuleUpdates)
 	})
-	t.Run("refuses to empty the space", func(t *testing.T) {
-		writes := stubWrites(t, nil)
-		err := revokeSpaceAccess(context.Background(), nil, newParams("a"), newUser("a"))
-		require.ErrorIs(t, err, facade.ErrBadRequest)
-		require.Zero(t, *writes)
-	})
-	t.Run("write error", func(t *testing.T) {
-		stubWrites(t, errors.New("simulated user write failure"))
-		err := revokeSpaceAccess(context.Background(), nil, newParams("a", "b"), newUser("a"))
-		require.ErrorContains(t, err, "simulated user write failure")
-	})
+}
+
+// A failed write of the bound user's record fails the route.
+func TestEndMembership_UserWriteErrorFailsTheRoute(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	orig := txUpdate
+	t.Cleanup(func() { txUpdate = orig })
+	txUpdate = func(context.Context, dal.ReadwriteTransaction, *record.Key, []update.Update, ...dal.Precondition) error {
+		return errors.New("simulated user write failure")
+	}
+	require.ErrorContains(t, endMembershipRoutes["archive_contact"](ctx, roleGateMemberContactID), "simulated user write failure")
+	require.NotNil(t, userBriefOf(t, db, roleGateMemberUserID))
 }
 
 // Read errors on the user record surface from every route.
@@ -592,12 +618,7 @@ func TestUserSpaceRolesSync_ReadErrorFailsEachRoute(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, db := newRemoveMemberFixture(t)
 			grantAdminToMember(t, ctx, db)
-			orig := getUserRecord
-			t.Cleanup(func() { getUserRecord = orig })
-			getUserRecord = func(context.Context, dal.ReadSession, dbo4userus.UserEntry) error {
-				return errors.New("simulated user read failure")
-			}
-			require.ErrorContains(t, run(ctx, roleGateMemberContactID), "simulated user read failure")
+			require.ErrorContains(t, run(failUserReads(t, ctx), roleGateMemberContactID), "simulated user read failure")
 		})
 	}
 }

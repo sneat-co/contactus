@@ -7,7 +7,6 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/strongo/slice"
 )
@@ -35,7 +34,7 @@ func validateContactRoleWrite(
 	params *dal4contactus.ContactWorkerParams,
 	roles dto4contactus.SetRolesRequest,
 ) error {
-	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
+	callerBrief, targetIsCaller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
 
 	var callerRoles []const4contactus.SpaceMemberRole
 	if callerBrief != nil {
@@ -44,29 +43,6 @@ func validateContactRoleWrite(
 
 	return facade4invitus.ValidateSpaceMemberRoleWrite(
 		callerRoles, targetIsCaller, roles.Add, roles.Remove)
-}
-
-// callerAuthorityOverContact resolves, for the contact this worker is about to
-// write, the caller's OWN brief in the same space (the thing every role gate in
-// this package reads as authority) and whether the target contact IS the
-// caller's own.
-//
-// Two ways the target can be the caller's own contact: the brief lookup
-// resolves to it, or the contact document is bound to the caller's uid. Both
-// are checked, because a contact whose uid is set but whose brief has drifted
-// must not become a self-elevation loophole.
-//
-// Extracted verbatim from validateContactRoleWrite so validateContactArchive
-// resolves the caller identically. A second, subtly different copy of this
-// resolution is exactly how a gate develops a hole.
-func callerAuthorityOverContact(
-	params *dal4contactus.ContactWorkerParams,
-) (callerBrief *briefs4contactus.ContactBrief, targetIsCaller bool) {
-	callerUserID := params.UserID()
-	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
-	targetIsCaller = (callerContactID != "" && callerContactID == params.Contact.ID) ||
-		(params.Contact.Data.UserID != "" && params.Contact.Data.UserID == callerUserID)
-	return callerBrief, targetIsCaller
 }
 
 func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4contactus.SetRolesRequest) (updatedContactFields []string, err error) {
@@ -108,64 +84,4 @@ func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4con
 	}
 
 	return updatedContactFields, err
-}
-
-// removeContactRoles drops the space-member role from a contact being archived
-// -- from the contact DOCUMENT and from that contact's brief in the contactus
-// space-module record -- and QUEUES both writes. It queues nothing at all when
-// the contact does not hold the role.
-//
-// Every part of that was broken before, and ArchiveContact is its only caller,
-// so archiving any contact carrying "member" failed outright:
-//
-//   - The space-module update was appended straight to
-//     params.SpaceModuleUpdates, which does not mark the record as changed, so
-//     dal4spaceus.applySpaceModuleUpdates rejected the whole transaction with
-//     "space module record should be marked as changed before applying
-//     updates". params.AddSpaceModuleUpdates does both -- and, because it
-//     appends only when there is something to append, it also keeps the
-//     no-roles case out of applySpaceModuleUpdates' "marked changed, nothing
-//     queued" branch, which is a wholesale tx.Set of the record decoded through
-//     dbo4contactus.ContactusSpaceDbo and would erase every extension-owned
-//     field that struct does not model.
-//   - The field path was built as
-//     fmt.Sprintf("contacts.%s.roles.%s", contact.ID, u.FieldName()).
-//     update.ByFieldName splits its argument on ".", and RolesField.RemoveRole
-//     names its update "roles", so this addressed contacts.<id>.roles.roles --
-//     indexing "roles", an ARRAY of strings, as though it were a map.
-//   - The value written was contact.Data.Roles, which nothing here modified, so
-//     even at a legal path it would have written the member role straight back
-//     while leaving the contact document untouched.
-//
-// The new array is written whole at the contacts.<id>.roles leaf. That is the
-// form update_contact.go's updateContactBriefField and
-// with.RolesField.RemoveRole already use, and the only one available:
-// dal-go/record's update package offers DeleteField and no array-remove
-// sentinel, so a read-modify-write of the slice inside the transaction that
-// read it is the whole vocabulary. It is also legal to batch, being a leaf that
-// no other queued path is a prefix of --
-// TestArchiveContact_QueuesOneLegalSpaceModuleUpdateBatch pins that.
-func removeContactRoles(params *dal4contactus.ContactWorkerParams) {
-	contact := params.Contact
-
-	// Queued, not written: dal4contactus.RunContactWorker flushes
-	// params.ContactUpdates through applyContactUpdates after the worker
-	// returns. Same shape as removeSpaceMemberTx, including its
-	// Record.Exists() guard -- benign today (a missing record decodes to a
-	// zero ContactDbo whose nil Roles make RemoveRole queue nothing) but a
-	// latent tx.Update against a non-existent document the moment ContactDbo
-	// gains a default role.
-	if contact.Record.Exists() {
-		params.ContactUpdates = append(params.ContactUpdates,
-			contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
-	}
-
-	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(contact.ID)
-	if contactBrief == nil {
-		return
-	}
-	if len(contactBrief.RemoveRole(const4contactus.SpaceMemberRoleMember)) > 0 {
-		params.AddSpaceModuleUpdates(update.ByFieldPath(
-			contactBriefFieldPath(contact.ID, "roles"), contactBrief.Roles))
-	}
 }
