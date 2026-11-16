@@ -382,7 +382,28 @@ func TestEnsureSpaceMember_EdgeCasesAndErrors(t *testing.T) {
 		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
 		err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "user is already represented by another contact")
+		require.ErrorIs(t, err, facade.ErrBadRequest)
+		require.Contains(t, err.Error(), "a user can be linked only to a single contact in a space")
+	})
+
+	// GetContactBriefByUserID returns ONE map-random match, so a user already
+	// bound to the target AND to another contact was admitted whenever the
+	// target came first. Every other binding counts.
+	t.Run("user bound to the target and to another contact", func(t *testing.T) {
+		for range 64 {
+			params := newMembershipWorkerParams(membershipContactID)
+			contactBrief := &briefs4contactus.ContactBrief{}
+			contactBrief.UserID = "userB"
+			params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+			otherBrief := &briefs4contactus.ContactBrief{}
+			otherBrief.UserID = "userB"
+			params.SpaceModuleEntry.Data.AddContact("other_contact", otherBrief)
+
+			req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+			err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.Contains(t, err.Error(), "a user can be linked only to a single contact in a space")
+		}
 	})
 
 	t.Run("user space brief points to another contact", func(t *testing.T) {

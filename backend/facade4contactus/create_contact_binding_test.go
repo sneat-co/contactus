@@ -5,8 +5,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/stretchr/testify/require"
@@ -51,26 +55,109 @@ func TestCreateContact_RefusesCallerSuppliedBindingOrAuthority(t *testing.T) {
 	}
 }
 
-// What the existing rules allow keeps working: binding a contact to yourself
-// without authority (Sportius creates a user's own contact this way), and a
-// membership manager binding another user's contact (Sportius' staff flow,
-// followed by ensure_space_member) with any role.
+// What the rules allow keeps working: a user with no contact in the Space
+// yet binding one to themselves (create_contact with userCanBeNonSpaceMember,
+// as Sportius' self-join does), and a membership manager binding a contact to
+// a user who has none (Sportius' staff flow, followed by ensure_space_member)
+// with any role.
 func TestCreateContact_AllowsPermittedBinding(t *testing.T) {
-	t.Run("member binds a contact to self", func(t *testing.T) {
-		ctx, _ := newRoleGateFixture(t)
-		contact, err := CreateContact(userCtx(ctx, roleGateMemberUserID), false,
-			createPersonRequest(roleGateMemberUserID, const4contactus.SpaceMemberRoleMember))
+	t.Run("a user with no contact binds one to self", func(t *testing.T) {
+		_, db := newRemoveMemberFixture(t)
+		ctx := withCheckingDB(t, db, true)
+		admitUserWithoutContact(t, db, newcomerUserID)
+		contact, err := CreateContact(userCtx(ctx, newcomerUserID), true,
+			createPersonRequest(newcomerUserID, const4contactus.SpaceMemberRoleMember))
 		require.NoError(t, err)
-		require.Equal(t, roleGateMemberUserID, contact.Data.UserID)
+		require.Equal(t, newcomerUserID, contact.Data.UserID)
+		require.Equal(t, []string{contact.ID}, contactsBoundTo(t, db, newcomerUserID))
 	})
 	t.Run("owner binds a contact to another user with admin", func(t *testing.T) {
-		ctx, _ := newRoleGateFixture(t)
+		ctx, db := newRoleGateFixture(t)
 		contact, err := CreateContact(userCtx(ctx, roleGateOwnerUserID), false,
 			createPersonRequest(member2User, roleAdmin))
 		require.NoError(t, err)
 		require.Equal(t, member2User, contact.Data.UserID)
 		require.Equal(t, []string{roleAdmin}, contact.Data.Roles)
+		require.Equal(t, []string{contact.ID}, contactsBoundTo(t, db, member2User))
 	})
+}
+
+const newcomerUserID = "newcomeruser"
+
+// admitUserWithoutContact puts userID in space.userIDs without any contact:
+// it passes the space gate, and create_contact's userCanBeNonSpaceMember path
+// lets it create its own first contact.
+func admitUserWithoutContact(t *testing.T, db dal.DB, userID string) {
+	t.Helper()
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		space := dbo4spaceus.NewSpaceEntry(testSpaceID)
+		if err := tx.Get(ctx, space.Record); err != nil {
+			return err
+		}
+		return tx.Update(ctx, space.Key, []update.Update{
+			update.ByFieldName("userIDs", append(space.Data.UserIDs, userID)),
+		})
+	}))
+}
+
+// contactsBoundTo lists the contacts whose brief in the contactus module
+// record is bound to userID.
+func contactsBoundTo(t *testing.T, db dal.DB, userID string) (ids []string) {
+	t.Helper()
+	module := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	require.NoError(t, db.Get(context.Background(), module.Record))
+	for id, brief := range module.Data.Contacts {
+		if brief.UserID == userID {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// Owner rule 2026-11-16: "a user can be linked only to a single contact in a
+// space". create_contact refuses a second binding whoever asks -- the user
+// themselves included, a membership manager included -- and writes nothing.
+func TestCreateContact_RefusesSecondBinding(t *testing.T) {
+	cases := map[string]struct {
+		callerUserID            string
+		userCanBeNonSpaceMember bool
+		request                 dto4contactus.CreateContactRequest
+	}{
+		"owner binds a second contact to self":     {roleGateOwnerUserID, false, createPersonRequest(roleGateOwnerUserID, const4contactus.SpaceMemberRoleMember)},
+		"member binds a second contact to self":    {roleGateMemberUserID, false, createPersonRequest(roleGateMemberUserID, const4contactus.SpaceMemberRoleMember)},
+		"member binds a second roleless contact":   {roleGateMemberUserID, true, createPersonRequest(roleGateMemberUserID)},
+		"owner binds a contact to a bound member":  {roleGateOwnerUserID, false, createPersonRequest(roleGateMemberUserID)},
+		"contributor binds a contact to the owner": {member2User, false, createPersonRequest(roleGateOwnerUserID)},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, db := newRemoveMemberFixture(t)
+			seedBoundContact(t, db, member2User, member2Contact,
+				[]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleContributor},
+				[]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleContributor})
+			before := contactsBoundTo(t, db, c.request.Person.UserID)
+			writes := new(int)
+			ctx := facade.WithSneatDB(context.Background(), writeCountingDB{DB: db, writes: writes})
+			_, err := CreateContact(userCtx(ctx, c.callerUserID), c.userCanBeNonSpaceMember, c.request)
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.ErrorContains(t, err, "a user can be linked only to a single contact in a space")
+			require.Zero(t, *writes)
+			require.ElementsMatch(t, before, contactsBoundTo(t, db, c.request.Person.UserID))
+		})
+	}
+}
+
+// Carbon review B1 (round 2): an admin binding a new contact to their OWN uid
+// is writing roles onto their own contact, so the self-elevation rule applies:
+// owner is refused as it is on update_contact.
+func TestCreateContact_SelfBoundContactIsTheCallersOwn(t *testing.T) {
+	_, db := newRemoveMemberFixture(t)
+	seedBoundContact(t, db, member2User, member2Contact, memberAdmin, memberAdmin)
+	ctx := facade.WithSneatDB(context.Background(), db)
+	_, err := CreateContact(userCtx(ctx, member2User), false,
+		createPersonRequest(member2User, const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleOwner))
+	require.ErrorIs(t, err, facade4invitus.ErrCannotElevateOwnContact)
+	require.Equal(t, []string{member2Contact}, contactsBoundTo(t, db, member2User))
 }
 
 // The concrete harm of the unchecked copy, after this PR's sync. A plain

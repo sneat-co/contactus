@@ -111,8 +111,9 @@ func CreateContactTx(
 	// ordinary member could mint a fresh contact carrying "owner" and then
 	// claim an invite onto it. Same shared policy, same table, no second copy.
 	//
-	// targetIsCaller is false by construction: this contact does not exist yet,
-	// so it cannot already be the caller's own.
+	// The new contact is the caller's own when it is bound to the caller's
+	// uid, so the self-elevation rule applies to it exactly as it does on
+	// update_contact (targetIsCaller).
 	var callerRoles []const4contactus.SpaceMemberRole
 	if userContactBrief != nil {
 		callerRoles = userContactBrief.Roles
@@ -126,19 +127,24 @@ func CreateContactTx(
 	// the caller carrying owner made them owner in a random share of
 	// requests, and one bound to the owner disarmed the owner the same way.
 	// So a contact may be bound only to the caller, or by a membership
-	// manager (the authority ensure_space_member then requires anyway).
+	// manager (the authority ensure_space_member then requires anyway), and
+	// only to a user no other contact of the Space is bound to -- the caller
+	// included (refuseSecondUserBinding).
 	var personRoles []string
 	var bindUserID string
 	if request.Person != nil {
 		personRoles, bindUserID = request.Person.Roles, request.Person.UserID
 	}
 	if err = facade4invitus.ValidateSpaceMemberRoleWrite(
-		callerRoles, false, append(slices.Clone(request.Roles), personRoles...), nil); err != nil {
+		callerRoles, bindUserID != "" && bindUserID == userID, append(slices.Clone(request.Roles), personRoles...), nil); err != nil {
 		return contact, err
 	}
 	if bindUserID != "" && bindUserID != userID && !canManageMembership(userContactBrief) {
 		return contact, fmt.Errorf("%w: only a space membership manager may create a contact bound to another user",
 			facade.ErrForbidden)
+	}
+	if err = refuseSecondUserBinding(params.SpaceModuleEntry.Data, "", bindUserID); err != nil {
+		return contact, err
 	}
 	if len(request.Accounts) > 0 {
 		spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)

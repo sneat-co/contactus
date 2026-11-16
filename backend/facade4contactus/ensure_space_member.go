@@ -131,9 +131,8 @@ func ensureSpaceMemberTx(
 	if contactBrief.UserID != "" && contactBrief.UserID != request.UserID {
 		return fmt.Errorf("%w: contact brief is already bound to another user", facade.ErrBadRequest)
 	}
-	if existingContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(request.UserID); existingContactID != "" &&
-		existingContactID != request.ContactID {
-		return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
+	if err := refuseSecondUserBinding(params.SpaceModuleEntry.Data, request.ContactID, request.UserID); err != nil {
+		return err
 	}
 
 	updateContactUserBinding(params, contactBrief, request.UserID)
