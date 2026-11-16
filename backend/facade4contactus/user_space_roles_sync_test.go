@@ -575,9 +575,11 @@ func TestRevokeSpaceAccess(t *testing.T) {
 // Read errors on the user record surface from every route.
 func TestUserSpaceRolesSync_ReadErrorFailsEachRoute(t *testing.T) {
 	routes := map[string]func(ctx context.Context, contactID string) error{
+		// Carbon review minor 6: this used to GRANT admin under the name
+		// "demote". The member is made admin first, below, and this removes it.
 		"demote": func(ctx context.Context, contactID string) error {
 			_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
-				setRolesRequest(contactID, []string{roleAdmin}, nil))
+				setRolesRequest(contactID, nil, []string{roleAdmin}))
 			return err
 		},
 	}
@@ -586,7 +588,8 @@ func TestUserSpaceRolesSync_ReadErrorFailsEachRoute(t *testing.T) {
 	}
 	for name, run := range routes {
 		t.Run(name, func(t *testing.T) {
-			ctx, _ := newRemoveMemberFixture(t)
+			ctx, db := newRemoveMemberFixture(t)
+			grantAdminToMember(t, ctx, db)
 			orig := getUserRecord
 			t.Cleanup(func() { getUserRecord = orig })
 			getUserRecord = func(context.Context, dal.ReadSession, dbo4userus.UserEntry) error {

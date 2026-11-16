@@ -50,9 +50,10 @@ func removeSpaceMemberTx(
 	// to the space"), so any authenticated member could evict any other member,
 	// the owner included.
 	//
-	// SELF-REMOVAL IS ALLOWED and is the point of the self branch here: unlike
-	// self-archive, removing your own contact really does end your membership,
-	// so this is the "leave the space" action. See authorizeMembershipChange.
+	// SELF-REMOVAL IS ALLOWED and is the point of the self branch here:
+	// removing your own contact ends your membership, so this is the "leave
+	// the space" action (as self-archive now is too). See
+	// authorizeMembershipChange.
 	if err = authorizeMembershipChange(params); err != nil {
 		return err
 	}

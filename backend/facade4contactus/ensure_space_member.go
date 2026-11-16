@@ -213,18 +213,18 @@ func errSpaceMembershipManagementRequired() error {
 }
 
 // authorizeMembershipChange is the shared gate for every route that REVOKES a
-// contact's space membership: archive_contact (drops the member label) and
-// remove_space_member (drops the label AND the access).
+// contact's space membership: remove_space_member and archive_contact, and --
+// per contact whose bound user loses access -- update_contact (excluded,
+// ex-member, no role left), delete_contact and set_contacts_status
+// archived/deleted, cascades included (syncUserSpaceRoles,
+// endContactMemberships).
 //
 // Either you manage membership in this space, or the contact is your own. The
 // caller is resolved through callerAuthorityOverContact, the same helper
 // validateContactRoleWrite uses, so no surface can develop its own subtly
-// different idea of who the caller is.
-//
-// The two callers wrap this rather than inlining it because the SELF branch
-// means different things to each -- self-archive drops a label and leaves
-// access untouched, self-removal is genuinely "leave the space" -- and each
-// wrapper documents its own. The rule itself must stay single.
+// different idea of who the caller is. On every route the self branch is
+// "leave the space": it only ever revokes the caller's own access. The rule
+// itself must stay single.
 func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error {
 	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
 	if targetIsCaller || canManageMembership(callerBrief) {

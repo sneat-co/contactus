@@ -74,14 +74,17 @@ func archiveContactTxWorker(
 //   - A caller with no brief in this space resolves to a nil callerBrief, which
 //     canManageMembership rejects. The gate fails closed.
 //
-// SELF-ARCHIVE IS ALLOWED (targetIsCaller). A member dropping their OWN
-// membership label is the one legitimate self-service use of this endpoint; it
-// can only reduce the caller's own standing, and it matches the targetIsCaller
-// exemption validateContactRoleWrite already grants for the same reason. Note
-// the caveat that makes this safe rather than generous: archiving does NOT
-// touch space.Data.UserIDs, so it is not "leave the space" -- access is
-// unchanged either way. Both paths resolve the caller through the single
-// callerAuthorityOverContact helper, so the two gates cannot drift apart.
+// SELF-ARCHIVE IS ALLOWED (targetIsCaller). Archiving a contact bound to a
+// user ends that user's membership: the space is dropped from their user
+// record and they leave space.Data.UserIDs, exactly as remove_space_member
+// does (syncUserSpaceRoles -> revokeSpaceAccess). So self-archive IS "leave
+// the space", and access does not come back if the contact is reactivated
+// (re-admission goes through an invite). The exemption is safe for the same
+// reason self-removal is: it can only ever revoke the caller's OWN access, and
+// it matches the targetIsCaller exemption validateContactRoleWrite grants.
+// Archiving the space's last user is refused (refuseEmptyingSpace). Both paths
+// resolve the caller through the single callerAuthorityOverContact helper, so
+// the two gates cannot drift apart.
 func validateContactArchive(params *dal4contactus.ContactWorkerParams) error {
 	return authorizeMembershipChange(params)
 }
