@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -194,6 +195,57 @@ func dropAuthorityRoles(params *dal4contactus.ContactWorkerParams) {
 			update.ByFieldPath(contactBriefFieldPath(params.Contact.ID, "roles"), roles))
 		params.SpaceModuleEntry.Record.MarkAsChanged()
 	}
+}
+
+// rolesAfterMembershipEnd is the one rule for the contact DOCUMENT of a
+// membership that ended on a route that deletes its brief but keeps the
+// document: remove_space_member, delete_contact (a soft delete: status
+// "deleted") and set_contacts_status archived/deleted. It returns the roles
+// the document keeps -- all but the authority-conferring ones -- and whether
+// any were dropped.
+//
+// Those routes used to leave the roles on the document. Reactivating the
+// contact (set_contacts_status active) or editing it (update_contact rebuilds a
+// missing brief from the document) then put back a brief bound to the
+// ex-member holding, say, admin: the state facade4invitus reads at claim time,
+// so an elevated invite they had created became claimable again. Only a
+// document bound to a user is touched: the rebuilt brief copies the document's
+// userID with its roles, and without a binding there is no inviter for the
+// claim check to resolve.
+func rolesAfterMembershipEnd(contact *dbo4contactus.ContactDbo) (roles []string, strip bool) {
+	if contact.UserID == "" {
+		return nil, false
+	}
+	roles = withoutAuthorityRoles(contact.Roles)
+	return roles, len(roles) != len(contact.Roles)
+}
+
+// updateContactsEndingMembership writes updates to every one of contacts, as
+// delete_contact and set_contacts_status archived/deleted do with one
+// tx.UpdateMulti, and in the same write strips the authority-conferring roles
+// of each one rolesAfterMembershipEnd says to strip. A stripped contact gets
+// its own tx.Update (its roles differ), so every document is still written
+// once, and roles is disjoint from every field path in updates. It only
+// writes.
+func updateContactsEndingMembership(
+	ctx context.Context, tx dal.ReadwriteTransaction, contacts []dal4contactus.ContactEntry, updates []update.Update,
+) error {
+	plain := make([]*record.Key, 0, len(contacts))
+	for _, contact := range contacts {
+		roles, strip := rolesAfterMembershipEnd(contact.Data)
+		if !strip {
+			plain = append(plain, contact.Key)
+			continue
+		}
+		contact.Data.Roles = roles
+		if err := tx.Update(ctx, contact.Key, append(slices.Clone(updates), update.ByFieldName("roles", roles))); err != nil {
+			return err
+		}
+	}
+	if len(plain) == 0 {
+		return nil
+	}
+	return tx.UpdateMulti(ctx, plain, updates)
 }
 
 // withoutAuthorityRoles returns a new slice of roles minus every

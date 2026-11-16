@@ -371,14 +371,12 @@ func TestEndMembership_LeavesNoAuthorityBehind(t *testing.T) {
 			requireMemberLostSpace(t, db)
 			requireNoBoundAuthority(t, db, roleGateMemberUserID)
 			after := readRoleGateContact(t, db, roleGateMemberContactID).Data.ContactBase
-			if after.Status == dbmodels.StatusActive {
-				// The routes that keep the contact and its brief strip the
-				// roles from the document too (dropAuthorityRoles). The
-				// delete/status routes remove the brief, as
-				// remove_space_member does, and leave the document's roles.
-				require.False(t, facade4invitus.HasSpaceManagementAuthority(after.Roles),
-					"the contact document keeps no authority either: %v", after.Roles)
-			}
+			// Every route strips the roles from the surviving document too:
+			// the routes that keep the brief through dropAuthorityRoles, the
+			// delete/status routes, which remove the brief, through
+			// rolesAfterMembershipEnd.
+			require.False(t, facade4invitus.HasSpaceManagementAuthority(after.Roles),
+				"the contact document keeps no authority either: %v", after.Roles)
 			require.NotEqual(t, before.MembershipGeneration, after.MembershipGeneration, "membership epoch rotates")
 			require.NotEqual(t, before.BindingGeneration, after.BindingGeneration, "binding epoch rotates")
 			event, err := eventdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1,
@@ -568,4 +566,85 @@ func TestDropAuthorityRoles_ContactWithoutBrief(t *testing.T) {
 	require.Len(t, params.ContactUpdates, 1, "re-queued, not queued twice")
 	require.Equal(t, params.Contact.Data.Roles, params.ContactUpdates[0].Value())
 	require.Empty(t, params.SpaceModuleUpdates)
+}
+
+// Reactivation gap: delete_contact, set_contacts_status archived/deleted and
+// remove_space_member delete the brief but kept the authority-conferring roles
+// on the contact DOCUMENT, which stays (delete_contact is a soft delete: it sets
+// status "deleted"). Reactivating the contact (set_contacts_status active) or
+// editing it (update_contact rebuilds a missing brief from the document) then
+// put back a brief bound to the ex-admin holding admin -- the state the
+// invite-claim re-check reads, so an elevated invite they created earlier
+// became claimable again. Access itself must still not come back.
+func TestEndMembership_ReactivationRestoresNoAuthority(t *testing.T) {
+	ends := map[string]func(ctx context.Context, contactID string) error{
+		"delete_contact":               endMembershipRoutes["delete_contact"],
+		"set_contacts_status archived": endMembershipRoutes["set_contacts_status archived"],
+		"set_contacts_status deleted":  endMembershipRoutes["set_contacts_status deleted"],
+		"remove_space_member": func(ctx context.Context, contactID string) error {
+			return RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), removeMemberRequest(contactID))
+		},
+	}
+	thens := map[string]func(ctx context.Context, contactID string) error{
+		"reactivate": func(ctx context.Context, contactID string) error {
+			return SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(contactID, dbmodels.StatusActive))
+		},
+		"edit": func(ctx context.Context, contactID string) error {
+			req := setRolesRequest(contactID, nil, nil)
+			req.Roles = nil
+			req.Names = &person.NameFields{FirstName: "Renamed"}
+			_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID), req)
+			return err
+		},
+	}
+	for endName, end := range ends {
+		for thenName, then := range thens {
+			t.Run(endName+" then "+thenName, func(t *testing.T) {
+				ctx, db := newRemoveMemberFixture(t)
+				grantAdminToMember(t, ctx, db)
+				ctx = withCheckingDB(t, db, false)
+
+				require.NoError(t, end(ctx, roleGateMemberContactID))
+				contact := readRoleGateContact(t, db, roleGateMemberContactID)
+				require.False(t, facade4invitus.HasSpaceManagementAuthority(contact.Data.Roles),
+					"the surviving contact document keeps no authority: %v", contact.Data.Roles)
+
+				require.NoError(t, then(ctx, roleGateMemberContactID))
+				requireNoBoundAuthority(t, db, roleGateMemberUserID)
+				contact = readRoleGateContact(t, db, roleGateMemberContactID)
+				require.False(t, facade4invitus.HasSpaceManagementAuthority(contact.Data.Roles),
+					"the contact document keeps no authority: %v", contact.Data.Roles)
+				require.Nil(t, userBriefOf(t, db, roleGateMemberUserID), "access does not come back")
+				require.NotContains(t, readSpaceUserIDs(t, db), roleGateMemberUserID)
+			})
+		}
+	}
+}
+
+// A failed write of a stripped contact is returned, and no other contact is
+// written after it.
+func TestUpdateContactsEndingMembership_UpdateFails(t *testing.T) {
+	contact := dal4contactus.NewContactEntry(testSpaceID, roleGateMemberContactID)
+	contact.Data.UserID = roleGateMemberUserID
+	contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember, roleAdmin}
+	err := updateContactsEndingMembership(context.Background(), mockFailUpdateTx{}, []dal4contactus.ContactEntry{contact},
+		[]update.Update{update.ByFieldName("status", dbmodels.StatusDeleted)})
+	require.ErrorContains(t, err, "tx update failed")
+}
+
+// Only a document bound to a user is stripped: an unbound contact's roles
+// name no inviter the claim check could resolve.
+func TestRolesAfterMembershipEnd(t *testing.T) {
+	contact := dal4contactus.NewContactEntry(testSpaceID, roleGateMemberContactID)
+	contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember, roleAdmin}
+	_, strip := rolesAfterMembershipEnd(contact.Data)
+	require.False(t, strip, "unbound")
+	contact.Data.UserID = roleGateMemberUserID
+	roles, strip := rolesAfterMembershipEnd(contact.Data)
+	require.True(t, strip)
+	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, roles)
+	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember, roleAdmin}, contact.Data.Roles, "input untouched")
+	contact.Data.Roles = roles
+	_, strip = rolesAfterMembershipEnd(contact.Data)
+	require.False(t, strip, "nothing left to strip")
 }

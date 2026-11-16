@@ -148,11 +148,23 @@ func applyContactsStatusChange(
 	if len(contactKeys) > 0 {
 		epochs := new(briefs4contactus.ContactBase)
 		epochs.RotateAuthorityGenerations()
-		if err = tx.UpdateMulti(ctx, contactKeys, []update.Update{
+		updates := []update.Update{
 			update.ByFieldName("status", status),
 			update.ByFieldName("membershipGeneration", epochs.MembershipGeneration),
 			update.ByFieldName("bindingGeneration", epochs.BindingGeneration),
-		}); err != nil {
+		}
+		if status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted {
+			// Membership ends and the documents survive, so they keep no
+			// authority role (rolesAfterMembershipEnd).
+			ending := make([]dal4contactus.ContactEntry, 0, len(changedContacts))
+			for _, changed := range changedContacts {
+				ending = append(ending, changed.contact)
+			}
+			err = updateContactsEndingMembership(ctx, tx, ending, updates)
+		} else {
+			err = tx.UpdateMulti(ctx, contactKeys, updates)
+		}
+		if err != nil {
 			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
 		}
 		for _, changed := range changedContacts {

@@ -65,6 +65,13 @@ func removeSpaceMemberTx(
 
 	if params.Contact.Record.Exists() {
 		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
+		// The brief goes, the document stays: it keeps no authority role
+		// either, or a later reactivation or edit rebuilds an elevated brief
+		// bound to the ex-member (rolesAfterMembershipEnd).
+		if roles, strip := rolesAfterMembershipEnd(params.Contact.Data); strip {
+			params.Contact.Data.Roles = roles
+			params.ContactUpdates = requeueUpdate(params.ContactUpdates, update.ByFieldName("roles", roles))
+		}
 	}
 
 	memberUserID, membersCount := removeContactBrief(params)

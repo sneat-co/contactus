@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
-	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
@@ -61,7 +60,6 @@ func deleteContactTxWorker(
 		before  contract4contactus.ContactAuthorityState
 	}
 	changedContacts := make([]deletedContactChange, 0, len(subContacts)+1)
-	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
 	uniqueContacts := make([]dal4contactus.ContactEntry, 0, len(subContacts)+1)
 	seen := make(map[string]bool, len(subContacts)+1)
 	for _, candidate := range append(subContacts, contact) {
@@ -77,7 +75,6 @@ func deleteContactTxWorker(
 			contact: candidate,
 			before:  dal4contactus.NewContactAuthorityState(candidate.Data.ContactBase),
 		})
-		contactKeysToDelete = append(contactKeysToDelete, candidate.Key)
 	}
 	// Every user read happens before the first write below (Firestore
 	// transactions refuse a read after a write). Deleting a member contact ends
@@ -107,7 +104,9 @@ func deleteContactTxWorker(
 	epochs := new(briefs4contactus.ContactBase)
 	epochs.RotateAuthorityGenerations()
 	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted), update.ByFieldName("membershipGeneration", epochs.MembershipGeneration), update.ByFieldName("bindingGeneration", epochs.BindingGeneration)}
-	if err = tx.UpdateMulti(ctx, contactKeysToDelete, contactsUpdates); err != nil {
+	// The documents survive (soft delete), so they keep no authority role
+	// (rolesAfterMembershipEnd).
+	if err = updateContactsEndingMembership(ctx, tx, contactsToDelete, contactsUpdates); err != nil {
 		return fmt.Errorf("failed to set contacts status to %v: %w", contactsUpdates[0].Value(), err)
 	}
 	for _, changed := range changedContacts {
