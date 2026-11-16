@@ -537,3 +537,35 @@ func TestEndMembership_CascadeAndBulkRefuseToEmptyTheSpace(t *testing.T) {
 		})
 	}
 }
+
+// A contact reachable twice in a delete cascade (a "diamond": the parent's
+// child is also its grandchild) is deleted, and its brief removed, once: the
+// checking DB fails on a duplicate field path.
+func TestDeleteContact_DiamondCascadeHandlesEachContactOnce(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	seedBoundContact(t, db, childUser1, childContact1, memberAdmin, memberAdmin)
+	seedBoundContact(t, db, childUser2, childContact2, memberAdmin, memberAdmin)
+	relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), childContact1, childContact2)
+	relateAsChildren(t, db, childContact1, string(testSpaceID), childContact2)
+	ctx = withCheckingDB(t, db, false)
+
+	require.NoError(t, DeleteContact(userCtx(ctx, roleGateOwnerUserID), archiveRequest(roleGateOtherContactID)))
+	for _, userID := range []string{childUser1, childUser2} {
+		require.Nil(t, userBriefOf(t, db, userID))
+	}
+	require.Equal(t, dbmodels.StatusDeleted, readRoleGateContact(t, db, childContact2).Data.Status)
+}
+
+// dropAuthorityRoles on a contact that has no brief in the module record
+// (drift) strips the document and queues nothing for the module.
+func TestDropAuthorityRoles_ContactWithoutBrief(t *testing.T) {
+	params := dal4contactus.NewContactWorkerParams(
+		dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID), "nobrief")
+	params.Contact.Data.Roles = []string{const4contactus.SpaceMemberRoleMember, roleAdmin, const4contactus.SpaceMemberRoleExcluded}
+	params.ContactUpdates = []update.Update{update.ByFieldName("roles", params.Contact.Data.Roles)}
+	dropAuthorityRoles(params)
+	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleExcluded}, params.Contact.Data.Roles)
+	require.Len(t, params.ContactUpdates, 1, "re-queued, not queued twice")
+	require.Equal(t, params.Contact.Data.Roles, params.ContactUpdates[0].Value())
+	require.Empty(t, params.SpaceModuleUpdates)
+}
