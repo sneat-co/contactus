@@ -62,21 +62,14 @@ func deleteContactTxWorker(
 	}
 	changedContacts := make([]deletedContactChange, 0, len(subContacts)+1)
 	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
+	uniqueContacts := make([]dal4contactus.ContactEntry, 0, len(subContacts)+1)
 	seen := make(map[string]bool, len(subContacts)+1)
 	for _, candidate := range append(subContacts, contact) {
 		if seen[candidate.ID] {
 			continue // a contact reachable twice in the cascade is handled once
 		}
 		seen[candidate.ID] = true
-		// Every deleted contact leaves the contactus module record, children
-		// included, as set_contacts_status does for its cascade: a child's
-		// brief left behind kept its userID binding and its roles, which
-		// facade4invitus reads as the inviter's authority (Carbon review B3).
-		// AddSpaceModuleUpdates both records the update and marks the space
-		// module record as changed, which applySpaceModuleUpdates requires
-		// before it will persist the update (a raw append to
-		// SpaceModuleUpdates fails that guard).
-		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(candidate.ID))
+		uniqueContacts = append(uniqueContacts, candidate)
 		if candidate.Data.Status == dbmodels.StatusDeleted {
 			continue
 		}
@@ -86,18 +79,30 @@ func deleteContactTxWorker(
 		})
 		contactKeysToDelete = append(contactKeysToDelete, candidate.Key)
 	}
-	if len(changedContacts) == 0 {
-		return nil
-	}
 	// Every user read happens before the first write below (Firestore
 	// transactions refuse a read after a write). Deleting a member contact ends
 	// that membership exactly as remove_space_member does (sneat-go#1399 B3).
+	// It runs BEFORE the briefs leave the in-memory module record below: the
+	// authorisation resolves the caller through their own brief there.
 	contactsToDelete := make([]dal4contactus.ContactEntry, 0, len(changedContacts))
 	for _, changed := range changedContacts {
 		contactsToDelete = append(contactsToDelete, changed.contact)
 	}
 	if err = endContactMemberships(ctx, tx, params, contactsToDelete); err != nil {
 		return err
+	}
+	// Every contact of the cascade leaves the contactus module record,
+	// children included, as set_contacts_status does for its cascade: a
+	// child's brief left behind kept its userID binding and its roles, which
+	// facade4invitus reads as the inviter's authority (Carbon review B3).
+	// AddSpaceModuleUpdates both records the update and marks the space module
+	// record as changed, which applySpaceModuleUpdates requires before it will
+	// persist the update (a raw append to SpaceModuleUpdates fails that guard).
+	for _, c := range uniqueContacts {
+		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(c.ID))
+	}
+	if len(changedContacts) == 0 {
+		return nil
 	}
 	epochs := new(briefs4contactus.ContactBase)
 	epochs.RotateAuthorityGenerations()

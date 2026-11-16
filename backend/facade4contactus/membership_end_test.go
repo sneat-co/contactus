@@ -486,3 +486,54 @@ func TestEnsureSpaceMember_UserRolesFollowTheContact(t *testing.T) {
 		})
 	}
 }
+
+// Carbon review minor 6: update_contact ending a membership by leaving NO
+// role, through the route. A user admitted by an "admin" invite holds [admin]
+// and no "member"; removing admin leaves nothing.
+func TestUpdateContact_NoRoleLeftEndsMembership(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	seedBoundContact(t, db, member2User, member2Contact, []string{roleAdmin}, []string{roleAdmin})
+	ctx = withCheckingDB(t, db, true)
+	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+		setRolesRequest(member2Contact, nil, []string{roleAdmin}))
+	require.NoError(t, err)
+	require.Nil(t, userBriefOf(t, db, member2User))
+	require.NoError(t, readUserRecord(t, db, member2User).Data.Validate())
+	require.NotContains(t, readSpaceUserIDs(t, db), member2User)
+	require.NotContains(t, readContactusModuleUserIDs(t, db), member2User)
+}
+
+// Carbon review minor 6: a cascade or a multi-contact request that would
+// remove every remaining user is refused as a whole, and nothing is written.
+func TestEndMembership_CascadeAndBulkRefuseToEmptyTheSpace(t *testing.T) {
+	both := []string{roleGateOwnerContactID, roleGateMemberContactID}
+	cases := map[string]func(ctx context.Context, db dal.DB) error{
+		"delete_contact cascade": func(ctx context.Context, db dal.DB) error {
+			relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), both...)
+			return DeleteContact(userCtx(ctx, roleGateOwnerUserID), archiveRequest(roleGateOtherContactID))
+		},
+		"set_contacts_status cascade": func(ctx context.Context, db dal.DB) error {
+			relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), both...)
+			return SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(roleGateOtherContactID, dbmodels.StatusArchived))
+		},
+		"set_contacts_status two contacts": func(ctx context.Context, _ dal.DB) error {
+			request := statusRequest(roleGateOwnerContactID, dbmodels.StatusDeleted)
+			request.ContactIDs = both
+			return SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), request)
+		},
+	}
+	for name, run := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, db := newRemoveMemberFixture(t)
+			writes := new(int)
+			ctx := facade.WithSneatDB(context.Background(), writeCountingDB{DB: db, writes: writes})
+			err := run(ctx, db)
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.ErrorContains(t, err, "the last member cannot leave the space")
+			require.Zero(t, *writes)
+			require.ElementsMatch(t, []string{roleGateOwnerUserID, roleGateMemberUserID}, readSpaceUserIDs(t, db))
+			require.NotNil(t, userBriefOf(t, db, roleGateOwnerUserID))
+			require.NotNil(t, userBriefOf(t, db, roleGateMemberUserID))
+		})
+	}
+}
