@@ -64,9 +64,9 @@ func (b Binding) NamesAnotherUser(userID string) bool {
 }
 
 // ContactIDsBoundToUser returns the ids of every brief bound to userID,
-// LEAST authority first, then by id: the same order facade4invitus resolves a
-// caller in. There is at most one outside old data. An empty userID matches
-// nothing. It returns ids only, never a brief.
+// LEAST authority first, then by id. Ended membership and non-membership
+// take precedence over authority rank. There is at most one outside old data.
+// An empty userID matches nothing. It returns ids only, never a brief.
 func ContactIDsBoundToUser(module *dbo4contactus.ContactusSpaceDbo, userID string) []string {
 	if userID == "" {
 		return nil
@@ -81,10 +81,8 @@ func ContactIDsBoundToUser(module *dbo4contactus.ContactusSpaceDbo, userID strin
 	return ids
 }
 
-// sortLeastAuthorityFirst sorts the ids of briefs in module least authority
-// first (no elevated role before one, no management authority before it, by
-// authorityRoles, so a brief holding excluded or ex-member comes first), then
-// by id.
+// sortLeastAuthorityFirst orders ended membership first, then non-membership,
+// then no elevated role, then no management authority, and finally contact ID.
 func sortLeastAuthorityFirst(module *dbo4contactus.ContactusSpaceDbo, ids []string) {
 	slices.SortFunc(ids, func(a, b string) int {
 		// Revocation and membership eligibility outrank alphabetical ties.
