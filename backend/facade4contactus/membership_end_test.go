@@ -10,11 +10,14 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
+	eventdal "github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
@@ -122,7 +125,14 @@ func TestCascade_EndsMembershipOfEveryBoundChild(t *testing.T) {
 				require.NoError(t, readUserRecord(t, db, userID).Data.Validate())
 				require.NotContains(t, readSpaceUserIDs(t, db), userID)
 				require.NotContains(t, readContactusModuleUserIDs(t, db), userID)
+				requireNoBoundAuthority(t, db, userID)
 			}
+			// Carbon review B3: the children's briefs leave the module record
+			// too, not only the parent's.
+			module := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+			require.NoError(t, db.Get(context.Background(), module.Record))
+			require.NotContains(t, module.Data.Contacts, childContact1)
+			require.NotContains(t, module.Data.Contacts, childContact2)
 			require.ElementsMatch(t, []string{roleGateOwnerUserID, roleGateMemberUserID}, readSpaceUserIDs(t, db))
 		})
 	}
@@ -316,4 +326,87 @@ func TestEndMembership_MemberMayEndOwnMembership(t *testing.T) {
 			requireMemberLostSpace(t, db)
 		})
 	}
+}
+
+// requireNoBoundAuthority asserts the contactus module record gives userID no
+// authority: no brief bound to userID holds an authority-conferring role.
+//
+// This is the state facade4invitus reads when it re-checks an elevated invite
+// at claim time (validateClaimedMemberRoleStillGrantable, in
+// sneat-core-modules): it resolves the inviter's uid to the briefs bound to it
+// in this record and refuses unless that brief still holds owner, admin or
+// creator. The claim itself lives in sneat-core-modules and needs invite
+// records this repository does not create, so the test pins its input: with
+// no bound brief, or none elevated, the ex-admin's earlier owner/admin invite
+// is refused.
+func requireNoBoundAuthority(t *testing.T, db dal.DB, userID string) {
+	t.Helper()
+	module := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	require.NoError(t, db.Get(context.Background(), module.Record))
+	for id, brief := range module.Data.Contacts {
+		if brief.UserID != userID {
+			continue
+		}
+		require.False(t, facade4invitus.HasSpaceManagementAuthority(brief.Roles),
+			"brief %s is still bound to %s with authority %v", id, userID, brief.Roles)
+		require.False(t, facade4invitus.HasElevatedSpaceMemberRole(brief.Roles))
+	}
+}
+
+// Carbon review B3: once an ex-admin's membership ends, on any route, the
+// module record keeps no elevated brief bound to them, the contact keeps no
+// authority-conferring role, the authority epoch has rotated and its event
+// was written.
+func TestEndMembership_LeavesNoAuthorityBehind(t *testing.T) {
+	for name, run := range endMembershipRoutes {
+		t.Run(name, func(t *testing.T) {
+			ctx, db := newRemoveMemberFixture(t)
+			grantAdminToMember(t, ctx, db)
+			before := readRoleGateContact(t, db, roleGateMemberContactID).Data.ContactBase
+			ctx = withCheckingDB(t, db, false)
+
+			require.NoError(t, run(ctx, roleGateMemberContactID))
+
+			requireMemberLostSpace(t, db)
+			requireNoBoundAuthority(t, db, roleGateMemberUserID)
+			after := readRoleGateContact(t, db, roleGateMemberContactID).Data.ContactBase
+			if after.Status == dbmodels.StatusActive {
+				// The routes that keep the contact and its brief strip the
+				// roles from the document too (dropAuthorityRoles). The
+				// delete/status routes remove the brief, as
+				// remove_space_member does, and leave the document's roles.
+				require.False(t, facade4invitus.HasSpaceManagementAuthority(after.Roles),
+					"the contact document keeps no authority either: %v", after.Roles)
+			}
+			require.NotEqual(t, before.MembershipGeneration, after.MembershipGeneration, "membership epoch rotates")
+			require.NotEqual(t, before.BindingGeneration, after.BindingGeneration, "binding epoch rotates")
+			event, err := eventdal.NewAuthorityEventRecord(contract4contactus.ContactAuthorityEvent{V: 1,
+				SpaceID: string(testSpaceID), ContactID: roleGateMemberContactID, UserID: after.UserID,
+				MembershipGeneration: after.MembershipGeneration, BindingGeneration: after.BindingGeneration,
+				Status: string(after.Status), Member: slices.Contains(after.Roles, const4contactus.SpaceMemberRoleMember),
+				ObservedAt: time.Now().UTC()})
+			require.NoError(t, err)
+			require.NoError(t, db.Get(context.Background(), event), "the authority event of the new epoch exists")
+		})
+	}
+}
+
+// Carbon review B3: a contact that kept its brief after an earlier exclusion
+// must not get its authority back on the next edit: update_contact rebuilds a
+// missing brief from the contact DOCUMENT, so the roles are stripped there
+// too.
+func TestEndMembership_LaterEditRestoresNoAuthority(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	grantAdminToMember(t, ctx, db)
+	require.NoError(t, endMembershipRoutes["exclude"](ctx, roleGateMemberContactID))
+	req := setRolesRequest(roleGateMemberContactID, nil, nil)
+	req.Roles = nil
+	req.Names = &person.NameFields{FirstName: "Renamed"}
+	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID), req)
+	require.NoError(t, err)
+	_, _, _, err = UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+		setRolesRequest(roleGateMemberContactID, nil, []string{const4contactus.SpaceMemberRoleExcluded}))
+	require.NoError(t, err)
+	requireNoBoundAuthority(t, db, roleGateMemberUserID)
+	require.Nil(t, userBriefOf(t, db, roleGateMemberUserID), "removing excluded does not restore access")
 }

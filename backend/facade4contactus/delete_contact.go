@@ -47,11 +47,6 @@ func deleteContactTxWorker(
 		return fmt.Errorf("failed to get related contacts: %w", err)
 	}
 
-	// AddSpaceModuleUpdates both records the update and marks the space module
-	// record as changed, which applySpaceModuleUpdates requires before it will
-	// persist the update (a raw append to SpaceModuleUpdates fails that guard).
-	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactID))
-
 	if err := params.Space.Data.Validate(); err != nil {
 		return err
 	}
@@ -67,7 +62,21 @@ func deleteContactTxWorker(
 	}
 	changedContacts := make([]deletedContactChange, 0, len(subContacts)+1)
 	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
+	seen := make(map[string]bool, len(subContacts)+1)
 	for _, candidate := range append(subContacts, contact) {
+		if seen[candidate.ID] {
+			continue // a contact reachable twice in the cascade is handled once
+		}
+		seen[candidate.ID] = true
+		// Every deleted contact leaves the contactus module record, children
+		// included, as set_contacts_status does for its cascade: a child's
+		// brief left behind kept its userID binding and its roles, which
+		// facade4invitus reads as the inviter's authority (Carbon review B3).
+		// AddSpaceModuleUpdates both records the update and marks the space
+		// module record as changed, which applySpaceModuleUpdates requires
+		// before it will persist the update (a raw append to
+		// SpaceModuleUpdates fails that guard).
+		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(candidate.ID))
 		if candidate.Data.Status == dbmodels.StatusDeleted {
 			continue
 		}

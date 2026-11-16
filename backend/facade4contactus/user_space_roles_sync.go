@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
@@ -101,7 +102,16 @@ func syncUserSpaceRoles(
 		if err = authorizeMembershipChange(params); err != nil {
 			return err
 		}
-		return revokeSpaceAccess(ctx, tx, params.ContactusSpaceWorkerParams, user)
+		if err = revokeSpaceAccess(ctx, tx, params.ContactusSpaceWorkerParams, user); err != nil {
+			return err
+		}
+		// The user's ACCESS has ended, so the authority epoch rotates and the
+		// authority event is emitted (applyContactUpdates), as
+		// remove_space_member does. Without this, adding "excluded" kept
+		// Member/Status/UserID unchanged and rotated nothing.
+		params.MembershipChanged = true
+		dropAuthorityRoles(params)
+		return nil
 	}
 	brief := user.Data.GetUserSpaceInfoByID(params.Space.ID)
 	if slices.Equal(brief.Roles, roles) {
@@ -111,6 +121,67 @@ func syncUserSpaceRoles(
 	return txUpdate(ctx, tx, user.Record.Key(), []update.Update{
 		update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
 	})
+}
+
+// dropAuthorityRoles leaves params.Contact -- the document and its brief in
+// the contactus module record -- holding no authority-conferring role
+// (facade4invitus.AuthorityConferringSpaceMemberRoles) once its bound user's
+// membership has ended on a route that keeps the contact and its brief:
+// update_contact and archive_contact (Carbon review B3).
+//
+// The brief stays bound to the user, and facade4invitus reads exactly that
+// binding when it re-checks an elevated invite at claim time
+// (validateClaimedMemberRoleStillGrantable): left as [admin], an ex-admin's
+// earlier owner/admin invite could still be claimed from a second account.
+// remove_space_member deletes the brief instead; that is not done here because
+// these contacts stay in the roster, and because update_contact rebuilds a
+// missing brief from the contact document (SetContactBrief), which would bring
+// the binding and the role straight back. Stripping the roles from the
+// document as well as the brief is what keeps them gone. Re-admission goes
+// through an invite or ensure_space_member, which grant roles afresh.
+//
+// Both writes may already be queued with the earlier value (the roles change
+// of update_contact, the member removal of archive_contact), so they are
+// re-queued, never queued twice.
+func dropAuthorityRoles(params *dal4contactus.ContactWorkerParams) {
+	if roles := withoutAuthorityRoles(params.Contact.Data.Roles); len(roles) != len(params.Contact.Data.Roles) {
+		params.Contact.Data.Roles = roles
+		params.ContactUpdates = requeueUpdate(params.ContactUpdates, update.ByFieldName("roles", roles))
+	}
+	brief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(params.Contact.ID)
+	if brief == nil {
+		return
+	}
+	if roles := withoutAuthorityRoles(brief.Roles); len(roles) != len(brief.Roles) {
+		brief.Roles = roles
+		params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,
+			update.ByFieldPath(contactBriefFieldPath(params.Contact.ID, "roles"), roles))
+		params.SpaceModuleEntry.Record.MarkAsChanged()
+	}
+}
+
+// withoutAuthorityRoles returns a new slice of roles minus every
+// authority-conferring one.
+func withoutAuthorityRoles(roles []string) []string {
+	return slices.DeleteFunc(slices.Clone(roles), facade4invitus.IsAuthorityConferringSpaceMemberRole)
+}
+
+// requeueUpdate drops any queued update of u's field path and queues u, so a
+// value decided after it was first queued is written once, with its final
+// value, and the batch never holds a duplicate path.
+func requeueUpdate(updates []update.Update, u update.Update) []update.Update {
+	path := updatePath(u)
+	updates = slices.DeleteFunc(updates, func(queued update.Update) bool {
+		return slices.Equal(updatePath(queued), path)
+	})
+	return append(updates, u)
+}
+
+func updatePath(u update.Update) []string {
+	if path := u.FieldPath(); len(path) > 0 {
+		return path
+	}
+	return []string{u.FieldName()}
 }
 
 // endContactMemberships ends, for delete_contact and set_contacts_status, the
