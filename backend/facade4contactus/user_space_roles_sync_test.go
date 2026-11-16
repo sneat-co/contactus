@@ -515,13 +515,15 @@ func TestSyncUserSpaceRoles_RolesAlreadyEqualWriteNothing(t *testing.T) {
 	require.Zero(t, *writes)
 }
 
-func TestMembershipEnded(t *testing.T) {
-	require.True(t, membershipEnded(nil))
-	require.True(t, membershipEnded([]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleExcluded}))
-	require.True(t, membershipEnded([]string{const4contactus.SpaceMemberRoleExMember}))
-	require.False(t, membershipEnded([]string{const4contactus.SpaceMemberRoleMember, roleAdmin}))
-	require.True(t, membershipEnded([]string{productRole}), "no well-known role left")
-	require.False(t, membershipEnded([]string{productRole, const4contactus.SpaceMemberRoleSpectator}))
+func TestHoldsUserSpaceRole(t *testing.T) {
+	require.False(t, holdsUserSpaceRole(nil))
+	require.True(t, holdsUserSpaceRole([]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleExcluded}),
+		"excluded is decided by holdsEndedRole, not here")
+	require.False(t, holdsUserSpaceRole([]string{const4contactus.SpaceMemberRoleExMember}))
+	require.True(t, holdsUserSpaceRole([]string{const4contactus.SpaceMemberRoleMember, roleAdmin}))
+	require.False(t, holdsUserSpaceRole([]string{productRole}), "no well-known role")
+	require.False(t, holdsUserSpaceRole([]string{const4contactus.SpaceMemberRoleCustomer}), "customer makes nobody a user of the space")
+	require.True(t, holdsUserSpaceRole([]string{productRole, const4contactus.SpaceMemberRoleSpectator}))
 }
 
 // A product-specific role, valid on a contact, that UserSpaceBrief.Validate

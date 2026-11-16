@@ -96,22 +96,12 @@ func ensureSpaceMemberTx(
 	if contactBrief == nil {
 		return fmt.Errorf("%w: contact brief does not exist", facade.ErrBadRequest)
 	}
-	if request.Authorisation == dto4contactus.SpaceMembershipByManager {
-		// The one resolution of the caller (invariant 6 of user_binding.go):
-		// params.UserID() is actorUserID on this branch.
-		actorBrief, targetIsCaller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
-		if !canManageMembership(actorBrief) {
-			return errSpaceMembershipManagementRequired()
-		}
-		if request.Owner {
-			if err := authorizeOwnerGrant(authorityRoles(actorBrief), targetIsCaller || request.UserID == actorUserID); err != nil {
-				return err
-			}
-		}
+	if err := authorizeEnsureSpaceMember(params, request, actorUserID); err != nil {
+		return err
 	}
 
 	// An excluded contact or an ex-member is not re-admitted as it stands:
-	// its membership would count as ended (membershipEnded) the moment it was
+	// its membership would count as ended (holdsEndedRole) the moment it was
 	// granted, and the next role edit of the contact would revoke it again.
 	// The excluded/ex-member role is removed first, through update_contact.
 	// Either copy counts: the document's roles or its brief's.
@@ -126,7 +116,7 @@ func ensureSpaceMemberTx(
 	// stayed out of space.userIDs and without a brief of the space.
 	userID := request.UserID
 	if userID == "" {
-		bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).userIDs()
+		bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).UserIDs()
 		if len(bound) > 1 {
 			// A split binding (old data) names two users: neither is admitted.
 			return fmt.Errorf("%w: contact is bound to two users", facade.ErrBadRequest)
@@ -141,15 +131,11 @@ func ensureSpaceMemberTx(
 		}
 	}
 
-	roles := []string{const4contactus.SpaceMemberRoleMember}
+	grant := roleWrite{grant: []string{const4contactus.SpaceMemberRoleMember}}
 	if request.Owner {
-		roles = append(
-			roles,
-			const4contactus.SpaceMemberRoleOwner,
-			const4contactus.SpaceMemberRoleContributor,
-		)
+		grant.grant = append(grant.grant, const4contactus.SpaceMemberRoleOwner, const4contactus.SpaceMemberRoleContributor)
 	}
-	updateContactMembershipRoles(params, contactBrief, roles)
+	updateContactMembershipRoles(params, contactBrief, grant)
 
 	if userID == "" || (request.UserID == "" && !targetUser.Record.Exists()) {
 		// Nobody to admit: an unbound contact, or one bound to a user who has
@@ -188,11 +174,19 @@ func ensureSpaceMemberTx(
 		existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {
 		return fmt.Errorf("%w: user's space brief points to another contact", facade.ErrBadRequest)
 	}
-	// The user's brief carries the contact's roles -- all of them that a brief
-	// can hold -- not just the ones granted now and not stale ones of an
-	// earlier brief: a pre-promoted contact makes an admin, an earlier admin
-	// brief of a since-demoted contact makes none (Carbon review M4).
-	userRoles := userSpaceRolesOf(params.Contact.Data.Roles)
+	// The user's brief takes the roles this route grants (invariant 7): an
+	// existing brief takes the grant on its own roles, as on main, and keeps
+	// an authority-conferring role only while both contact copies hold it; a
+	// new one is built from the standing roles of the contact's two copies,
+	// which carry an authority-conferring role only when both hold it. A role the
+	// request did not name never moves from the contact onto the user record
+	// (Fable review round 6, blocker 1).
+	var userRoles []string
+	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil {
+		userRoles = grant.ontoUserBrief(existingBrief.Roles, params.Contact.Data.Roles, contactBrief.Roles)
+	} else {
+		userRoles = grant.fresh(userBriefCopy, params.Contact.Data.Roles, contactBrief.Roles)
+	}
 	userBrief := &dbo4userus.UserSpaceBrief{
 		SpaceBrief:    params.Space.Data.SpaceBrief,
 		UserContactID: request.ContactID,
@@ -210,48 +204,70 @@ func ensureSpaceMemberTx(
 	return nil
 }
 
+// authorizeEnsureSpaceMember is the gate of ensure_space_member, before
+// anything is written.
+//
+//   - By a manager: the caller must manage membership (callerAuthority,
+//     resolved the one way); request.Owner needs authorizeOwnerGrant; and
+//     BINDING a user onto a contact that holds an authority-conferring role
+//     on either copy, which hands that user the role, needs the role-write
+//     rule, as an invite onto such a contact does (AuthorizeInviteToContact):
+//     an elevated caller, never onto their own contact (Fable review round 6,
+//     major 2). A contact already the bound user's own is not a new binding.
+//   - By self-join: the caller's extension has applied its join policy, but
+//     a contact holding an authority-conferring role is joined only when it
+//     is already the caller's own; a self-join never binds a user onto one.
+func authorizeEnsureSpaceMember(params *dal4contactus.ContactWorkerParams, request dto4contactus.EnsureSpaceMemberRequest, actorUserID string) error {
+	module, contact := params.SpaceModuleEntry.Data, params.Contact
+	authority := authorityRolesOf(module, contact)
+	binding := bindingOf(module, contact)
+	if request.Authorisation == dto4contactus.SpaceMembershipBySelfJoin {
+		if len(authority) > 0 && !binding.OwnedBy(actorUserID) {
+			return fmt.Errorf("%w: a self-join cannot bind a user onto a contact holding an authority-conferring role",
+				facade.ErrForbidden)
+		}
+		return nil
+	}
+	// params.UserID() is actorUserID on this branch.
+	caller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact)
+	if !caller.CanManage() {
+		return errSpaceMembershipManagementRequired()
+	}
+	bindsYourself := caller.TargetIsCaller() || request.UserID == actorUserID
+	if request.Owner {
+		if err := authorizeOwnerGrant(caller, bindsYourself); err != nil {
+			return err
+		}
+	}
+	if len(authority) > 0 && request.UserID != "" && !binding.OwnedBy(request.UserID) {
+		return facade4invitus.ValidateSpaceMemberRoleWrite(caller.Roles(), bindsYourself, authority, nil)
+	}
+	return nil
+}
+
 // authorizeOwnerGrant gates request.Owner, which writes owner and
 // contributor onto the contact (Fable review round 5, finding 6): only an
 // elevated caller (owner, admin, creator) may write owner, as on
 // update_contact; and onto their OWN contact only a caller who already holds
 // owner, who gains nothing by it (the space-creation flow of an extension
 // that makes its founder the owner of their contact).
-func authorizeOwnerGrant(callerRoles []string, targetIsCaller bool) error {
-	if !facade4invitus.HasElevatedSpaceMemberRole(callerRoles) {
+func authorizeOwnerGrant(caller callerAuthority, targetIsCaller bool) error {
+	if !caller.IsElevated() {
 		return fmt.Errorf("%w: only a space owner, admin or creator may make a member an owner", facade.ErrForbidden)
 	}
-	if targetIsCaller && !slices.Contains(callerRoles, const4contactus.SpaceMemberRoleOwner) {
+	if targetIsCaller && !caller.HasRole(const4contactus.SpaceMemberRoleOwner) {
 		return facade4invitus.ErrCannotElevateOwnContact
 	}
 	return nil
 }
 
-// canManageMembership reports whether brief's holder may manage the space's
-// membership -- which includes minting owners, since EnsureSpaceMember honours
-// request.Owner.
-//
-// It delegates to the SHARED authority table rather than keeping its own list.
-// The two had drifted: this function counted `contributor` as a membership
-// manager while the shared write gate let any member add `contributor` to their
-// OWN contact, so a member could self-appoint into membership management. One
-// table removes the drift by construction (core-modules v0.67.0).
-//
-// Behaviour delta: `creator` now qualifies too. That is the space's founder,
-// who already holds owner from createSpace, so it grants nothing new -- it just
-// stops the list disagreeing with itself.
-//
-// A brief holding excluded or ex-member confers nothing (authorityRoles).
-func canManageMembership(brief *briefs4contactus.ContactBrief) bool {
-	return facade4invitus.HasSpaceManagementAuthority(authorityRoles(brief))
-}
-
 // errSpaceMembershipManagementRequired is the ONE refusal every
-// canManageMembership gate emits -- ensureSpaceMemberTx's
+// callerAuthority.CanManage gate emits -- ensureSpaceMemberTx's
 // SpaceMembershipByManager branch (the ADD side) and validateContactArchive
 // (the REMOVE side).
 //
 // Its role list names exactly facade4invitus.AuthorityConferringSpaceMemberRoles,
-// the table canManageMembership consults. The two strings this replaces were
+// the table callerAuthority.CanManage consults. The two strings this replaces were
 // separate literals that BOTH omitted `creator` -- so a space's founder, who
 // passes the gate, was told a role they hold is not one of the accepted ones.
 // One constructor keeps the message and the table from drifting again;
@@ -263,24 +279,20 @@ func errSpaceMembershipManagementRequired() error {
 		facade.ErrForbidden)
 }
 
+// updateContactMembershipRoles gives the contact's document and brief the
+// roles grant names, each on its own roles (roleWrite.onto).
 func updateContactMembershipRoles(
 	params *dal4contactus.ContactWorkerParams,
 	brief *briefs4contactus.ContactBrief,
-	roles []string,
+	grant roleWrite,
 ) {
-	var contactRolesChanged bool
-	var briefRolesChanged bool
-	for _, role := range roles {
-		contactRolesChanged = params.Contact.Data.AddRole(role) || contactRolesChanged
-		briefRolesChanged = brief.AddRole(role) || briefRolesChanged
+	if roles := grant.onto(documentCopy, params.Contact.Data.Roles); !slices.Equal(roles, params.Contact.Data.Roles) {
+		params.Contact.Data.Roles = roles
+		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", roles))
 	}
-	if contactRolesChanged {
-		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
-	}
-	if briefRolesChanged {
-		params.AddSpaceModuleUpdates(
-			update.ByFieldPath([]string{"contacts", params.Contact.ID, "roles"}, brief.Roles),
-		)
+	if roles := grant.onto(briefCopy, brief.Roles); !slices.Equal(roles, brief.Roles) {
+		brief.Roles = roles
+		params.AddSpaceModuleUpdates(update.ByFieldPath([]string{"contacts", params.Contact.ID, "roles"}, roles))
 	}
 }
 

@@ -236,7 +236,23 @@ func restoreBriefs(params *dal4contactus.ContactusSpaceWorkerParams, contacts []
 		if err := authorizeBriefRestore(params, contact); err != nil {
 			return err
 		}
-		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
+		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, restoredBrief(contact, nil)))
 	}
 	return nil
+}
+
+// restoredBrief is the brief a contact that has none gets back from its
+// document (restoreBriefs, update_contact's rebuild): the document's brief
+// fields, and roles built as a NEW copy by the one role-write primitive
+// (roleWrite.fresh), from the document with no brief beside it, so it carries
+// no authority-conferring role (an ended contact never brings authority back;
+// a manager grants it again explicitly through update_contact) but one the
+// same request granted, gated, and the document holds (granted).
+func restoredBrief(contact dal4contactus.ContactEntry, granted []string) *briefs4contactus.ContactBrief {
+	grant := roleWrite{grant: slices.DeleteFunc(slices.Clone(granted), func(role string) bool {
+		return !slices.Contains(contact.Data.Roles, role)
+	})}
+	brief := contact.Data.ContactBrief
+	brief.Roles = grant.fresh(briefCopy, contact.Data.Roles, nil)
+	return &brief
 }

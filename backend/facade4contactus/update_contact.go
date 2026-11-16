@@ -217,8 +217,14 @@ func updateContactTxWorker(
 			return err
 		}
 		if rebuildBrief {
+			// A new copy of the roles (restoredBrief): the request's own
+			// grant, gated above, is all the authority it carries.
+			var granted []string
+			if request.Roles != nil {
+				granted = request.Roles.Add
+			}
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, &contact.Data.ContactBrief)...)
+				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)
 			params.SpaceModuleEntry.Record.MarkAsChanged()
 		}
 	}

@@ -259,11 +259,9 @@ func readMembershipSpace(t *testing.T, db dal.DB) dbo4spaceus.SpaceEntry {
 func TestCanManageMembershipDelegatesToTheSharedTable(t *testing.T) {
 	for _, role := range const4contactus.SpaceMemberWellKnownRoles {
 		t.Run(role, func(t *testing.T) {
-			brief := &briefs4contactus.ContactBrief{}
-			brief.Roles = []string{role}
-
-			want := facade4invitus.HasSpaceManagementAuthority(brief.Roles)
-			require.Equal(t, want, canManageMembership(brief),
+			want := facade4invitus.HasSpaceManagementAuthority([]string{role}) && role != const4contactus.SpaceMemberRoleExcluded &&
+				role != const4contactus.SpaceMemberRoleExMember
+			require.Equal(t, want, callerWithRoles(role).CanManage(),
 				"canManageMembership must agree with the shared authority table for %q."+
 					" If this fails, someone re-inlined a private list -- that is the D4 drift,"+
 					" and it is how a member could self-appoint into membership management.", role)
@@ -271,13 +269,11 @@ func TestCanManageMembershipDelegatesToTheSharedTable(t *testing.T) {
 	}
 
 	t.Run("nil brief manages nothing", func(t *testing.T) {
-		require.False(t, canManageMembership(nil))
+		require.False(t, callerContact(dal4contactus.NewContactusSpaceEntry(testSpaceID).Data, "nobody").CanManage())
 	})
 
 	t.Run("a plain member manages nothing", func(t *testing.T) {
-		brief := &briefs4contactus.ContactBrief{}
-		brief.Roles = []string{const4contactus.SpaceMemberRoleMember}
-		require.False(t, canManageMembership(brief))
+		require.False(t, callerWithRoles(const4contactus.SpaceMemberRoleMember).CanManage())
 	})
 }
 

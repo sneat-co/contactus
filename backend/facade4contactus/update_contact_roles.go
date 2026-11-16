@@ -36,21 +36,8 @@ func validateContactRoleWrite(
 	params *dal4contactus.ContactWorkerParams,
 	roles dto4contactus.SetRolesRequest,
 ) error {
-	callerBrief, targetIsCaller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
-	return facade4invitus.ValidateSpaceMemberRoleWrite(
-		authorityRoles(callerBrief), targetIsCaller, roles.Add, roles.Remove)
-}
-
-// applyRolesDelta returns a new slice: roles minus remove, plus each role of
-// add it does not hold yet, in order.
-func applyRolesDelta(roles, add, remove []string) []string {
-	result := slices.DeleteFunc(slices.Clone(roles), func(role string) bool { return slices.Contains(remove, role) })
-	for _, role := range add {
-		if !slices.Contains(result, role) {
-			result = append(result, role)
-		}
-	}
-	return result
+	caller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
+	return facade4invitus.ValidateSpaceMemberRoleWrite(caller.Roles(), caller.TargetIsCaller(), roles.Add, roles.Remove)
 }
 
 // rolesCopy is one copy of a contact's roles: the document's, its brief's in
@@ -75,11 +62,9 @@ type contactRolesChange struct {
 	// users are the user briefs of the space written for this contact, of
 	// every user its binding names (both users of a split binding).
 	users []rolesCopy
-	// ended: the new roles end the membership -- the document holds no space
-	// role, either copy holds excluded or ex-member, or a user brief would be
-	// left with no role (drifted copies; a user brief cannot exist with none)
-	// -- so update_contact runs the ending routine (endContactMembership),
-	// bound or not.
+	// ended: the request takes the membership away (endsMembership), so
+	// update_contact runs the ending routine (endContactMembership), bound
+	// or not.
 	ended bool
 }
 
@@ -122,12 +107,59 @@ func isSpaceRole(role string) bool {
 	return slices.Contains(const4contactus.SpaceMemberWellKnownRoles, role)
 }
 
+// holdsUserSpaceRole reports whether roles hold a user-space role
+// (userSpaceRolesOf: a well-known Space role other than customer) other than
+// excluded and ex-member: a role that makes its holder a user of the space.
+func holdsUserSpaceRole(roles []string) bool {
+	return slices.ContainsFunc(userSpaceRolesOf(roles), func(role string) bool { return !isEndedRole(role) })
+}
+
+// namesUserSpaceRole reports whether the request adds or removes a
+// user-space role. A request naming only product roles or customer never
+// takes a membership away (invariant 1: a product role is not Space
+// membership; customer makes nobody a user of the space).
+func namesUserSpaceRole(roles dto4contactus.SetRolesRequest) bool {
+	return len(userSpaceRolesOf(roles.Add)) > 0 || len(userSpaceRolesOf(roles.Remove)) > 0
+}
+
+// endsMembership decides whether the request takes the membership away: a
+// TRANSITION of a membership, never a state of roles alone (Fable review
+// round 6, major 3). It does when
+//   - a copy holds excluded or ex-member after the request: an explicit end,
+//     or an end that has not taken effect yet (drifted copies, a bound user
+//     still listed, an authority role left) and that every roles write of
+//     the contact completes; or
+//   - the request names a user-space role, the document is left with none,
+//     and the contact had a membership to lose: a user-space role before on
+//     the document, the brief or a bound user's brief, or a bound user still
+//     listed in the space (listed); or
+//   - a bound user's brief that held a role is left with none (drifted
+//     copies; a user brief cannot exist with none).
+//
+// A contact that never was a member -- a bound customer, a product-only
+// contact, an outside co-host bound to a user who is not listed -- is never
+// ended by a roles write; nor is a manager's removal of ex-member alone from
+// such a contact, which leaves it bound and role-free.
+func (c *contactRolesChange) endsMembership(roles dto4contactus.SetRolesRequest, listed bool) bool {
+	if slices.ContainsFunc(c.copies(), func(rc rolesCopy) bool { return holdsEndedRole(rc.after) }) {
+		return true
+	}
+	if !namesUserSpaceRole(roles) {
+		return false
+	}
+	heldBefore := slices.ContainsFunc(c.copies(), func(rc rolesCopy) bool { return holdsUserSpaceRole(rc.before) })
+	if !holdsUserSpaceRole(c.document.after) && (heldBefore || listed) {
+		return true
+	}
+	return slices.ContainsFunc(c.users, func(rc rolesCopy) bool { return len(rc.before) > 0 && len(rc.after) == 0 })
+}
+
 // readsUserBriefs reports whether updateContactRoles needs the bound users'
-// briefs of the space: only a well-known Space role can change one
-// (userSpaceRolesOf). When the contact's own copies already end the
-// membership, the ending routine reads the users itself, and the user briefs
-// matter only to classify a request that could raise the membership or
-// reverse an end.
+// briefs of the space: only a well-known Space role can change one. When the
+// contact's own copies already end the membership (endedByContact: one holds
+// excluded or ex-member after the request), the ending routine reads the
+// users itself, and the user briefs matter only to classify a request that
+// could raise the membership or reverse an end.
 func readsUserBriefs(roles dto4contactus.SetRolesRequest, endedByContact bool) bool {
 	if !slices.ContainsFunc(roles.Add, isSpaceRole) && !slices.ContainsFunc(roles.Remove, isSpaceRole) {
 		return false
@@ -138,21 +170,21 @@ func readsUserBriefs(roles dto4contactus.SetRolesRequest, endedByContact bool) b
 }
 
 // updateContactRoles applies roles to params.Contact: the request's delta to
-// each copy of its roles (contactRolesChange). It only reads (the user briefs
-// of the bound users, when the request names a Space role) and changes memory;
-// update_contact writes the result (writeContactRolesChange).
+// each copy of its roles (contactRolesChange), through the one role-write
+// primitive (roleWrite). It only reads (the user briefs of the bound users,
+// when the request names a Space role) and changes memory; update_contact
+// writes the result (writeContactRolesChange).
 //
-// Three gates run first, before anything is changed or written:
+// Two gates run first, before anything is changed or written:
 //   - the role-write rule on the REQUESTED roles (validateContactRoleWrite);
 //   - the membership rule on what the request does to ANY copy
-//     (authorizeContactChange with contactRolesChange.classify);
-//   - ending an UNBOUND contact that holds an authority-conferring role on
-//     either copy needs a membership manager, as remove_space_member and
-//     archive_contact do: the ending routine strips those roles, and only an
-//     authorised caller may remove one.
+//     (authorizeContactChange with contactRolesChange.classify).
 //
-// A membership of a BOUND contact that the request ends by leaving no Space
-// role is recorded as ex-member on both copies.
+// The ending routine (endContactMembership) gates the end itself, bound or
+// not, in its read phase (endMemberships).
+//
+// A membership of a BOUND contact that the request ends by leaving no
+// user-space role is recorded as ex-member on both copies.
 //
 // A request that changes no copy returns nil and writes nothing.
 func updateContactRoles(
@@ -162,16 +194,18 @@ func updateContactRoles(
 		return nil, err
 	}
 	module, contact := params.SpaceModuleEntry.Data, params.Contact
-	change := &contactRolesChange{document: rolesCopy{
-		before: contact.Data.Roles, after: applyRolesDelta(contact.Data.Roles, roles.Add, roles.Remove)}}
+	write := roleWrite{grant: roles.Add, revoke: roles.Remove}
+	change := &contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}
 	brief := module.GetContactBriefByContactID(contact.ID)
+	var briefAfter []string
 	if brief != nil {
-		change.brief = &rolesCopy{before: brief.Roles, after: applyRolesDelta(brief.Roles, roles.Add, roles.Remove)}
+		briefAfter = write.onto(briefCopy, brief.Roles)
+		change.brief = &rolesCopy{before: brief.Roles, after: briefAfter}
 	}
 	binding := bindingOf(module, contact)
-	endedByContact := membershipEnded(change.document.after) || (change.brief != nil && holdsEndedRole(change.brief.after))
+	endedByContact := holdsEndedRole(change.document.after) || (change.brief != nil && holdsEndedRole(change.brief.after))
 	if readsUserBriefs(roles, endedByContact) {
-		for _, userID := range binding.userIDs() {
+		for _, userID := range binding.UserIDs() {
 			user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)
 			if err != nil {
 				return nil, err
@@ -179,7 +213,7 @@ func updateContactRoles(
 			if user != nil {
 				userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles
 				change.users = append(change.users, rolesCopy{user: user, before: userRoles,
-					after: applyRolesDelta(userRoles, userSpaceRolesOf(roles.Add), roles.Remove)})
+					after: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})
 			}
 		}
 	}
@@ -189,21 +223,20 @@ func updateContactRoles(
 	if err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify()); err != nil {
 		return nil, err
 	}
-	change.ended = endedByContact || slices.ContainsFunc(change.users, func(rc rolesCopy) bool { return len(rc.after) == 0 })
-	if change.ended && !binding.isBound() && len(authorityRolesOf(module, contact)) > 0 {
-		if err := authorizeMembershipChange(params.ContactusSpaceWorkerParams, contact, true); err != nil {
-			return nil, err
-		}
-	}
-	if change.ended && binding.isBound() && !holdsEndedRole(change.document.after) &&
+	listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {
+		return slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)
+	})
+	change.ended = change.endsMembership(roles, listed)
+	if change.ended && binding.IsBound() && !holdsEndedRole(change.document.after) &&
 		(change.brief == nil || !holdsEndedRole(change.brief.after)) {
-		// The membership ended by "no Space role left": it is recorded as
-		// ex-member on both copies, so that, like any other ended
+		// The membership ended by "no user-space role left": it is recorded
+		// as ex-member on both copies, so that, like any other ended
 		// membership, only a manager takes it back -- every admission gate
 		// refuses an ex-member (Fable review round 5, minor 4).
-		change.document.after = append(change.document.after, const4contactus.SpaceMemberRoleExMember)
+		exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}
+		change.document.after = exMember.onto(documentCopy, change.document.after)
 		if change.brief != nil {
-			change.brief.after = append(change.brief.after, const4contactus.SpaceMemberRoleExMember)
+			change.brief.after = exMember.onto(briefCopy, change.brief.after)
 		}
 	}
 	if change.document.changed() {

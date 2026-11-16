@@ -38,7 +38,7 @@ func (ContactUserResolver) ResolveContactUserID(ctx context.Context, reader dal.
 		!module.Data.HasContact(contactID) || holdsEndedMembershipRole(module.Data, contact) {
 		return "", nil
 	}
-	if bound := bindingOf(module.Data, contact).userIDs(); len(bound) == 1 {
+	if bound := bindingOf(module.Data, contact).UserIDs(); len(bound) == 1 {
 		return bound[0], nil
 	}
 	return "", nil

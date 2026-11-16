@@ -446,11 +446,21 @@ func membershipTargetBrief(t *testing.T, db dal.DB) *dbo4userus.UserSpaceBrief {
 func TestEnsureSpaceMember_UserRolesFollowTheContact(t *testing.T) {
 	selfJoin := membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)
 
-	t.Run("binding a pre-promoted contact", func(t *testing.T) {
+	t.Run("a self-join cannot bind the user onto a pre-promoted contact", func(t *testing.T) {
+		// Fable review round 6, major 2: a self-join binds a user onto a
+		// contact holding an authority-conferring role only when it is
+		// already the user's own.
 		ctx, db := newMembershipFixture(t, true)
 		setMembershipContactRoles(t, db, roleAdmin, productRole)
-		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin))
-		require.Equal(t, []string{roleAdmin, const4contactus.SpaceMemberRoleMember}, membershipTargetBrief(t, db).Roles)
+		require.ErrorIs(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin), facade.ErrForbidden)
+	})
+	t.Run("an elevated manager binds the user onto a pre-promoted contact", func(t *testing.T) {
+		ctx, db := newMembershipFixture(t, true)
+		setMembershipContactRoles(t, db, roleAdmin, productRole)
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipManagerID),
+			membershipRequest(dto4contactus.SpaceMembershipByManager, membershipTargetID)))
+		require.Equal(t, []string{roleAdmin, const4contactus.SpaceMemberRoleMember}, membershipTargetBrief(t, db).Roles,
+			"a new user brief stands on the roles both contact copies hold")
 	})
 	t.Run("re-ensuring drops a stale brief role", func(t *testing.T) {
 		ctx, db := newMembershipFixture(t, true)

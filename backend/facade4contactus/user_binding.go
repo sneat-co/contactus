@@ -3,13 +3,11 @@ package facade4contactus
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
+	"github.com/sneat-co/contactus/backend/facade4contactus/internal/authority4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -18,7 +16,7 @@ import (
 // (TestEndMembership_EveryRouteLeavesTheSamePostState and
 // TestMembershipInvariants_AttackRows):
 //
-//  1. Only a membership manager (canManageMembership: the shared authority
+//  1. Only a membership manager (callerAuthority.CanManage: the shared authority
 //     table, owner, admin, creator or contributor) may change the status,
 //     roles or binding of a contact bound to ANOTHER user. A user may only
 //     LOWER or END their own membership: remove a role, add excluded or
@@ -34,10 +32,12 @@ import (
 //     elevated one (owner, admin, creator) when the contact carries an
 //     authority-conferring role (authorizeReversal). Ending a membership
 //     strips the authority-conferring roles from the contact whether or not it
-//     is bound (endMemberships), so an ended contact never brings authority
-//     back.
+//     is bound (endMemberships; ending an unbound contact that holds one
+//     needs a manager on every route), so an ended contact never brings
+//     authority back.
 //  3. A brief holding excluded or ex-member confers no authority on its user
-//     (authorityRoles); a caller's authority is the LEAST of their briefs.
+//     (callerAuthority.Roles); a caller's authority is the LEAST of their
+//     briefs.
 //  4. A binding split between the copies (document userID A, brief userID B,
 //     old data) is read the SAFEST way for every decision (contactBinding):
 //     a caller gains authority over a contact, or keeps access through it,
@@ -48,64 +48,62 @@ import (
 //     contact's state: the invite-claim refusal is decided only after invitus
 //     has checked the invite's Space and PIN (contactusext RunSpaceContactsTx).
 //  6. There is exactly ONE way to obtain a caller's authority in a Space:
-//     callerAuthorityIn, reached through callerContact (no target contact:
-//     create_contact) or callerAuthorityOverContact (a target contact: every
-//     other gate), and read only through authorityRoles, canManageMembership,
-//     callerIsSpaceMember and callerMembershipEnded. No other code reads the
-//     roles of a caller's brief or resolves a caller from the briefs itself
-//     (TestCallerAuthority_OneResolution scans the source).
-//  7. A role change is classified by what EVERY copy of the roles holds
-//     before and after (the document, the brief, the user briefs of the
-//     space), and each copy takes the request's delta on its own roles: a
-//     role the request did not name never moves between copies
-//     (updateContactRoles).
+//     authority4contactus.ResolveCaller (package internal/authority4contactus),
+//     reached through callerContact (no target contact: create_contact,
+//     IsCurrentSpaceOwner) or callerAuthorityOverContact (a target contact:
+//     every other gate). It returns a callerAuthority, an opaque value with
+//     unexported fields that holds no brief; every gate takes one, and reads
+//     it only through its methods (Roles, HasRole, CanManage, IsElevated,
+//     IsMember, Ended, TargetIsCaller, ContactID). Reading the raw roles of a
+//     caller's brief, or feeding a gate raw roles, does not compile
+//     (TestReview7_ProvenBypassesDoNotCompileOrTripTheScan).
+//     TestCallerAuthority_ScanTripwire is a tripwire for what the compiler
+//     cannot see (a second resolution written against the module record), not
+//     a proof.
+//  7. Every write of roles to ANY copy (the document, the brief, a user brief
+//     of the space) on every route goes through the one role-write primitive
+//     (roleWrite, role_writes.go): an existing copy takes the route's explicit
+//     delta on its own roles, a new copy is built from the standing roles of
+//     the contact's two copies (an authority-conferring role only when both
+//     hold it), and a user brief keeps an authority-conferring role only
+//     while both contact copies hold it. A role the route did not name never
+//     moves between copies (TestRoleWrites_EverySiteGoesThroughThePrimitive
+//     lists every site). A role change is classified by what EVERY copy holds
+//     before and after (updateContactRoles).
+//  8. A roles request ends a membership only on a TRANSITION
+//     (contactRolesChange.endsMembership): a copy holds excluded or ex-member
+//     after it, or it takes the last user-space role away from a contact that
+//     held one on the document, the brief or a user brief, or whose bound
+//     user is listed. A contact that never was a member (a bound customer, a
+//     product-only contact, an outside co-host bound to a user who is not
+//     listed) is untouched by product-role and customer writes, and a
+//     manager may remove ex-member alone from such a contact.
+//  9. Binding a user onto a contact holding an authority-conferring role on
+//     either copy needs an elevated manager, never onto their own contact
+//     (ensure_space_member by manager, like an invite onto it); a self-join
+//     joins such a contact only when it is already the caller's own
+//     (authorizeEnsureSpaceMember).
 //
 // The owner decisions recorded in the PR description stand as they are: the
 // last owner may end their own membership, and the gate has no hierarchy
 // among managers (a contributor may end the owner's membership).
 
 // contactBinding is the user a contact is bound to, as each of its two
-// copies says: the contact document's userID and its brief's (in the
-// Space's contactus record). They agree outside old data. It is THE answer to
-// "which user is this contact bound to"; nothing reads either copy directly
-// for an authorization decision.
-type contactBinding struct{ document, brief string }
+// copies says (authority4contactus.Binding). Nothing reads either copy
+// directly for an authorization decision.
+type contactBinding = authority4contactus.Binding
 
 // bindingOf reads both copies of contact's binding.
 func bindingOf(module *dbo4contactus.ContactusSpaceDbo, contact dal4contactus.ContactEntry) contactBinding {
-	b := contactBinding{document: contact.Data.UserID}
-	if brief := module.GetContactBriefByContactID(contact.ID); brief != nil {
-		b.brief = brief.UserID
-	}
-	return b
+	return authority4contactus.BindingOf(module, contact)
 }
 
-// userIDs are the distinct users the copies name, the document's first:
-// none, one, or two for a split binding.
-func (b contactBinding) userIDs() []string {
-	var ids []string
-	for _, id := range []string{b.document, b.brief} {
-		if id != "" && !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
-// isBound: some copy names a user.
-func (b contactBinding) isBound() bool { return len(b.userIDs()) > 0 }
-
-// ownedBy: the contact is userID's own -- some copy names userID and no copy
-// names anyone else.
-func (b contactBinding) ownedBy(userID string) bool {
-	return userID != "" && slices.Equal(b.userIDs(), []string{userID})
-}
-
-// namesAnotherUser: some copy names a user other than userID, so the contact
-// is protected from userID.
-func (b contactBinding) namesAnotherUser(userID string) bool {
-	return slices.ContainsFunc(b.userIDs(), func(id string) bool { return id != userID })
-}
+// callerAuthority is a caller's authority in a Space, resolved once
+// (authority4contactus.ResolveCaller). It is opaque: it holds no brief and
+// exposes only Roles, HasRole, CanManage, IsElevated, IsMember, Ended,
+// TargetIsCaller and ContactID, so a gate cannot read the raw roles of a
+// caller's brief (invariant 6, enforced by the compiler).
+type callerAuthority = authority4contactus.Caller
 
 // refuseSecondUserBinding is the one check of the owner rule of 2026-11-16:
 // "a user can be linked only to a single contact in a space".
@@ -140,127 +138,24 @@ func refuseSecondUserBinding(module *dbo4contactus.ContactusSpaceDbo, contactID,
 // caller in (contactIDsBoundToUserID there). There is at most one outside old
 // data (refuseSecondUserBinding). An empty userID matches nothing.
 func contactIDsBoundToUser(module *dbo4contactus.ContactusSpaceDbo, userID string) []string {
-	if userID == "" {
-		return nil
-	}
-	var ids []string
-	for id, brief := range module.Contacts {
-		if brief.UserID == userID {
-			ids = append(ids, id)
-		}
-	}
-	sortLeastAuthorityFirst(module, ids)
-	return ids
-}
-
-// sortLeastAuthorityFirst sorts the ids of briefs in module least authority
-// first (no elevated role before one, no management authority before it, by
-// authorityRoles, so a brief holding excluded or ex-member comes first), then
-// by id.
-func sortLeastAuthorityFirst(module *dbo4contactus.ContactusSpaceDbo, ids []string) {
-	slices.SortFunc(ids, func(a, b string) int {
-		ar, br := authorityRoles(module.Contacts[a]), authorityRoles(module.Contacts[b])
-		if c := compareFalseFirst(facade4invitus.HasElevatedSpaceMemberRole(ar), facade4invitus.HasElevatedSpaceMemberRole(br)); c != 0 {
-			return c
-		}
-		if c := compareFalseFirst(facade4invitus.HasSpaceManagementAuthority(ar), facade4invitus.HasSpaceManagementAuthority(br)); c != 0 {
-			return c
-		}
-		return strings.Compare(a, b)
-	})
-}
-
-func compareFalseFirst(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case !a:
-		return -1
-	default:
-		return 1
-	}
-}
-
-// authorityRoles are the roles brief confers authority by (invariant 3):
-// none for a missing brief or one holding excluded or ex-member, its roles
-// otherwise.
-func authorityRoles(brief *briefs4contactus.ContactBrief) []string {
-	if brief == nil || holdsEndedRole(brief.Roles) {
-		return nil
-	}
-	return brief.Roles
+	return authority4contactus.ContactIDsBoundToUser(module, userID)
 }
 
 // holdsEndedRole reports whether roles hold excluded or ex-member.
-func holdsEndedRole(roles []string) bool {
-	return slices.ContainsFunc(roles, isEndedRole)
+func holdsEndedRole(roles []string) bool { return authority4contactus.HoldsEndedRole(roles) }
+
+func isEndedRole(role string) bool { return authority4contactus.IsEndedRole(role) }
+
+// callerContact is the caller's authority when there is no target contact
+// (create_contact, IsCurrentSpaceOwner).
+func callerContact(module *dbo4contactus.ContactusSpaceDbo, callerUserID string) callerAuthority {
+	return authority4contactus.ResolveCaller(module, callerUserID, nil)
 }
 
-func isEndedRole(role string) bool {
-	return role == const4contactus.SpaceMemberRoleExcluded || role == const4contactus.SpaceMemberRoleExMember
-}
-
-// callerContact is the caller's own contact the caller's authority is read
-// from when there is no target contact (create_contact): callerAuthorityIn.
-func callerContact(module *dbo4contactus.ContactusSpaceDbo, callerUserID string) (contactID string, brief *briefs4contactus.ContactBrief) {
-	contactID, brief, _ = callerAuthorityIn(module, callerUserID, nil)
-	return contactID, brief
-}
-
-// callerAuthorityOverContact resolves, for contact, the caller's OWN brief in
-// the same space and whether contact IS the caller's own: callerAuthorityIn.
-func callerAuthorityOverContact(
-	params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry,
-) (brief *briefs4contactus.ContactBrief, targetIsCaller bool) {
-	_, brief, targetIsCaller = callerAuthorityIn(params.SpaceModuleEntry.Data, params.UserID(), &contact)
-	return brief, targetIsCaller
-}
-
-// callerAuthorityIn is THE one resolution of a caller's authority in a Space
-// (invariant 6): the caller's own brief every gate reads authority from
-// (through authorityRoles), and whether target, when given, IS the caller's
-// own.
-//
-// The caller's contacts are the briefs bound to the caller, plus target when
-// the caller owns it (contactBinding.ownedBy: its document names the caller
-// and its brief names nobody). A target naming another user on either copy is
-// not the caller's and its brief adds nothing to the caller's authority, even
-// when the brief names the caller (invariant 4). Authority is the LEAST of the
-// caller's contacts (sortLeastAuthorityFirst), so a brief holding excluded or
-// ex-member wins and confers nothing, and a stale elevated duplicate never
-// passes a gate by luck of map order. Nothing depends on map iteration order.
-func callerAuthorityIn(
-	module *dbo4contactus.ContactusSpaceDbo, callerUserID string, target *dal4contactus.ContactEntry,
-) (contactID string, brief *briefs4contactus.ContactBrief, targetIsCaller bool) {
-	ids := contactIDsBoundToUser(module, callerUserID)
-	if target != nil {
-		binding := bindingOf(module, *target)
-		targetIsCaller = binding.ownedBy(callerUserID)
-		switch {
-		case binding.namesAnotherUser(callerUserID):
-			ids = slices.DeleteFunc(ids, func(id string) bool { return id == target.ID })
-		case targetIsCaller && module.HasContact(target.ID) && !slices.Contains(ids, target.ID):
-			ids = append(ids, target.ID)
-			sortLeastAuthorityFirst(module, ids)
-		}
-	}
-	if len(ids) > 0 {
-		contactID, brief = ids[0], module.Contacts[ids[0]]
-	}
-	return contactID, brief, targetIsCaller
-}
-
-// callerMembershipEnded reports whether the caller's brief
-// (callerAuthorityIn) holds excluded or ex-member.
-func callerMembershipEnded(brief *briefs4contactus.ContactBrief) bool {
-	return brief != nil && holdsEndedRole(brief.Roles)
-}
-
-// callerIsSpaceMember reports whether the caller's brief (callerAuthorityIn)
-// makes them a member of the space: it holds a member role and neither
-// excluded nor ex-member (invariant 3).
-func callerIsSpaceMember(brief *briefs4contactus.ContactBrief) bool {
-	return authorityRoles(brief) != nil && brief.IsSpaceMember()
+// callerAuthorityOverContact is the caller's authority over contact, and
+// whether contact IS the caller's own (callerAuthority.TargetIsCaller).
+func callerAuthorityOverContact(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) callerAuthority {
+	return authority4contactus.ResolveCaller(params.SpaceModuleEntry.Data, params.UserID(), &contact)
 }
 
 // authorizeMembershipChange is the gate of invariant 1 for a change of
@@ -269,8 +164,8 @@ func callerIsSpaceMember(brief *briefs4contactus.ContactBrief) bool {
 // or not contact is bound: remove_space_member and archive_contact gate an
 // unbound contact too, and nobody owns one.
 func authorizeMembershipChange(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry, lowers bool) error {
-	brief, targetIsCaller := callerAuthorityOverContact(params, contact)
-	if canManageMembership(brief) || (lowers && targetIsCaller) {
+	caller := callerAuthorityOverContact(params, contact)
+	if caller.CanManage() || (lowers && caller.TargetIsCaller()) {
 		return nil
 	}
 	return errSpaceMembershipManagementRequired()
@@ -299,7 +194,7 @@ func authorizeContactChange(params *dal4contactus.ContactusSpaceWorkerParams, co
 	if change == reversesEnd {
 		return authorizeReversal(params, contact)
 	}
-	if !bindingOf(params.SpaceModuleEntry.Data, contact).isBound() {
+	if !bindingOf(params.SpaceModuleEntry.Data, contact).IsBound() {
 		return nil
 	}
 	return authorizeMembershipChange(params, contact, change == lowersMembership)
@@ -313,11 +208,11 @@ func authorizeContactChange(params *dal4contactus.ContactusSpaceWorkerParams, co
 // write rule too (facade4invitus.ValidateSpaceMemberRoleWrite: an elevated
 // caller, never onto their own contact).
 func authorizeReversal(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) error {
-	brief, targetIsCaller := callerAuthorityOverContact(params, contact)
-	if !canManageMembership(brief) {
+	caller := callerAuthorityOverContact(params, contact)
+	if !caller.CanManage() {
 		return errSpaceMembershipManagementRequired()
 	}
-	return facade4invitus.ValidateSpaceMemberRoleWrite(authorityRoles(brief), targetIsCaller,
+	return facade4invitus.ValidateSpaceMemberRoleWrite(caller.Roles(), caller.TargetIsCaller(),
 		authorityRolesOf(params.SpaceModuleEntry.Data, contact), nil)
 }
 

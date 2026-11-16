@@ -57,7 +57,12 @@ func removeSpaceMemberTx(
 	}
 
 	if params.Contact.Record.Exists() {
-		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
+		// The document's copy takes the route's delta: member revoked
+		// (roleWrite, the one role-write primitive).
+		if roles := (roleWrite{revoke: []string{const4contactus.SpaceMemberRoleMember}}).onto(documentCopy, params.Contact.Data.Roles); !slices.Equal(roles, params.Contact.Data.Roles) {
+			params.Contact.Data.Roles = roles
+			params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", roles))
+		}
 	}
 	// The brief goes, the document stays (without authority roles), the
 	// bound user loses access: the one routine every membership-ending route
@@ -106,7 +111,7 @@ func removeSpaceMemberTx(
 // contactus module record -- the last real member may still leave, because the
 // ghost counts as a remaining user. The space then stays reachable (the ghost
 // passes authorizeSpaceAccess) but unadministrable (a nil brief fails
-// canManageMembership, so nobody can manage membership). That is a strictly
+// callerAuthority.CanManage, so nobody can manage membership). That is a strictly
 // better outcome than the total orphaning this guard prevents, and repairing
 // UserIDs/brief drift belongs with the last-manager question rather than here.
 func refuseEmptyingSpace(spaceUserIDs []string, removing ...string) error {

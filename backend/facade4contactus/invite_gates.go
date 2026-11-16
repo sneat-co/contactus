@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/sneat-co/contactus/backend/dal4contactus"
-	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
@@ -19,7 +18,7 @@ import (
 // invite onto an active unbound contact or their own. An invite onto a
 // contact that names ANOTHER user on either copy (contactBinding, invariant
 // 4), or holding "excluded" or "ex-member", needs membership-management
-// authority (canManageMembership): without this gate a plain member could
+// authority (callerAuthority.CanManage): without this gate a plain member could
 // invite an evicted user back onto their own contact and so reverse a
 // manager's eviction (Carbon review B1, round 3). An invite onto a contact
 // holding an authority-conferring role on either copy needs an elevated
@@ -34,13 +33,13 @@ func AuthorizeInviteToContact(params *dal4contactus.ContactWorkerParams) error {
 	if contact.Data.Status != dbmodels.StatusActive {
 		return fmt.Errorf("%w: cannot invite onto a contact that is not active", facade.ErrForbidden)
 	}
-	needsManager := holdsEndedMembershipRole(module, contact) || bindingOf(module, contact).namesAnotherUser(params.UserID())
+	needsManager := holdsEndedMembershipRole(module, contact) || bindingOf(module, contact).NamesAnotherUser(params.UserID())
 	needsElevated := len(authorityRolesOf(module, contact)) > 0
 	if !needsManager && !needsElevated {
 		return nil
 	}
-	callerBrief, _ := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact)
-	if needsElevated && !facade4invitus.HasElevatedSpaceMemberRole(authorityRoles(callerBrief)) {
+	caller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact)
+	if needsElevated && !caller.IsElevated() {
 		// Defence in depth (Fable review round 5, blocker 2): a claim onto
 		// this contact confers its authority role, so only a caller who may
 		// write that role (an elevated one) may invite onto it, whatever
@@ -48,7 +47,7 @@ func AuthorizeInviteToContact(params *dal4contactus.ContactWorkerParams) error {
 		return fmt.Errorf("%w: only a space owner, admin or creator may invite onto a contact holding an authority-conferring role",
 			facade.ErrForbidden)
 	}
-	if needsManager && !canManageMembership(callerBrief) {
+	if needsManager && !caller.CanManage() {
 		return fmt.Errorf("%w: only a membership manager may invite onto a contact bound to another user, excluded or an ex-member",
 			facade.ErrForbidden)
 	}
@@ -73,7 +72,7 @@ func RefuseInviteClaimOntoEndedMembership(params *dal4contactus.ContactusSpaceWo
 	}
 	module := params.SpaceModuleEntry.Data
 	if contact.Data.Status != dbmodels.StatusActive || holdsEndedMembershipRole(module, contact) ||
-		bindingOf(module, contact).namesAnotherUser(params.UserID()) {
+		bindingOf(module, contact).NamesAnotherUser(params.UserID()) {
 		return fmt.Errorf("%w: the invited contact is not active, is excluded from the space or is an ex-member, or is bound to another user",
 			facade.ErrForbidden)
 	}

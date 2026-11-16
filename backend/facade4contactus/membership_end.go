@@ -75,7 +75,7 @@ func endMemberships(
 	var userIDs []string
 	for i, contact := range contacts {
 		ending[contact.ID] = true
-		bound[i] = bindingOf(module, contact).userIDs()
+		bound[i] = bindingOf(module, contact).UserIDs()
 		for _, userID := range bound[i] {
 			if !slices.Contains(userIDs, userID) {
 				userIDs = append(userIDs, userID)
@@ -110,10 +110,17 @@ func endMemberships(
 		if !touched {
 			continue
 		}
-		if len(bound[i]) > 0 {
+		if len(bound[i]) > 0 || len(authorityRolesOf(module, contact)) > 0 {
+			// A bound contact: its own user or a manager. An UNBOUND contact
+			// holding an authority-conferring role on either copy: a
+			// manager, on every route alike (Fable review round 6, minor 5),
+			// since ending it strips that role and only an authorised caller
+			// may remove one.
 			if err = authorizeMembershipChange(params, contact, true); err != nil {
 				return nil, err
 			}
+		}
+		if len(bound[i]) > 0 {
 			for _, userID := range bound[i] {
 				if !keepsAccess(userID) && !slices.Contains(revoked, userID) {
 					revoked = append(revoked, userID)
@@ -129,7 +136,7 @@ func endMemberships(
 	// Writes and queued updates only from here on.
 	for i := range ended {
 		e := &ended[i]
-		if roles := withoutAuthorityRoles(e.contact.Data.Roles); len(roles) != len(e.contact.Data.Roles) {
+		if roles := revokeAuthority.onto(documentCopy, e.contact.Data.Roles); len(roles) != len(e.contact.Data.Roles) {
 			e.contact.Data.Roles = roles
 			e.rolesDropped, e.changed = true, true
 		}
@@ -137,10 +144,10 @@ func endMemberships(
 		switch {
 		case brief == nil:
 		case removeBriefs:
-			e.changed = e.changed || bindingOf(module, e.contact).isBound()
+			e.changed = e.changed || bindingOf(module, e.contact).IsBound()
 			params.AddSpaceModuleUpdates(module.RemoveContact(e.contact.ID))
 		default:
-			if roles := withoutAuthorityRoles(brief.Roles); len(roles) != len(brief.Roles) {
+			if roles := revokeAuthority.onto(briefCopy, brief.Roles); len(roles) != len(brief.Roles) {
 				brief.Roles = roles
 				params.SpaceModuleUpdates = requeueUpdate(params.SpaceModuleUpdates,
 					update.ByFieldPath(contactBriefFieldPath(e.contact.ID, "roles"), roles))
@@ -244,30 +251,17 @@ func readBoundUsers(
 // the space on userID, and the roles the user's brief of the space takes from
 // it. It does when contact exists and is active, has a brief, is userID's own
 // (contactBinding.ownedBy: no copy names anyone else), holds neither excluded
-// nor ex-member on either copy, and keeps a space role (standingRoles).
+// nor ex-member on either copy, and keeps a space role (roleWrite.fresh:
+// standingRoles).
 func confersMembership(module *dbo4contactus.ContactusSpaceDbo, contact dal4contactus.ContactEntry, userID string) ([]string, bool) {
 	brief := module.GetContactBriefByContactID(contact.ID)
 	if !contact.Record.Exists() || contact.Data.Status != dbmodels.StatusActive || brief == nil ||
-		!bindingOf(module, contact).ownedBy(userID) || holdsEndedMembershipRole(module, contact) {
+		!bindingOf(module, contact).OwnedBy(userID) || holdsEndedMembershipRole(module, contact) {
 		return nil, false
 	}
-	roles := standingRoles(contact.Data.Roles, brief.Roles)
+	// The user brief, repointed at this contact, is a new copy for it.
+	roles := roleWrite{}.fresh(userBriefCopy, contact.Data.Roles, brief.Roles)
 	return roles, len(roles) > 0
-}
-
-// standingRoles are the space roles a contact gives its user's brief of the
-// space when its two copies may have drifted: the document's
-// (userSpaceRolesOf), or the brief's when the document has none; an
-// authority-conferring role only when both copies hold it (invariant 4).
-func standingRoles(documentRoles, briefRoles []string) []string {
-	roles := userSpaceRolesOf(documentRoles)
-	if len(roles) == 0 {
-		roles = userSpaceRolesOf(briefRoles)
-	}
-	return slices.DeleteFunc(roles, func(role string) bool {
-		return facade4invitus.IsAuthorityConferringSpaceMemberRole(role) &&
-			(!slices.Contains(documentRoles, role) || !slices.Contains(briefRoles, role))
-	})
 }
 
 // repointUserSpaceBrief points the user's brief of the space, written for a
@@ -303,7 +297,7 @@ func removeFromUserIDs(params *dal4contactus.ContactusSpaceWorkerParams, userIDs
 
 // holdsAuthority reports whether roles hold an authority-conferring role.
 func holdsAuthority(roles []string) bool {
-	return len(withoutAuthorityRoles(roles)) != len(roles)
+	return slices.ContainsFunc(roles, facade4invitus.IsAuthorityConferringSpaceMemberRole)
 }
 
 // endContactMembership runs endMemberships for params.Contact on a contact

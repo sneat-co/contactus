@@ -205,10 +205,10 @@ func TestReview6_EnsureSpaceMemberOwnerNeedsAnElevatedCaller(t *testing.T) {
 		require.ErrorIs(t, EnsureSpaceMember(userCtx(ctx, membershipManagerID), req), facade4invitus.ErrCannotElevateOwnContact)
 	})
 	t.Run("the rule", func(t *testing.T) {
-		require.ErrorIs(t, authorizeOwnerGrant(memberAnd(const4contactus.SpaceMemberRoleContributor), false), facade.ErrForbidden)
-		require.ErrorIs(t, authorizeOwnerGrant(memberAnd(roleAdmin), true), facade4invitus.ErrCannotElevateOwnContact)
-		require.NoError(t, authorizeOwnerGrant(memberAnd(roleAdmin), false))
-		require.NoError(t, authorizeOwnerGrant(memberOwner(), true), "an owner gains nothing")
+		require.ErrorIs(t, authorizeOwnerGrant(callerWithRoles(memberAnd(const4contactus.SpaceMemberRoleContributor)...), false), facade.ErrForbidden)
+		require.ErrorIs(t, authorizeOwnerGrant(callerWithRoles(memberAnd(roleAdmin)...), true), facade4invitus.ErrCannotElevateOwnContact)
+		require.NoError(t, authorizeOwnerGrant(callerWithRoles(memberAnd(roleAdmin)...), false))
+		require.NoError(t, authorizeOwnerGrant(callerWithRoles(memberOwner()...), true), "an owner gains nothing")
 	})
 }
 

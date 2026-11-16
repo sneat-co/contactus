@@ -201,7 +201,7 @@ func readTableUser(t *testing.T, db dal.DB) *dbo4userus.UserEntry {
 // requireNoAuthorityRole asserts roles hold no authority-conferring role.
 func requireNoAuthorityRole(t *testing.T, roles []string, msgAndArgs ...any) {
 	t.Helper()
-	require.Equal(t, withoutAuthorityRoles(roles), roles, msgAndArgs...)
+	require.Equal(t, revokeAuthority.onto(documentCopy, roles), roles, msgAndArgs...)
 }
 
 func TestEndMembership_EveryRouteLeavesTheSamePostState(t *testing.T) {
@@ -661,7 +661,7 @@ func attackRows() []attackRow {
 			caller: roleGateOwnerUserID, act: removeMember("d1end"), check: requireListed("d1", true),
 		},
 	)
-	return append(rows, driftAttackRows()...)
+	return append(append(rows, driftAttackRows()...), round7AttackRows()...)
 }
 
 // driftAttackRows (Fable review round 5, blocker 1 and minor 3): the copies

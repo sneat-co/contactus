@@ -6,9 +6,9 @@ import (
 
 	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/facade4contactus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	contractdal "github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -27,6 +27,11 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	createdAt time.Time,
 	byUserID string,
 ) (records []record.Record, err error) {
+	// Both new copies of the creator's roles (the brief here, the document in
+	// newMemberContactEntryFromContactBrief) are one value built by the
+	// role-write primitive (facade4contactus.CreatorRoles): the roles spaceus
+	// grants its creator, plus member.
+	creatorBrief.Roles = facade4contactus.CreatorRoles(creatorBrief.Roles)
 	contactusSpace := dal4contactus.NewContactusSpaceEntry(spaceID)
 	contactusSpace.Data.AddContact(userContactID, &creatorBrief)
 	// The creator's derived module UserIDs index must come from the creator's
@@ -70,7 +75,7 @@ func newMemberContactEntryFromContactBrief(
 	member.Data.ContactBrief = memberBrief
 	member.Data.RotateAuthorityGenerations()
 	member.Data.Status = dbmodels.StatusActive
-	_ = member.Data.AddRole(const4contactus.SpaceMemberRoleMember)
+	member.Data.Roles = facade4contactus.CreatorRoles(memberBrief.Roles)
 	member.Data.CreatedAt = now
 	member.Data.CreatedBy = byUserID
 	dbo4linkage.UpdateRelatedIDs(spaceID, &member.Data.WithRelated, &member.Data.WithRelatedIDs)

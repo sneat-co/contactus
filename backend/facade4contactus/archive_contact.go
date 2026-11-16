@@ -67,7 +67,7 @@ func archiveContactTxWorker(
 // Three facts fix the shape of the rule:
 //
 //   - Revoking membership is a MANAGEMENT operation everywhere else in this
-//     package. Its add side is gated by canManageMembership
+//     package. Its add side is gated by callerAuthority.CanManage
 //     (owner/admin/contributor/creator, the shared authority table), and
 //     dto4contactus.SetRolesRequest.Validate refuses remove:["member"]
 //     outright -- "use remove_member endpoint to remove members from space".
@@ -76,7 +76,7 @@ func archiveContactTxWorker(
 //     facade4invitus.AuthorityConferringSpaceMemberRoles, so no arrangement of
 //     removals grants the caller anything.
 //   - A caller with no brief in this space resolves to a nil callerBrief, which
-//     canManageMembership rejects. The gate fails closed.
+//     callerAuthority.CanManage rejects. The gate fails closed.
 //
 // SELF-ARCHIVE IS ALLOWED (targetIsCaller). Archiving a contact bound to a
 // user ends that user's membership: the space is dropped from their user

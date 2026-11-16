@@ -7,7 +7,6 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
-	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
@@ -29,11 +28,13 @@ import (
 // Two outcomes, both in the transaction that writes the contact:
 //   - roles changed and the contact is still a member: spaces.<id>.roles takes
 //     the request's delta of well-known space member roles on its OWN roles
-//     (one leaf update; see userSpaceRolesOf and updateContactRoles), so a role
+//     (one leaf update; roleWrite.ontoUserBrief, role_writes.go), so a role
 //     the request did not name never moves from the contact onto the user
 //     record.
 //   - membership ended (archive, delete, status archived/deleted, an
-//     "excluded"/"ex-member" role, or no well-known role left): the one
+//     "excluded"/"ex-member" role, or a request that takes the last
+//     user-space role of a member away, contactRolesChange.endsMembership):
+//     the one
 //     routine endMemberships (membership_end.go) does what every such route
 //     does: authorise, strip the authority roles, revoke access, drop the
 //     user's brief, rotate the epoch.
@@ -84,7 +85,7 @@ func readLinkedUserOfContact(
 // "customer" is left out too: it makes nobody a user OF the space.
 // facade4invitus keeps a customer out of space.userIDs and off the user record
 // altogether (its nonSpaceMemberRoles, unexported, holds exactly this role), so
-// a contact left with only "customer" has no membership (membershipEnded).
+// a contact left with only "customer" has no membership (holdsUserSpaceRole).
 func userSpaceRolesOf(contactRoles []string) []string {
 	roles := make([]string, 0, len(contactRoles))
 	for _, role := range contactRoles {
@@ -101,23 +102,6 @@ func userSpaceRolesOf(contactRoles []string) []string {
 var logSkippedSync = func(ctx context.Context, spaceID coretypes.SpaceID, contactID, userID, reason string) {
 	logus.Warningf(ctx, "contactus: user space roles sync skipped (%s): spaceID=%s contactID=%s userID=%s",
 		reason, spaceID, contactID, userID)
-}
-
-// membershipEnded reports whether a contact with these roles no longer
-// confers any standing in the space: it has no well-known space member role
-// left (a user brief cannot exist with none), or it is excluded or an
-// ex-member.
-func membershipEnded(roles []string) bool {
-	roles = userSpaceRolesOf(roles)
-	return len(roles) == 0 ||
-		slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) ||
-		slices.Contains(roles, const4contactus.SpaceMemberRoleExMember)
-}
-
-// withoutAuthorityRoles returns a new slice of roles minus every
-// authority-conferring one.
-func withoutAuthorityRoles(roles []string) []string {
-	return slices.DeleteFunc(slices.Clone(roles), facade4invitus.IsAuthorityConferringSpaceMemberRole)
 }
 
 // requeueUpdate drops any queued update of u's field path and queues u, so a
