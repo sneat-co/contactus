@@ -1,15 +1,16 @@
 package facade4contactus
 
 import (
+	"context"
 	"slices"
 
+	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
-	"github.com/strongo/slice"
 )
 
 // validateContactRoleWrite gates a DIRECT write of space member roles by the
@@ -35,137 +36,243 @@ func validateContactRoleWrite(
 	params *dal4contactus.ContactWorkerParams,
 	roles dto4contactus.SetRolesRequest,
 ) error {
-	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
-
-	var callerRoles []const4contactus.SpaceMemberRole
-	if callerBrief != nil {
-		callerRoles = callerBrief.Roles
-	}
-
-	return facade4invitus.ValidateSpaceMemberRoleWrite(
-		callerRoles, targetIsCaller, roles.Add, roles.Remove)
+	caller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
+	return facade4invitus.ValidateSpaceMemberRoleWrite(caller.Roles(), caller.TargetIsCaller(), roles.Add, roles.Remove)
 }
 
-// callerAuthorityOverContact resolves, for the contact this worker is about to
-// write, the caller's OWN brief in the same space (the thing every role gate in
-// this package reads as authority) and whether the target contact IS the
-// caller's own.
-//
-// Two ways the target can be the caller's own contact: the brief lookup
-// resolves to it, or the contact document is bound to the caller's uid. Both
-// are checked, because a contact whose uid is set but whose brief has drifted
-// must not become a self-elevation loophole.
-//
-// Extracted verbatim from validateContactRoleWrite so validateContactArchive
-// resolves the caller identically. A second, subtly different copy of this
-// resolution is exactly how a gate develops a hole.
-func callerAuthorityOverContact(
-	params *dal4contactus.ContactWorkerParams,
-) (callerBrief *briefs4contactus.ContactBrief, targetIsCaller bool) {
-	callerUserID := params.UserID()
-	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
-	targetIsCaller = (callerContactID != "" && callerContactID == params.Contact.ID) ||
-		(params.Contact.Data.UserID != "" && params.Contact.Data.UserID == callerUserID)
-	return callerBrief, targetIsCaller
+// rolesCopy is one copy of a contact's roles: the document's, its brief's in
+// the Space's contactus record, or a bound user's brief of the Space
+// (users/{uid}.spaces[s]), before and after a request.
+type rolesCopy struct {
+	before, after []string
+	// user is the user record of a user-brief copy, nil for the other two.
+	user *dbo4userus.UserEntry
 }
 
-func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4contactus.SetRolesRequest) (updatedContactFields []string, err error) {
-	if err = validateContactRoleWrite(params, roles); err != nil {
-		return nil, err
+func (c rolesCopy) changed() bool { return !slices.Equal(c.before, c.after) }
+
+// contactRolesChange is what a roles request does to each copy of a
+// contact's roles (updateContactRoles). Each copy takes the request's delta
+// on its OWN roles: a role the request does not name never moves from one copy
+// to another (Fable review round 5, blocker 1).
+type contactRolesChange struct {
+	document rolesCopy
+	// brief is nil when the contact has no brief.
+	brief *rolesCopy
+	// users are the user briefs of the space written for this contact, of
+	// every user its binding names (both users of a split binding).
+	users []rolesCopy
+	// ended: the request takes the membership away (endsMembership), so
+	// update_contact runs the ending routine (endContactMembership), bound
+	// or not.
+	ended bool
+}
+
+// copies are every copy of the roles the change looks at.
+func (c *contactRolesChange) copies() []rolesCopy {
+	copies := []rolesCopy{c.document}
+	if c.brief != nil {
+		copies = append(copies, *c.brief)
 	}
-	var removedCount int
-	var addedCount int
-	params.Contact.Data.Roles, removedCount = slice.RemoveInPlace(params.Contact.Data.Roles, func(v string) bool {
-		return slices.Contains(roles.Remove, v)
-	})
-	for _, role := range roles.Add {
-		if !slices.Contains(params.Contact.Data.Roles, role) {
-			addedCount++
-			params.Contact.Data.Roles = append(params.Contact.Data.Roles, role)
+	return append(copies, c.users...)
+}
+
+// classify decides what the change does to the membership (invariants 1 and
+// 2 of user_binding.go) from what EVERY copy holds before and after:
+// removing excluded or ex-member from any copy reverses an end; any
+// well-known Space role (other than those two) that any copy gains raises the
+// membership; anything else lowers it at most.
+func (c *contactRolesChange) classify() membershipChange {
+	raises := false
+	for _, rc := range c.copies() {
+		for _, role := range rc.before {
+			if isEndedRole(role) && !slices.Contains(rc.after, role) {
+				return reversesEnd
+			}
+		}
+		for _, role := range rc.after {
+			if !slices.Contains(rc.before, role) && !isEndedRole(role) &&
+				slices.Contains(const4contactus.SpaceMemberWellKnownRoles, role) {
+				raises = true
+			}
 		}
 	}
-	if removedCount > 0 || addedCount > 0 {
-		updatedContactFields = append(updatedContactFields, "roles")
-		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
-		// The space-module BRIEF write is deliberately NOT queued here. Its sole
-		// caller, updateContactTx, already owns it and knows which of the two
-		// mutually exclusive forms is correct: contacts.<id>.roles when the brief
-		// exists, or the whole contacts.<id> value (SetContactBrief) when it does
-		// not. Queuing a contacts.<id>.roles update here as well produced an
-		// illegal batch either way, because every SpaceModuleUpdates entry is
-		// flushed as ONE tx.Update and the Firestore client rejects a batch that
-		// holds a field path together with a prefix of it (or a duplicate of it),
-		// client-side, before any RPC:
-		//   - brief present: contacts.<id>.roles queued twice ->
-		//     "field path [contacts <id> roles] cannot be used in the same update
-		//     as [contacts <id> roles]"
-		//   - brief absent:  contacts.<id>.roles + contacts.<id> ->
-		//     "field path [contacts <id>] cannot be used in the same update as
-		//     [contacts <id> roles]"
-		// The in-memory test DB tolerates both orderings, so only an assertion on
-		// the queued batch itself catches this -- see
-		// TestUpdateContactRoles_QueuesOneLegalSpaceModuleUpdateBatch.
+	if raises {
+		return raisesMembership
 	}
-
-	return updatedContactFields, err
+	return lowersMembership
 }
 
-// removeContactRoles drops the space-member role from a contact being archived
-// -- from the contact DOCUMENT and from that contact's brief in the contactus
-// space-module record -- and QUEUES both writes. It queues nothing at all when
-// the contact does not hold the role.
-//
-// Every part of that was broken before, and ArchiveContact is its only caller,
-// so archiving any contact carrying "member" failed outright:
-//
-//   - The space-module update was appended straight to
-//     params.SpaceModuleUpdates, which does not mark the record as changed, so
-//     dal4spaceus.applySpaceModuleUpdates rejected the whole transaction with
-//     "space module record should be marked as changed before applying
-//     updates". params.AddSpaceModuleUpdates does both -- and, because it
-//     appends only when there is something to append, it also keeps the
-//     no-roles case out of applySpaceModuleUpdates' "marked changed, nothing
-//     queued" branch, which is a wholesale tx.Set of the record decoded through
-//     dbo4contactus.ContactusSpaceDbo and would erase every extension-owned
-//     field that struct does not model.
-//   - The field path was built as
-//     fmt.Sprintf("contacts.%s.roles.%s", contact.ID, u.FieldName()).
-//     update.ByFieldName splits its argument on ".", and RolesField.RemoveRole
-//     names its update "roles", so this addressed contacts.<id>.roles.roles --
-//     indexing "roles", an ARRAY of strings, as though it were a map.
-//   - The value written was contact.Data.Roles, which nothing here modified, so
-//     even at a legal path it would have written the member role straight back
-//     while leaving the contact document untouched.
-//
-// The new array is written whole at the contacts.<id>.roles leaf. That is the
-// form update_contact.go's updateContactBriefField and
-// with.RolesField.RemoveRole already use, and the only one available:
-// dal-go/record's update package offers DeleteField and no array-remove
-// sentinel, so a read-modify-write of the slice inside the transaction that
-// read it is the whole vocabulary. It is also legal to batch, being a leaf that
-// no other queued path is a prefix of --
-// TestArchiveContact_QueuesOneLegalSpaceModuleUpdateBatch pins that.
-func removeContactRoles(params *dal4contactus.ContactWorkerParams) {
-	contact := params.Contact
+func isSpaceRole(role string) bool {
+	return slices.Contains(const4contactus.SpaceMemberWellKnownRoles, role)
+}
 
-	// Queued, not written: dal4contactus.RunContactWorker flushes
-	// params.ContactUpdates through applyContactUpdates after the worker
-	// returns. Same shape as removeSpaceMemberTx, including its
-	// Record.Exists() guard -- benign today (a missing record decodes to a
-	// zero ContactDbo whose nil Roles make RemoveRole queue nothing) but a
-	// latent tx.Update against a non-existent document the moment ContactDbo
-	// gains a default role.
-	if contact.Record.Exists() {
-		params.ContactUpdates = append(params.ContactUpdates,
-			contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
-	}
+// holdsUserSpaceRole reports whether roles hold a user-space role
+// (userSpaceRolesOf: a well-known Space role other than customer) other than
+// excluded and ex-member: a role that makes its holder a user of the space.
+func holdsUserSpaceRole(roles []string) bool {
+	return slices.ContainsFunc(userSpaceRolesOf(roles), func(role string) bool { return !isEndedRole(role) })
+}
 
-	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(contact.ID)
-	if contactBrief == nil {
-		return
+// namesUserSpaceRole reports whether the request adds or removes a
+// user-space role. A request naming only product roles or customer never
+// takes a membership away (invariant 1: a product role is not Space
+// membership; customer makes nobody a user of the space).
+func namesUserSpaceRole(roles dto4contactus.SetRolesRequest) bool {
+	return len(userSpaceRolesOf(roles.Add)) > 0 || len(userSpaceRolesOf(roles.Remove)) > 0
+}
+
+// endsMembership decides whether the request takes the membership away: a
+// TRANSITION of a membership, never a state of roles alone (Fable review
+// round 6, major 3). It does when
+//   - a copy holds excluded or ex-member after the request: an explicit end,
+//     or an end that has not taken effect yet (drifted copies, a bound user
+//     still listed, an authority role left) and that every roles write of
+//     the contact completes; or
+//   - the request names a user-space role, the document is left with none,
+//     and the contact had a membership to lose: a user-space role before on
+//     the document, the brief or a bound user's brief, or a bound user still
+//     listed in the space (listed); or
+//   - a bound user's brief that held a role is left with none (drifted
+//     copies; a user brief cannot exist with none).
+//
+// A contact that never was a member -- a bound customer, a product-only
+// contact, an outside co-host bound to a user who is not listed -- is never
+// ended by a roles write; nor is a manager's removal of ex-member alone from
+// such a contact, which leaves it bound and role-free.
+func (c *contactRolesChange) endsMembership(roles dto4contactus.SetRolesRequest, listed bool) bool {
+	if slices.ContainsFunc(c.copies(), func(rc rolesCopy) bool { return holdsEndedRole(rc.after) }) {
+		return true
 	}
-	if len(contactBrief.RemoveRole(const4contactus.SpaceMemberRoleMember)) > 0 {
-		params.AddSpaceModuleUpdates(update.ByFieldPath(
-			contactBriefFieldPath(contact.ID, "roles"), contactBrief.Roles))
+	if !namesUserSpaceRole(roles) {
+		return false
 	}
+	heldBefore := slices.ContainsFunc(c.copies(), func(rc rolesCopy) bool { return holdsUserSpaceRole(rc.before) })
+	if !holdsUserSpaceRole(c.document.after) && (heldBefore || listed) {
+		return true
+	}
+	return slices.ContainsFunc(c.users, func(rc rolesCopy) bool { return len(rc.before) > 0 && len(rc.after) == 0 })
+}
+
+// readsUserBriefs reports whether updateContactRoles needs the bound users'
+// briefs of the space: only a well-known Space role can change one. When the
+// contact's own copies already end the membership (endedByContact: one holds
+// excluded or ex-member after the request), the ending routine reads the
+// users itself, and the user briefs matter only to classify a request that
+// could raise the membership or reverse an end.
+func readsUserBriefs(roles dto4contactus.SetRolesRequest, endedByContact bool) bool {
+	if !slices.ContainsFunc(roles.Add, isSpaceRole) && !slices.ContainsFunc(roles.Remove, isSpaceRole) {
+		return false
+	}
+	return !endedByContact ||
+		slices.ContainsFunc(roles.Add, func(role string) bool { return isSpaceRole(role) && !isEndedRole(role) }) ||
+		slices.ContainsFunc(roles.Remove, isEndedRole)
+}
+
+// updateContactRoles applies roles to params.Contact: the request's delta to
+// each copy of its roles (contactRolesChange), through the one role-write
+// primitive (roleWrite). It only reads (the user briefs of the bound users,
+// when the request names a Space role) and changes memory; update_contact
+// writes the result (writeContactRolesChange).
+//
+// Two gates run first, before anything is changed or written:
+//   - the role-write rule on the REQUESTED roles (validateContactRoleWrite);
+//   - the membership rule on what the request does to ANY copy
+//     (authorizeContactChange with contactRolesChange.classify).
+//
+// The ending routine (endContactMembership) gates the end itself, bound or
+// not, in its read phase (endMemberships).
+//
+// A membership of a BOUND contact that the request ends by leaving no
+// user-space role is recorded as ex-member on both copies.
+//
+// A request that changes no copy returns nil and writes nothing.
+func updateContactRoles(
+	ctx context.Context, tx dal.ReadSession, params *dal4contactus.ContactWorkerParams, roles dto4contactus.SetRolesRequest,
+) (*contactRolesChange, error) {
+	if err := validateContactRoleWrite(params, roles); err != nil {
+		return nil, err
+	}
+	module, contact := params.SpaceModuleEntry.Data, params.Contact
+	write := roleWrite{grant: roles.Add, revoke: roles.Remove}
+	change := &contactRolesChange{document: rolesCopy{before: contact.Data.Roles, after: write.onto(documentCopy, contact.Data.Roles)}}
+	brief := module.GetContactBriefByContactID(contact.ID)
+	var briefAfter []string
+	if brief != nil {
+		briefAfter = write.onto(briefCopy, brief.Roles)
+		change.brief = &rolesCopy{before: brief.Roles, after: briefAfter}
+	}
+	binding := bindingOf(module, contact)
+	endedByContact := holdsEndedRole(change.document.after) || (change.brief != nil && holdsEndedRole(change.brief.after))
+	if readsUserBriefs(roles, endedByContact) {
+		for _, userID := range binding.UserIDs() {
+			user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contact.ID, userID)
+			if err != nil {
+				return nil, err
+			}
+			if user != nil {
+				userRoles := user.Data.GetUserSpaceInfoByID(params.Space.ID).Roles
+				change.users = append(change.users, rolesCopy{user: user, before: userRoles,
+					after: write.ontoUserBrief(userRoles, change.document.after, briefAfter)})
+			}
+		}
+	}
+	if !slices.ContainsFunc(change.copies(), rolesCopy.changed) {
+		return nil, nil
+	}
+	if err := authorizeContactChange(params.ContactusSpaceWorkerParams, contact, change.classify()); err != nil {
+		return nil, err
+	}
+	listed := slices.ContainsFunc(binding.UserIDs(), func(userID string) bool {
+		return slices.Contains(params.Space.Data.UserIDs, userID) || slices.Contains(module.UserIDs, userID)
+	})
+	change.ended = change.endsMembership(roles, listed)
+	if change.ended && binding.IsBound() && !holdsEndedRole(change.document.after) &&
+		(change.brief == nil || !holdsEndedRole(change.brief.after)) {
+		// The membership ended by "no user-space role left": it is recorded
+		// as ex-member on both copies, so that, like any other ended
+		// membership, only a manager takes it back -- every admission gate
+		// refuses an ex-member (Fable review round 5, minor 4).
+		exMember := roleWrite{grant: []string{const4contactus.SpaceMemberRoleExMember}}
+		change.document.after = exMember.onto(documentCopy, change.document.after)
+		if change.brief != nil {
+			change.brief.after = exMember.onto(briefCopy, change.brief.after)
+		}
+	}
+	if change.document.changed() {
+		contact.Data.Roles = change.document.after
+		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", contact.Data.Roles))
+	}
+	if change.brief != nil && change.brief.changed() {
+		brief.Roles = change.brief.after
+	}
+	return change, nil
+}
+
+// writeContactRolesChange writes what updateContactRoles decided, after
+// every gate of update_contact. The brief's roles are queued by the caller,
+// which owns the brief write. When the membership ended, the one ending
+// routine runs (endContactMembership), bound or not: it strips the authority
+// roles and, for a bound contact, revokes access and drops or repoints the
+// user briefs. Otherwise each changed user brief gets its new roles as one
+// leaf update.
+func writeContactRolesChange(
+	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams, change *contactRolesChange,
+) error {
+	if change.ended {
+		return endContactMembership(ctx, tx, params, false)
+	}
+	for _, rc := range change.users {
+		if !rc.changed() {
+			continue
+		}
+		brief := rc.user.Data.GetUserSpaceInfoByID(params.Space.ID)
+		brief.Roles = rc.after
+		if err := txUpdate(ctx, tx, rc.user.Record.Key(), []update.Update{
+			update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

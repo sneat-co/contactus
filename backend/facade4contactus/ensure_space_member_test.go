@@ -8,7 +8,9 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
@@ -172,6 +174,13 @@ func newMembershipFixture(t *testing.T, managerCanManage bool) (context.Context,
 	module.Data.UserIDs = []string{membershipManagerID}
 	require.NoError(t, module.Data.Validate())
 
+	managerContact := dal4contactus.NewContactEntry(testSpaceID, "managercontact")
+	managerContact.Data.ContactBrief = *managerBrief
+	managerContact.Data.Status = dbmodels.StatusActive
+	managerContact.Data.RelatedIDs = []string{dbo4linkage.NoRelatedID}
+	managerContact.Data.CreatedAt, managerContact.Data.CreatedBy = now, membershipManagerID
+	require.NoError(t, managerContact.Data.Validate())
+
 	targetContact := dal4contactus.NewContactEntry(testSpaceID, membershipContactID)
 	targetContact.Data.ContactBrief = *targetBrief
 	targetContact.Data.Status = dbmodels.StatusActive
@@ -204,6 +213,7 @@ func newMembershipFixture(t *testing.T, managerCanManage bool) (context.Context,
 			return tx.InsertMulti(ctx, []record.Record{
 				space.Record,
 				module.Record,
+				managerContact.Record,
 				targetContact.Record,
 				targetUser.Record,
 			})
@@ -257,11 +267,9 @@ func readMembershipSpace(t *testing.T, db dal.DB) dbo4spaceus.SpaceEntry {
 func TestCanManageMembershipDelegatesToTheSharedTable(t *testing.T) {
 	for _, role := range const4contactus.SpaceMemberWellKnownRoles {
 		t.Run(role, func(t *testing.T) {
-			brief := &briefs4contactus.ContactBrief{}
-			brief.Roles = []string{role}
-
-			want := facade4invitus.HasSpaceManagementAuthority(brief.Roles)
-			require.Equal(t, want, canManageMembership(brief),
+			want := facade4invitus.HasSpaceManagementAuthority([]string{role}) && role != const4contactus.SpaceMemberRoleExcluded &&
+				role != const4contactus.SpaceMemberRoleExMember
+			require.Equal(t, want, callerWithRoles(role).CanManage(),
 				"canManageMembership must agree with the shared authority table for %q."+
 					" If this fails, someone re-inlined a private list -- that is the D4 drift,"+
 					" and it is how a member could self-appoint into membership management.", role)
@@ -269,13 +277,11 @@ func TestCanManageMembershipDelegatesToTheSharedTable(t *testing.T) {
 	}
 
 	t.Run("nil brief manages nothing", func(t *testing.T) {
-		require.False(t, canManageMembership(nil))
+		require.False(t, callerContact(dal4contactus.NewContactusSpaceEntry(testSpaceID).Data, "nobody").CanManage())
 	})
 
 	t.Run("a plain member manages nothing", func(t *testing.T) {
-		brief := &briefs4contactus.ContactBrief{}
-		brief.Roles = []string{const4contactus.SpaceMemberRoleMember}
-		require.False(t, canManageMembership(brief))
+		require.False(t, callerWithRoles(const4contactus.SpaceMemberRoleMember).CanManage())
 	})
 }
 
@@ -382,7 +388,28 @@ func TestEnsureSpaceMember_EdgeCasesAndErrors(t *testing.T) {
 		req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
 		err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "user is already represented by another contact")
+		require.ErrorIs(t, err, facade.ErrBadRequest)
+		require.Contains(t, err.Error(), "a user can be linked only to a single contact in a space")
+	})
+
+	// GetContactBriefByUserID returns ONE map-random match, so a user already
+	// bound to the target AND to another contact was admitted whenever the
+	// target came first. Every other binding counts.
+	t.Run("user bound to the target and to another contact", func(t *testing.T) {
+		for range 64 {
+			params := newMembershipWorkerParams(membershipContactID)
+			contactBrief := &briefs4contactus.ContactBrief{}
+			contactBrief.UserID = "userB"
+			params.SpaceModuleEntry.Data.AddContact(membershipContactID, contactBrief)
+			otherBrief := &briefs4contactus.ContactBrief{}
+			otherBrief.UserID = "userB"
+			params.SpaceModuleEntry.Data.AddContact("other_contact", otherBrief)
+
+			req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+			err := ensureSpaceMemberTx(ctx, mockTxForEnsure{}, params, req, membershipManagerID)
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.Contains(t, err.Error(), "a user can be linked only to a single contact in a space")
+		}
 	})
 
 	t.Run("user space brief points to another contact", func(t *testing.T) {
@@ -437,6 +464,10 @@ type mockTxForEnsure struct {
 	modifyUser func(user *dbo4userus.UserDbo)
 }
 
+func (m mockTxForEnsure) Get(ctx context.Context, rec record.Record) error {
+	return m.GetMulti(ctx, []record.Record{rec})
+}
+
 func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) error {
 	for _, r := range records {
 		r.SetError(record.ErrNoError)
@@ -452,6 +483,33 @@ func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) 
 				m.modifyUser(u)
 			}
 		}
+		if c, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
+			c.Status = dbmodels.StatusActive
+		}
 	}
 	return nil
+}
+
+// Carbon review minor 7 (round 2): a contact that is not active may still
+// have a brief (left behind before this PR's routes removed them). It is not
+// admitted: the user would gain the Space through an archived or deleted
+// contact.
+func TestEnsureSpaceMember_RefusesAContactThatIsNotActive(t *testing.T) {
+	for _, status := range []string{dbmodels.StatusArchived, dbmodels.StatusDeleted} {
+		t.Run(status, func(t *testing.T) {
+			ctx, db := newMembershipFixture(t, true)
+			require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Update(ctx, dal4contactus.NewContactKey(testSpaceID, membershipContactID),
+					[]update.Update{update.ByFieldName("status", status)})
+			}))
+			writes := new(int)
+			ctx = facade.WithSneatDB(ctx, writeCountingDB{DB: db, writes: writes})
+			err := EnsureSpaceMember(userCtx(ctx, membershipTargetID),
+				membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID))
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.ErrorContains(t, err, "contact is not active")
+			require.Zero(t, *writes)
+			require.NotContains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+		})
+	}
 }

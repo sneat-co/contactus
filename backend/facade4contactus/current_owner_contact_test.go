@@ -16,13 +16,30 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/require"
 	"github.com/strongo/strongoapp/person"
 	"github.com/strongo/strongoapp/with"
 )
 
 const currentOwnerSpace coretypes.SpaceID = "personal1"
+
+func TestCurrentSpaceOwnerRejectsSplitAuthoritySource(t *testing.T) {
+	db := currentOwnerFixture(t)
+	require.NoError(t, db.RunReadonlyTransaction(context.Background(), func(ctx context.Context, tx dal.ReadTransaction) error {
+		session := &currentOwnerSession{ReadTransaction: tx, mutate: func(rec record.Record) {
+			if contact, ok := rec.Data().(*dbo4contactus.ContactDbo); ok {
+				contact.UserID = "another"
+			}
+		}}
+		owner, err := IsCurrentSpaceOwner(ctx, session, currentOwnerSpace, "owner")
+		require.False(t, owner)
+		require.ErrorIs(t, err, facade.ErrForbidden)
+		return nil
+	}))
+}
 
 func currentOwnerFixture(t *testing.T) dal.DB {
 	t.Helper()
@@ -44,6 +61,14 @@ func currentOwnerFixture(t *testing.T) dal.DB {
 	})
 	contact := &briefs4contactus.ContactBrief{Type: briefs4contactus.ContactTypePerson, Names: &person.NameFields{FirstName: "Owner"}}
 	contact.UserID, contact.Roles = "owner", []string{const4contactus.SpaceMemberRoleOwner}
+	contactDoc := dal4contactus.NewContactEntry(currentOwnerSpace, "contact1")
+	contactDoc.Data.ContactBrief = *contact
+	contactDoc.Data.Status = dbmodels.StatusActive
+	contactDoc.Data.Gender, contactDoc.Data.AgeGroup = "unknown", "unknown"
+	contactDoc.Data.CountryID = with.UnknownCountryID
+	contactDoc.Data.CreatedAt, contactDoc.Data.CreatedBy = now, "owner"
+	contactDoc.Data.RelatedIDs = []string{"-"}
+	contactDoc.Data.IncreaseVersion(now, "owner")
 	entry := dal4contactus.NewContactusSpaceEntry(currentOwnerSpace)
 	entry.Data.Contacts = map[string]*briefs4contactus.ContactBrief{"contact1": contact}
 	if err := space.Data.Validate(); err != nil {
@@ -56,7 +81,7 @@ func currentOwnerFixture(t *testing.T) dal.DB {
 		t.Fatal("invalid Contactus fixture", err)
 	}
 	if err := db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		for _, rec := range []record.Record{space.Record, user.Record, entry.Record} {
+		for _, rec := range []record.Record{space.Record, user.Record, entry.Record, contactDoc.Record} {
 			if err := tx.Set(ctx, rec); err != nil {
 				return err
 			}
@@ -167,7 +192,7 @@ func TestCurrentSpaceOwnerCanonicalContactJoin(t *testing.T) {
 				if err != nil || ok != (name == "owner") {
 					t.Fatal(name, ok, err)
 				}
-				if name == "owner" && session.reads != 3 {
+				if name == "owner" && session.reads != 4 {
 					t.Fatal("reads escaped supplied session", session.reads)
 				}
 				return nil

@@ -5,6 +5,7 @@ import (
 
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
@@ -97,6 +98,9 @@ func TestSetContactsStatus_ArchiveRemovesBriefEntry(t *testing.T) {
 func TestSetContactsStatus_ReactivateAfterArchiveRestoresBrief(t *testing.T) {
 	ctx, db := newTestDBWithSpace(t, testUserID)
 	seedActiveContact(t, db, "A")
+	// Reactivating reverses an ended membership: a membership manager's job
+	// (invariant 2 of user_binding.go).
+	seedBriefBoundTo(t, db, testUserID, "managerc", const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleOwner)
 
 	req := func(status string) dto4contactus.SetContactsStatusRequest {
 		return dto4contactus.SetContactsStatusRequest{

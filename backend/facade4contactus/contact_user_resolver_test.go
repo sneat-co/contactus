@@ -136,3 +136,14 @@ func (m mockReadSession) Get(ctx context.Context, record record.Record) error {
 	}
 	return nil
 }
+
+// GetMulti reads every record through getFunc: the resolver reads the contact
+// and the Space's contactus record in one batch.
+func (m mockReadSession) GetMulti(ctx context.Context, records []record.Record) error {
+	for _, r := range records {
+		if err := m.Get(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}

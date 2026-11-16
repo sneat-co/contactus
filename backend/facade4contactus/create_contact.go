@@ -60,13 +60,13 @@ func CreateContact(
 	}
 
 	err = dal4spaceus.CreateSpaceItem(ctx, request.SpaceRequest, const4contactus.ExtensionID, new(dbo4contactus.ContactusSpaceDbo),
-		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4contactus.ContactusSpaceDbo]) (err error) {
+		dal4contactus.FreshContactusRecordPerAttempt(func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams) (err error) {
 			if contact, err = CreateContactTx(ctx, tx, userCanBeNonSpaceMember, request, params); err != nil {
 				return fmt.Errorf("failed in CreateContactTx(): %w", err)
 			}
 			logus.Debugf(ctx, "Created contact: %s", contact.Key.String())
 			return err
-		},
+		}),
 	)
 	if err != nil {
 		err = fmt.Errorf("failed in dal4spaceus.CreateSpaceItem(): %w", err)
@@ -91,10 +91,22 @@ func CreateContactTx(
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return
 	}
+	if err = dal4contactus.ValidateCallerBindings(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, params.UserID()); err != nil {
+		return contact, err
+	}
 	userID := params.UserID()
 	now := params.Started
-	userContactID, userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(userID)
-	if !userCanBeNonSpaceMember && (userContactBrief == nil || !userContactBrief.IsSpaceMember()) {
+	// The caller is resolved the one way every gate resolves one
+	// (callerContact -> authority4contactus.ResolveCaller, invariant 6 of user_binding.go).
+	// A caller whose brief holds excluded or ex-member (old data: still listed
+	// in space.userIDs) creates nothing, whatever userCanBeNonSpaceMember says
+	// (Fable review round 5, blocker 2).
+	caller := callerContact(params.SpaceModuleEntry.Data, userID)
+	userContactID := caller.ContactID()
+	if caller.Ended() {
+		return contact, fmt.Errorf("%w: the caller's membership of the space has ended", facade.ErrForbidden)
+	}
+	if !userCanBeNonSpaceMember && !caller.IsMember() {
 		err = errors.New("user is not a member of the space")
 		return
 	}
@@ -111,14 +123,35 @@ func CreateContactTx(
 	// ordinary member could mint a fresh contact carrying "owner" and then
 	// claim an invite onto it. Same shared policy, same table, no second copy.
 	//
-	// targetIsCaller is false by construction: this contact does not exist yet,
-	// so it cannot already be the caller's own.
-	var callerRoles []const4contactus.SpaceMemberRole
-	if userContactBrief != nil {
-		callerRoles = userContactBrief.Roles
+	// The new contact is the caller's own when it is bound to the caller's
+	// uid, so the self-elevation rule applies to it exactly as it does on
+	// update_contact (targetIsCaller).
+	//
+	// request.person's whole ContactBase is copied onto the contact below, so
+	// person.roles and person.userID are caller-supplied too. person.roles
+	// passes the same gate. person.userID binds the contact -- and its brief,
+	// which every gate resolves callers through (callerContact) and
+	// the invite-claim re-check reads -- to a user: a second brief bound to
+	// the caller carrying owner made them owner in a random share of
+	// requests, and one bound to the owner disarmed the owner the same way.
+	// So a contact may be bound only to the caller, or by a membership
+	// manager (the authority ensure_space_member then requires anyway), and
+	// only to a user no other contact of the Space is bound to -- the caller
+	// included (refuseSecondUserBinding).
+	var personRoles []string
+	var bindUserID string
+	if request.Person != nil {
+		personRoles, bindUserID = request.Person.Roles, request.Person.UserID
 	}
 	if err = facade4invitus.ValidateSpaceMemberRoleWrite(
-		callerRoles, false, request.Roles, nil); err != nil {
+		caller.Roles(), bindUserID != "" && bindUserID == userID, append(slices.Clone(request.Roles), personRoles...), nil); err != nil {
+		return contact, err
+	}
+	if bindUserID != "" && bindUserID != userID && !caller.CanManage() {
+		return contact, fmt.Errorf("%w: only a space membership manager may create a contact bound to another user",
+			facade.ErrForbidden)
+	}
+	if err = refuseSecondUserBinding(params.SpaceModuleEntry.Data, "", bindUserID); err != nil {
 		return contact, err
 	}
 	if len(request.Accounts) > 0 {
@@ -169,9 +202,12 @@ func CreateContactTx(
 			relatedItems := relatedByCollection[const4contactus.ContactsCollection]
 			if len(relatedItems) > 0 {
 				var isRelatedByUserID bool
+				// The caller's own brief, for its age group only: the caller's
+				// authority is read through caller (invariant 6).
+				userContactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID)
 				for _, relatedItem := range relatedItems {
 					if _, isRelatedByUserID = relatedItems[userContactID]; !isRelatedByUserID {
-						if contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(userContactID); contactBrief == nil {
+						if userContactBrief == nil {
 							return contact, fmt.Errorf("contact with ContactID=[%s] is not found", userContactID)
 						}
 					}
@@ -201,17 +237,11 @@ func CreateContactTx(
 	contactDbo.CreatedBy = userID
 	contactDbo.Status = "active"
 	contactDbo.ParentID = parentContactID
-	contactDbo.RolesField = request.RolesField
 	contactDbo.EmailsField = request.EmailsField
 	contactDbo.PhonesField = request.PhonesField
 	if request.Person != nil {
 		contactDbo.ContactBase = request.Person.ContactBase
 		contactDbo.Type = briefs4contactus.ContactTypePerson
-		for _, role := range request.Roles {
-			if !slices.Contains(contactDbo.Roles, role) {
-				contactDbo.Roles = append(contactDbo.Roles, role)
-			}
-		}
 	} else if request.Company != nil {
 		contactDbo.Type = briefs4contactus.ContactTypeCompany
 		contactDbo.Title = request.Company.Title
@@ -226,6 +256,11 @@ func CreateContactTx(
 		contactDbo.Type = request.Type
 		contactDbo.Title = request.Basic.Title
 	}
+	// Both copies of a new contact's roles (the document, and its brief, which
+	// AddContact below builds from the document's ContactBrief) are a NEW copy
+	// built by the one role-write primitive from the roles the request grants
+	// -- person.roles, then request.roles -- both gated above.
+	contactDbo.Roles = roleWrite{grant: append(slices.Clone(personRoles), request.Roles...)}.fresh(documentCopy, nil, nil)
 	if contactDbo.Address != nil {
 		contactDbo.CountryID = contactDbo.Address.CountryID
 	}

@@ -288,12 +288,15 @@ func TestSpaceContactsSession_Methods(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "A", loaded.ID())
 
+		// A claim (RunSpaceContactsTx) hides a missing contact until invitus
+		// has checked the invite's Space and PIN, and the transaction then
+		// fails with the load error (Fable review round 5, minor 5).
 		_, err = session.LoadMemberContact(ctx, tx, "non_existent")
-		require.Error(t, err)
+		require.NoError(t, err)
 
 		return nil
 	})
-	require.NoError(t, err)
+	require.True(t, record.IsNotFound(err), "%v", err)
 }
 
 func TestInvitusContactusAccess_RunReadonlySpaceContactsTx(t *testing.T) {
@@ -305,6 +308,9 @@ func TestInvitusContactusAccess_RunReadonlySpaceContactsTx(t *testing.T) {
 	err := access.RunReadonlySpaceContactsTx(ctx, userCtx, dto4spaceus.SpaceRequest{SpaceID: invitusSpaceID}, func(ctx context.Context, tx dal.ReadTransaction, session facade4invitus.SpaceContactsSession) error {
 		require.NotNil(t, session)
 		require.Equal(t, invitusSpaceID, session.Space().ID)
+		// Outside a claim a missing contact is reported as it always was.
+		_, loadErr := session.LoadMemberContact(ctx, tx, "non_existent")
+		require.True(t, record.IsNotFound(loadErr), "%v", loadErr)
 		return nil
 	})
 	require.NoError(t, err)

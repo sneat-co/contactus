@@ -2,6 +2,7 @@ package dal4contactus
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -94,4 +95,32 @@ func TestContactusSpaceWorker(t *testing.T) {
 		})
 		assert.NoError(t, err)
 	})
+}
+
+type failingGetMultiTx struct {
+	dal.ReadwriteTransaction
+}
+
+func (failingGetMultiTx) GetMulti(context.Context, []record.Record) error {
+	return errors.New("get multi failed")
+}
+
+// A retried attempt re-reads the contactus space record into a new DBO and
+// replaces the entry; a failed re-read stops the attempt before the worker.
+func TestFreshContactusRecordPerAttempt(t *testing.T) {
+	const spaceID coretypes.SpaceID = "space_retry_test"
+	ctx := facade.NewContextWithUserID(context.Background(), "u1")
+	params := NewContactusSpaceWorkerParams(facade.NewUserContext("u1"), spaceID)
+	firstData := params.SpaceModuleEntry.Data
+	var calls int
+	worker := FreshContactusRecordPerAttempt(func(facade.ContextWithUser, dal.ReadwriteTransaction, *ContactusSpaceWorkerParams) error {
+		calls++
+		return nil
+	})
+	require.NoError(t, worker(ctx, failingGetMultiTx{}, params), "the first attempt reads nothing more")
+	require.Same(t, firstData, params.SpaceModuleEntry.Data)
+	err := worker(ctx, failingGetMultiTx{}, params)
+	require.ErrorContains(t, err, "get multi failed")
+	require.Equal(t, 1, calls, "the worker does not run on a failed re-read")
+	require.NotSame(t, firstData, params.SpaceModuleEntry.Data)
 }

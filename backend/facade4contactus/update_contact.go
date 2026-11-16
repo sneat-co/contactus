@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // UpdateContact sets contact fields
@@ -92,6 +93,14 @@ func updateContactTxWorker(
 	}
 
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)
+	// A missing brief is rebuilt from the document below, and only for an
+	// active contact: an archived or deleted one has no brief by design, and
+	// rebuilding one put a live, bound brief behind a contact that is not
+	// active. Rebuilding restores the document's binding, so it is gated
+	// (authorizeBriefRestore) before anything is written -- and only when the
+	// request writes something, so a request that changes nothing is not
+	// refused (Fable review round 5, item 13).
+	rebuildBrief := contactBrief == nil && contact.Data.Status == dbmodels.StatusActive
 
 	updateContactBriefField := func(field string, value any) {
 		params.SpaceModuleEntry.Record.MarkAsChanged()
@@ -165,17 +174,35 @@ func updateContactTxWorker(
 		}
 	}
 
+	var rolesChange *contactRolesChange
 	if request.Roles != nil {
-		var contactFieldsUpdated []string
-		if contactFieldsUpdated, err = updateContactRoles(params, *request.Roles); err != nil {
+		if rolesChange, err = updateContactRoles(ctx, tx, params, *request.Roles); err != nil {
 			return err
 		}
-		if len(contactFieldsUpdated) > 0 {
-			updatedContactFields = append(updatedContactFields, contactFieldsUpdated...)
-			if contactBrief != nil {
-				contactBrief.Roles = contact.Data.Roles
-				updateContactBriefField("roles", contact.Data.Roles)
+		if rolesChange != nil {
+			if rolesChange.document.changed() {
+				updatedContactFields = append(updatedContactFields, "roles")
 			}
+			// The brief takes the request's delta on its own roles
+			// (updateContactRoles), never the document's roles wholesale.
+			if rolesChange.brief != nil && rolesChange.brief.changed() {
+				updateContactBriefField("roles", contactBrief.Roles)
+			}
+		}
+	}
+
+	// Every gate runs before the first write: the rebuild of a missing brief
+	// is gated only when the request writes something.
+	if rebuildBrief && (len(params.ContactUpdates) > 0 || rolesChange != nil) {
+		if err = authorizeBriefRestore(params.ContactusSpaceWorkerParams, contact); err != nil {
+			return err
+		}
+	}
+	if rolesChange != nil {
+		// Before FlushContactUpdates: its write must not precede the reads of
+		// the ending routine.
+		if err = writeContactRolesChange(ctx, tx, params, rolesChange); err != nil {
+			return err
 		}
 	}
 
@@ -189,9 +216,15 @@ func updateContactTxWorker(
 		if err = dal4contactus.FlushContactUpdates(ctx, tx, params); err != nil {
 			return err
 		}
-		if contactBrief == nil {
+		if rebuildBrief {
+			// A new copy of the roles (restoredBrief): the request's own
+			// grant, gated above, is all the authority it carries.
+			var granted []string
+			if request.Roles != nil {
+				granted = request.Roles.Add
+			}
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
-				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, &contact.Data.ContactBrief)...)
+				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, restoredBrief(contact, granted))...)
 			params.SpaceModuleEntry.Record.MarkAsChanged()
 		}
 	}

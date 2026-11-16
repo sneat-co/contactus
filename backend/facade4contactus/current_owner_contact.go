@@ -46,22 +46,24 @@ func IsCurrentSpaceOwner(ctx context.Context, session dal.ReadSession, spaceID c
 		return false, nil
 	}
 	// Check nil entries before the contract validator, which dereferences them.
-	// Inspect every match: GetContactBriefByUserID returns only the first one.
-	matches := 0
-	matchedID := ""
-	for id, contact := range entry.Data.Contacts {
+	for _, contact := range entry.Data.Contacts {
 		if contact == nil {
 			return false, nil
 		}
-		if contact.GetUserID() == userID {
-			matches++
-			matchedID = id
-		}
 	}
-	if entry.Data.Validate() != nil || matches != 1 || matchedID != canonical.UserContactID {
+	// Every brief bound to the user, resolved the one way
+	// (contactIDsBoundToUser): exactly one, the one the user's brief names.
+	matches := contactIDsBoundToUser(entry.Data, userID)
+	if entry.Data.Validate() != nil || len(matches) != 1 || matches[0] != canonical.UserContactID {
 		return false, nil
 	}
-	contact := entry.Data.Contacts[matchedID]
-	return contact.GetUserID() == userID && contact.HasRole(const4contactus.SpaceMemberRoleOwner) &&
-		!contact.HasRole(const4contactus.SpaceMemberRoleExcluded) && !contact.HasRole(const4contactus.SpaceMemberRoleExMember), nil
+	// The caller's authority is read the one way (callerContact ->
+	// authority4contactus.ResolveCaller, invariant 6 of user_binding.go); with
+	// one match it is that brief's, and none for one holding excluded or
+	// ex-member.
+	if err = dal4contactus.ValidateCallerBindings(ctx, session, spaceID, entry.Data, userID); err != nil {
+		return false, err
+	}
+	caller := callerContact(entry.Data, userID)
+	return caller.ContactID() == matches[0] && caller.HasRole(const4contactus.SpaceMemberRoleOwner), nil
 }

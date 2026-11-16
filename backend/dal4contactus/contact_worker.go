@@ -29,6 +29,9 @@ func (v *ContactWorkerParams) GetRecords(ctx context.Context, tx dal.ReadSession
 	if err := v.ContactusSpaceWorkerParams.GetRecords(ctx, tx, append(records, v.Contact.Record)...); err != nil {
 		return err
 	}
+	if err := ValidateCallerBindings(ctx, tx, v.Space.ID, v.SpaceModuleEntry.Data, v.UserID()); err != nil {
+		return err
+	}
 	if v.authorityBefore == nil && v.Contact.Record.Exists() {
 		before := v.authority()
 		v.authorityBefore = &before
