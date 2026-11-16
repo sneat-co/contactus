@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
@@ -80,6 +81,16 @@ func deleteContactTxWorker(
 	if len(changedContacts) == 0 {
 		return nil
 	}
+	// Every user read happens before the first write below (Firestore
+	// transactions refuse a read after a write). sneat-go#1399 B3.
+	var linkedUsers []*dbo4userus.UserEntry
+	for _, changed := range changedContacts {
+		var user *dbo4userus.UserEntry
+		if user, err = readLinkedUserOfContact(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.UserID); err != nil {
+			return err
+		}
+		linkedUsers = append(linkedUsers, user)
+	}
 	epochs := new(briefs4contactus.ContactBase)
 	epochs.RotateAuthorityGenerations()
 	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted), update.ByFieldName("membershipGeneration", epochs.MembershipGeneration), update.ByFieldName("bindingGeneration", epochs.BindingGeneration)}
@@ -92,6 +103,11 @@ func deleteContactTxWorker(
 		changed.contact.Data.BindingGeneration = epochs.BindingGeneration
 		transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&changed.before, dal4contactus.NewContactAuthorityState(changed.contact.Data.ContactBase))
 		if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
+			return err
+		}
+	}
+	for _, user := range linkedUsers {
+		if err = writeUserSpaceRoles(ctx, tx, user, params.Space.ID, nil); err != nil {
 			return err
 		}
 	}
