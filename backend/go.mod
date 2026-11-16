@@ -2,7 +2,7 @@ module github.com/sneat-co/contactus/backend
 
 go 1.27.0
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	github.com/dal-go/dalgo v0.101.4
