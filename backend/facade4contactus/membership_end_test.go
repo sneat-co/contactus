@@ -10,6 +10,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -409,4 +410,79 @@ func TestEndMembership_LaterEditRestoresNoAuthority(t *testing.T) {
 	require.NoError(t, err)
 	requireNoBoundAuthority(t, db, roleGateMemberUserID)
 	require.Nil(t, userBriefOf(t, db, roleGateMemberUserID), "removing excluded does not restore access")
+}
+
+// setMembershipContactRoles overwrites the membership fixture's target
+// contact roles, on the document and its brief.
+func setMembershipContactRoles(t *testing.T, db dal.DB, roles ...string) {
+	t.Helper()
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if err := tx.Update(ctx, dal4contactus.NewContactKey(testSpaceID, membershipContactID),
+			[]update.Update{update.ByFieldName("roles", roles)}); err != nil {
+			return err
+		}
+		return tx.Update(ctx, dbo4spaceus.NewSpaceModuleKey(testSpaceID, const4contactus.ExtensionID),
+			[]update.Update{update.ByFieldPath(contactBriefFieldPath(membershipContactID, "roles"), roles)})
+	}))
+}
+
+func membershipTargetBrief(t *testing.T, db dal.DB) *dbo4userus.UserSpaceBrief {
+	t.Helper()
+	user := dbo4userus.NewUserEntry(membershipTargetID)
+	require.NoError(t, db.Get(context.Background(), user.Record))
+	require.NoError(t, user.Data.Validate())
+	return user.Data.GetUserSpaceInfoByID(testSpaceID)
+}
+
+// Carbon review M4: ensure_space_member leaves the user record's roles equal
+// to the contact's well-known roles, however the contact got them.
+func TestEnsureSpaceMember_UserRolesFollowTheContact(t *testing.T) {
+	selfJoin := membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)
+
+	t.Run("binding a pre-promoted contact", func(t *testing.T) {
+		ctx, db := newMembershipFixture(t, true)
+		setMembershipContactRoles(t, db, roleAdmin, productRole)
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin))
+		require.Equal(t, []string{roleAdmin, const4contactus.SpaceMemberRoleMember}, membershipTargetBrief(t, db).Roles)
+	})
+	t.Run("re-ensuring drops a stale brief role", func(t *testing.T) {
+		ctx, db := newMembershipFixture(t, true)
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin))
+		require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Update(ctx, dbo4userus.NewUserKey(membershipTargetID), []update.Update{
+				update.ByFieldPath(update.FieldPath{"spaces", string(testSpaceID), "roles"}, memberAdmin),
+			})
+		}))
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin))
+		require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, membershipTargetBrief(t, db).Roles)
+	})
+	t.Run("manager admits an already bound contact without member", func(t *testing.T) {
+		// A user admitted through an invite granting "admin" holds [admin]
+		// and no "member" (facade4invitus ClaimPersonalInvite).
+		ctx, db := newMembershipFixture(t, true)
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin))
+		setMembershipContactRoles(t, db, roleAdmin)
+		require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Update(ctx, dbo4userus.NewUserKey(membershipTargetID), []update.Update{
+				update.ByFieldPath(update.FieldPath{"spaces", string(testSpaceID), "roles"}, []string{roleAdmin}),
+			})
+		}))
+		require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipManagerID),
+			membershipRequest(dto4contactus.SpaceMembershipByManager, "")))
+		require.Equal(t, []string{roleAdmin, const4contactus.SpaceMemberRoleMember}, readMembershipContact(t, db).Data.Roles)
+		require.Equal(t, []string{roleAdmin, const4contactus.SpaceMemberRoleMember}, membershipTargetBrief(t, db).Roles)
+	})
+	for _, role := range []string{const4contactus.SpaceMemberRoleExcluded, const4contactus.SpaceMemberRoleExMember} {
+		t.Run("refuses an "+role+" contact", func(t *testing.T) {
+			ctx, db := newMembershipFixture(t, true)
+			setMembershipContactRoles(t, db, role)
+			writes := new(int)
+			ctx = facade.WithSneatDB(ctx, writeCountingDB{DB: db, writes: writes})
+			err := EnsureSpaceMember(userCtx(ctx, membershipTargetID), selfJoin)
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.Zero(t, *writes)
+			require.Nil(t, membershipTargetBrief(t, db))
+			require.NotContains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+		})
+	}
 }

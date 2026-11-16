@@ -96,6 +96,16 @@ func ensureSpaceMemberTx(
 		}
 	}
 
+	// An excluded contact or an ex-member is not re-admitted as it stands:
+	// its membership would count as ended (membershipEnded) the moment it was
+	// granted, and the next role edit of the contact would revoke it again.
+	// The excluded/ex-member role is removed first, through update_contact.
+	if params.Contact.Data.HasRole(const4contactus.SpaceMemberRoleExcluded) ||
+		params.Contact.Data.HasRole(const4contactus.SpaceMemberRoleExMember) {
+		return fmt.Errorf("%w: contact is excluded from the space or is an ex-member; remove that role before admitting it",
+			facade.ErrBadRequest)
+	}
+
 	roles := []string{const4contactus.SpaceMemberRoleMember}
 	if request.Owner {
 		roles = append(
@@ -107,7 +117,10 @@ func ensureSpaceMemberTx(
 	updateContactMembershipRoles(params, contactBrief, roles)
 
 	if request.UserID == "" {
-		return nil
+		// Roles were (possibly) added to a contact that may already be bound
+		// to a user: that user's brief of the space follows the contact
+		// (Carbon review M4).
+		return syncUserSpaceRoles(ctx, tx, params, params.Contact.Data.Roles)
 	}
 	if !targetUser.Record.Exists() {
 		return fmt.Errorf("%w: target user does not exist", facade.ErrBadRequest)
@@ -138,13 +151,15 @@ func ensureSpaceMemberTx(
 	if !slices.Contains(targetUser.Data.SpaceIDs, string(request.SpaceID)) || targetUser.Data.GetUserSpaceInfoByID(request.SpaceID) == nil {
 		params.MembershipChanged = true
 	}
-	userRoles := mergeMembershipRoles(nil, roles)
-	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil {
-		if existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {
-			return fmt.Errorf("%w: user's space brief points to another contact", facade.ErrBadRequest)
-		}
-		userRoles = mergeMembershipRoles(existingBrief.Roles, roles)
+	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil &&
+		existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {
+		return fmt.Errorf("%w: user's space brief points to another contact", facade.ErrBadRequest)
 	}
+	// The user's brief carries the contact's roles -- all of them that a brief
+	// can hold -- not just the ones granted now and not stale ones of an
+	// earlier brief: a pre-promoted contact makes an admin, an earlier admin
+	// brief of a since-demoted contact makes none (Carbon review M4).
+	userRoles := userSpaceRolesOf(params.Contact.Data.Roles)
 	userBrief := &dbo4userus.UserSpaceBrief{
 		SpaceBrief:    params.Space.Data.SpaceBrief,
 		UserContactID: request.ContactID,
@@ -261,21 +276,4 @@ func updateContactUserBinding(
 			update.ByFieldPath([]string{"contacts", params.Contact.ID, "joined"}, true),
 		)
 	}
-}
-
-func mergeMembershipRoles(existing, additions []string) []string {
-	roles := append([]string(nil), existing...)
-	for _, addition := range additions {
-		found := false
-		for _, role := range roles {
-			if role == addition {
-				found = true
-				break
-			}
-		}
-		if !found {
-			roles = append(roles, addition)
-		}
-	}
-	return roles
 }
