@@ -444,6 +444,52 @@ func TestMembershipEnded(t *testing.T) {
 	require.True(t, membershipEnded([]string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleExcluded}))
 	require.True(t, membershipEnded([]string{const4contactus.SpaceMemberRoleExMember}))
 	require.False(t, membershipEnded([]string{const4contactus.SpaceMemberRoleMember, roleAdmin}))
+	require.True(t, membershipEnded([]string{productRole}), "no well-known role left")
+	require.False(t, membershipEnded([]string{productRole, const4contactus.SpaceMemberRoleSpectator}))
+}
+
+// A product-specific role, valid on a contact, that UserSpaceBrief.Validate
+// rejects.
+const productRole = "student"
+
+// Deepseek review minor 2: only well-known space member roles reach the user
+// record's brief; a product-specific role on the contact stays on the contact.
+func TestUpdateContact_SyncsOnlyWellKnownRoles(t *testing.T) {
+	ctx, db := newRemoveMemberFixture(t)
+	ctx = withCheckingDB(t, db, false)
+	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+		setRolesRequest(roleGateMemberContactID, []string{productRole, roleAdmin}, nil))
+	require.NoError(t, err)
+	require.Contains(t, readRoleGateContact(t, db, roleGateMemberContactID).Data.Roles, productRole,
+		"the contact keeps its product role")
+	require.Equal(t, []string{const4contactus.SpaceMemberRoleMember, roleAdmin},
+		userBriefOf(t, db, roleGateMemberUserID).Roles)
+	require.NoError(t, readUserRecord(t, db, roleGateMemberUserID).Data.Validate(),
+		"the user record still validates")
+
+	// Removing the last well-known role a contact has, leaving only a product
+	// role, ends the membership: a user brief cannot exist with no role.
+	seedBoundContact(t, db, member2User, member2Contact,
+		[]string{const4contactus.SpaceMemberRoleSpectator, productRole},
+		[]string{const4contactus.SpaceMemberRoleSpectator})
+	_, _, _, err = UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+		setRolesRequest(member2Contact, nil, []string{const4contactus.SpaceMemberRoleSpectator}))
+	require.NoError(t, err)
+	require.Nil(t, userBriefOf(t, db, member2User))
+	require.NotContains(t, readSpaceUserIDs(t, db), member2User)
+	require.NoError(t, readUserRecord(t, db, member2User).Data.Validate())
+}
+
+// The user's roles on the contact are already current, so a product-role
+// edit costs a read and no write.
+func TestUpdateContact_ProductRoleEditWritesNoUserRecord(t *testing.T) {
+	ctx, _ := newRemoveMemberFixture(t)
+	reads, writes := countUserRecordIO(t)
+	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+		setRolesRequest(roleGateMemberContactID, []string{productRole}, nil))
+	require.NoError(t, err)
+	require.Equal(t, 1, *reads)
+	require.Zero(t, *writes)
 }
 
 func TestRevokeSpaceAccess(t *testing.T) {

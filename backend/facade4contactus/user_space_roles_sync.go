@@ -29,9 +29,10 @@ import (
 //
 // Two outcomes, both in the transaction that writes the contact:
 //   - roles changed and the contact is still a member: spaces.<id>.roles is set
-//     to the contact's roles (one leaf update).
+//     to the contact's well-known space member roles (one leaf update; see
+//     userSpaceRolesOf).
 //   - membership ended (archive, delete, status archived/deleted, an
-//     "excluded"/"ex-member" role, or no roles left): exactly what
+//     "excluded"/"ex-member" role, or no well-known role left): exactly what
 //     remove_space_member does to access -- the space is dropped from the user
 //     record (updateUserRecordOnSpaceMemberRemoved) and the user from
 //     space.userIDs and the contactus module's userIDs, refusing to empty the
@@ -74,9 +75,29 @@ func readLinkedUserOfContact(
 	return &user, nil
 }
 
+// userSpaceRolesOf returns the roles of a contact that the user's own brief
+// of the space can carry: the well-known space member roles
+// (const4contactus.SpaceMemberWellKnownRoles), in the contact's order.
+// UserSpaceBrief.Validate rejects every other role, while a contact accepts
+// any role string (products add their own), so copying the contact's roles
+// verbatim left the user record failing its own validation (Deepseek review
+// minor 2). Always a new slice.
+func userSpaceRolesOf(contactRoles []string) []string {
+	roles := make([]string, 0, len(contactRoles))
+	for _, role := range contactRoles {
+		if slices.Contains(const4contactus.SpaceMemberWellKnownRoles, role) {
+			roles = append(roles, role)
+		}
+	}
+	return roles
+}
+
 // membershipEnded reports whether a contact with these roles no longer
-// confers any standing in the space.
+// confers any standing in the space: it has no well-known space member role
+// left (a user brief cannot exist with none), or it is excluded or an
+// ex-member.
 func membershipEnded(roles []string) bool {
+	roles = userSpaceRolesOf(roles)
 	return len(roles) == 0 ||
 		slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) ||
 		slices.Contains(roles, const4contactus.SpaceMemberRoleExMember)
@@ -114,10 +135,10 @@ func syncUserSpaceRoles(
 		return nil
 	}
 	brief := user.Data.GetUserSpaceInfoByID(params.Space.ID)
-	if slices.Equal(brief.Roles, roles) {
+	if roles = userSpaceRolesOf(roles); slices.Equal(brief.Roles, roles) {
 		return nil
 	}
-	brief.Roles = slices.Clone(roles)
+	brief.Roles = roles
 	return txUpdate(ctx, tx, user.Record.Key(), []update.Update{
 		update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
 	})
