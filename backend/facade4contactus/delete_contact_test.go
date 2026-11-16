@@ -148,7 +148,7 @@ func (m *mockDeleteWithChildTx) GetMulti(ctx context.Context, records []record.R
 				childBrief := &briefs4contactus.ContactBrief{}
 				childBrief.RelatedAs = RelatedAsChild
 				data.Contacts = map[string]*briefs4contactus.ContactBrief{
-					"child1": childBrief,
+					string(testSpaceID) + "_child1": childBrief,
 				}
 			}
 		}

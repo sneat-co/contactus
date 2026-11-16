@@ -32,7 +32,7 @@ func (m *mockRelatedTx) GetMulti(ctx context.Context, records []record.Record) e
 				grandChildBrief := &briefs4contactus.ContactBrief{}
 				grandChildBrief.RelatedAs = RelatedAsChild
 				data.Contacts = map[string]*briefs4contactus.ContactBrief{
-					"grandchild": grandChildBrief,
+					string(testSpaceID) + "_grandchild": grandChildBrief,
 				}
 			}
 		}
@@ -55,7 +55,7 @@ func TestGetRelatedContacts(t *testing.T) {
 		childBrief := &briefs4contactus.ContactBrief{}
 		childBrief.RelatedAs = RelatedAsChild
 		parent.Data.Contacts = map[string]*briefs4contactus.ContactBrief{
-			"child": childBrief,
+			string(testSpaceID) + "_child": childBrief,
 		}
 
 		tx := &mockRelatedTx{
@@ -73,7 +73,7 @@ func TestGetRelatedContacts(t *testing.T) {
 		parentBrief := &briefs4contactus.ContactBrief{}
 		parentBrief.RelatedAs = RelatedAsParent
 		child.Data.Contacts = map[string]*briefs4contactus.ContactBrief{
-			"parent": parentBrief,
+			string(testSpaceID) + "_parent": parentBrief,
 		}
 
 		tx := &mockRelatedTx{}
@@ -81,4 +81,71 @@ func TestGetRelatedContacts(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, related, 1)
 	})
+}
+
+// recordingRelatedTx serves contact reads from a fixed map and records which
+// contact IDs were read.
+type recordingRelatedTx struct {
+	dal.ReadTransaction
+	children map[string]map[string]*briefs4contactus.ContactBrief
+	read     []string
+}
+
+func (m *recordingRelatedTx) GetMulti(_ context.Context, records []record.Record) error {
+	for _, r := range records {
+		id := r.Key().ID.(string)
+		m.read = append(m.read, id)
+		r.SetError(nil)
+		r.Data().(*dbo4contactus.ContactDbo).Contacts = m.children[id]
+	}
+	return nil
+}
+
+func childOf() *briefs4contactus.ContactBrief {
+	brief := &briefs4contactus.ContactBrief{}
+	brief.RelatedAs = RelatedAsChild
+	return brief
+}
+
+// Carbon review B2: every sibling is returned, not only the last one appended,
+// and a key of another space is never followed as a contact of this one.
+func TestGetRelatedContacts_EverySiblingOfThisSpaceOnly(t *testing.T) {
+	parent := dal4contactus.NewContactEntry(testSpaceID, "parent")
+	parent.Data.Contacts = map[string]*briefs4contactus.ContactBrief{
+		string(testSpaceID) + "_child1": childOf(),
+		string(testSpaceID) + "_child2": childOf(),
+		// Same contact ID in ANOTHER space: must not become testSpaceID's
+		// ownercontact.
+		"otherspace_ownercontact": childOf(),
+	}
+	tx := &recordingRelatedTx{children: map[string]map[string]*briefs4contactus.ContactBrief{
+		"child2": {string(testSpaceID) + "_grand_child": childOf()},
+	}}
+	related, err := GetRelatedContacts(context.Background(), tx, testSpaceID, RelatedAsChild, 0, -1,
+		[]dal4contactus.ContactEntry{parent})
+	require.NoError(t, err)
+	ids := make([]string, 0, len(related))
+	for _, c := range related {
+		require.Equal(t, string(testSpaceID), c.Key.Parent().Parent().ID, "every related contact is of this space")
+		ids = append(ids, c.ID)
+	}
+	require.ElementsMatch(t, []string{"child1", "child2", "grand_child"}, ids)
+	require.NotContains(t, tx.read, "ownercontact")
+}
+
+// A key without this space's prefix, or with nothing after it, is skipped. The
+// old split-on-first-separator read "space1_" as contact "" and panicked in
+// NewContactEntry.
+func TestGetRelatedContacts_SkipsMalformedKeys(t *testing.T) {
+	parent := dal4contactus.NewContactEntry(testSpaceID, "parent")
+	parent.Data.Contacts = map[string]*briefs4contactus.ContactBrief{
+		"ownercontact":            childOf(),
+		string(testSpaceID) + "_": childOf(),
+	}
+	tx := &recordingRelatedTx{}
+	related, err := GetRelatedContacts(context.Background(), tx, testSpaceID, RelatedAsChild, 0, -1,
+		[]dal4contactus.ContactEntry{parent})
+	require.NoError(t, err)
+	require.Empty(t, related)
+	require.Empty(t, tx.read)
 }

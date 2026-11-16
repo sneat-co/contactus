@@ -43,7 +43,7 @@ func (m mockStatusTx) Get(ctx context.Context, rec record.Record) error {
 			childBrief := &briefs4contactus.ContactBrief{}
 			childBrief.RelatedAs = RelatedAsChild
 			data.Contacts = map[string]*briefs4contactus.ContactBrief{
-				"child1": childBrief,
+				string(testSpaceID) + "_child1": childBrief,
 			}
 		}
 	}

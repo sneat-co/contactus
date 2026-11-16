@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
@@ -30,16 +31,25 @@ func GetRelatedContacts(
 	default:
 		return nil, fmt.Errorf("unknown relatedAs: [%s]", relatedAs)
 	}
+	// Related contacts are keyed "<spaceID>_<contactID>"
+	// (briefs4contactus.WithMultiSpaceContacts, dbmodels.NewSpaceItemID), and a
+	// contact may relate to contacts of OTHER spaces. Only this space's keys are
+	// followed: the prefix is matched exactly rather than split on the first
+	// separator, so a key of another space is never read as a contact of this
+	// one, and a contact ID containing the separator stays whole.
+	spaceKeyPrefix := string(spaceID) + dbmodels.SpaceItemIDSeparator
 	var directlyRelated []dal4contactus.ContactEntry
 	for _, contact := range contacts {
 		for relatedContactID, relatedContact := range contact.Data.Contacts {
-			if relatedContact.RelatedAs == relatedAs {
-				itemID := dbmodels.SpaceItemID(relatedContactID).ItemID()
-				if _, found := dal4contactus.FindContactEntryByContactID(related, itemID); !found {
-					if _, found = dal4contactus.FindContactEntryByContactID(directlyRelated, itemID); !found {
-						directlyRelated = append(related, dal4contactus.NewContactEntry(spaceID, itemID))
-					}
-				}
+			if relatedContact.RelatedAs != relatedAs {
+				continue
+			}
+			itemID, ofThisSpace := strings.CutPrefix(relatedContactID, spaceKeyPrefix)
+			if !ofThisSpace || itemID == "" {
+				continue
+			}
+			if _, found := dal4contactus.FindContactEntryByContactID(directlyRelated, itemID); !found {
+				directlyRelated = append(directlyRelated, dal4contactus.NewContactEntry(spaceID, itemID))
 			}
 		}
 	}
