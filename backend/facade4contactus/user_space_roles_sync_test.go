@@ -655,3 +655,17 @@ func TestUserSpaceRolesSync_CustomerIsNotASpaceMemberRole(t *testing.T) {
 			"the contact keeps its customer role")
 	})
 }
+
+// A failed write of the bound user's record fails a roles change that keeps
+// the membership too.
+func TestUserSpaceRolesSync_UserWriteErrorFailsTheRolesChange(t *testing.T) {
+	ctx, _ := newRemoveMemberFixture(t)
+	orig := txUpdate
+	t.Cleanup(func() { txUpdate = orig })
+	txUpdate = func(context.Context, dal.ReadwriteTransaction, *record.Key, []update.Update, ...dal.Precondition) error {
+		return errors.New("simulated user write failure")
+	}
+	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+		setRolesRequest(roleGateMemberContactID, []string{roleAdmin}, nil))
+	require.ErrorContains(t, err, "simulated user write failure")
+}

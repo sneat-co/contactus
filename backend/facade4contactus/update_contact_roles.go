@@ -7,8 +7,6 @@ import (
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
-	"github.com/strongo/slice"
 )
 
 // validateContactRoleWrite gates a DIRECT write of space member roles by the
@@ -35,53 +33,56 @@ func validateContactRoleWrite(
 	roles dto4contactus.SetRolesRequest,
 ) error {
 	callerBrief, targetIsCaller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
-
-	var callerRoles []const4contactus.SpaceMemberRole
-	if callerBrief != nil {
-		callerRoles = callerBrief.Roles
-	}
-
 	return facade4invitus.ValidateSpaceMemberRoleWrite(
-		callerRoles, targetIsCaller, roles.Add, roles.Remove)
+		authorityRoles(callerBrief), targetIsCaller, roles.Add, roles.Remove)
 }
 
+// updateContactRoles applies roles to params.Contact. Two gates run first,
+// before anything is changed: the role-write rule on the REQUESTED roles
+// (validateContactRoleWrite), and the membership rule on what the request
+// actually changes (authorizeContactChange with roleChange: invariants 1
+// and 2 of user_binding.go). A request that changes nothing passes the second
+// gate.
 func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4contactus.SetRolesRequest) (updatedContactFields []string, err error) {
 	if err = validateContactRoleWrite(params, roles); err != nil {
 		return nil, err
 	}
-	var removedCount int
-	var addedCount int
-	params.Contact.Data.Roles, removedCount = slice.RemoveInPlace(params.Contact.Data.Roles, func(v string) bool {
-		return slices.Contains(roles.Remove, v)
-	})
+	current := params.Contact.Data.Roles
+	removed := slices.DeleteFunc(slices.Clone(roles.Remove), func(role string) bool { return !slices.Contains(current, role) })
+	kept := slices.DeleteFunc(slices.Clone(current), func(role string) bool { return slices.Contains(roles.Remove, role) })
+	var added []string
 	for _, role := range roles.Add {
-		if !slices.Contains(params.Contact.Data.Roles, role) {
-			addedCount++
-			params.Contact.Data.Roles = append(params.Contact.Data.Roles, role)
+		if !slices.Contains(kept, role) && !slices.Contains(added, role) {
+			added = append(added, role)
 		}
 	}
-	if removedCount > 0 || addedCount > 0 {
-		updatedContactFields = append(updatedContactFields, "roles")
-		params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
-		// The space-module BRIEF write is deliberately NOT queued here. Its sole
-		// caller, updateContactTx, already owns it and knows which of the two
-		// mutually exclusive forms is correct: contacts.<id>.roles when the brief
-		// exists, or the whole contacts.<id> value (SetContactBrief) when it does
-		// not. Queuing a contacts.<id>.roles update here as well produced an
-		// illegal batch either way, because every SpaceModuleUpdates entry is
-		// flushed as ONE tx.Update and the Firestore client rejects a batch that
-		// holds a field path together with a prefix of it (or a duplicate of it),
-		// client-side, before any RPC:
-		//   - brief present: contacts.<id>.roles queued twice ->
-		//     "field path [contacts <id> roles] cannot be used in the same update
-		//     as [contacts <id> roles]"
-		//   - brief absent:  contacts.<id>.roles + contacts.<id> ->
-		//     "field path [contacts <id>] cannot be used in the same update as
-		//     [contacts <id> roles]"
-		// The in-memory test DB tolerates both orderings, so only an assertion on
-		// the queued batch itself catches this -- see
-		// TestUpdateContactRoles_QueuesOneLegalSpaceModuleUpdateBatch.
+	if len(added) == 0 && len(removed) == 0 {
+		return nil, nil
 	}
+	if err = authorizeContactChange(params.ContactusSpaceWorkerParams, params.Contact, roleChange(added, removed)); err != nil {
+		return nil, err
+	}
+	params.Contact.Data.Roles = append(kept, added...)
+	updatedContactFields = append(updatedContactFields, "roles")
+	params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("roles", params.Contact.Data.Roles))
+	// The space-module BRIEF write is deliberately NOT queued here. Its sole
+	// caller, updateContactTx, already owns it and knows which of the two
+	// mutually exclusive forms is correct: contacts.<id>.roles when the brief
+	// exists, or the whole contacts.<id> value (SetContactBrief) when it does
+	// not. Queuing a contacts.<id>.roles update here as well produced an
+	// illegal batch either way, because every SpaceModuleUpdates entry is
+	// flushed as ONE tx.Update and the Firestore client rejects a batch that
+	// holds a field path together with a prefix of it (or a duplicate of it),
+	// client-side, before any RPC:
+	//   - brief present: contacts.<id>.roles queued twice ->
+	//     "field path [contacts <id> roles] cannot be used in the same update
+	//     as [contacts <id> roles]"
+	//   - brief absent:  contacts.<id>.roles + contacts.<id> ->
+	//     "field path [contacts <id>] cannot be used in the same update as
+	//     [contacts <id> roles]"
+	// The in-memory test DB tolerates both orderings, so only an assertion on
+	// the queued batch itself catches this -- see
+	// TestUpdateContactRoles_QueuesOneLegalSpaceModuleUpdateBatch.
 
-	return updatedContactFields, err
+	return updatedContactFields, nil
 }

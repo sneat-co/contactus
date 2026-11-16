@@ -41,8 +41,8 @@ import (
 // only when its roles actually changed. Then one read of users/{uid}, plus one
 // write of it when the brief needs changing.
 
-// readLinkedUserOfContact reads the user a contact is bound to (userID, which
-// the caller resolved with boundUserID). It returns nil -- nothing to sync --
+// readLinkedUserOfContact reads a user a contact is bound to (userID, which
+// the caller resolved with bindingOf). It returns nil -- nothing to sync --
 // when the user record does not exist, or the user's brief of this space is absent or was written for a
 // DIFFERENT contact (membership derived from another contact is not this
 // contact's to change).
@@ -115,43 +115,49 @@ func membershipEnded(roles []string) bool {
 
 // syncUserSpaceRoles keeps users/{uid}.spaces[s].roles in step with a roles
 // change of params.Contact made by update_contact. roles are the contact's new
-// roles.
-//
-// Changing the roles of a contact bound to a user (boundUserID) is authorised
-// before anything is written (authorizeBoundContactWrite: the caller manages
-// membership, or the contact is the caller's own), whether or not the bound
-// user's record carries a brief of this space.
+// roles. The change was authorised before anything was read for it
+// (updateContactRoles -> authorizeContactChange).
 //
 // When the new roles end the membership (membershipEnded: excluded,
 // ex-member, no space role left) it is ended by the one routine every such
 // route uses (endContactMembership -> endMemberships); the brief stays, as
-// the contact stays in the roster. Otherwise the user's brief, when it was
-// written for this contact, gets the contact's space roles as one leaf update.
+// the contact stays in the roster. Otherwise each bound user's brief (both
+// users of a split binding), when it was written for this contact, gets the
+// contact's space roles as one leaf update.
 func syncUserSpaceRoles(
 	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams, roles []string,
 ) error {
-	userID := boundUserID(params.SpaceModuleEntry.Data, params.Contact)
-	if userID == "" {
+	userIDs := bindingOf(params.SpaceModuleEntry.Data, params.Contact).userIDs()
+	if len(userIDs) == 0 {
 		return nil
-	}
-	if err := authorizeBoundContactWrite(params.ContactusSpaceWorkerParams, params.Contact); err != nil {
-		return err
 	}
 	if membershipEnded(roles) {
 		return endContactMembership(ctx, tx, params, false)
 	}
-	user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, params.Contact.ID, userID)
-	if err != nil || user == nil {
-		return err
+	roles = userSpaceRolesOf(roles)
+	var users []*dbo4userus.UserEntry
+	for _, userID := range userIDs {
+		user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, params.Contact.ID, userID)
+		if err != nil {
+			return err
+		}
+		if user != nil {
+			users = append(users, user)
+		}
 	}
-	brief := user.Data.GetUserSpaceInfoByID(params.Space.ID)
-	if roles = userSpaceRolesOf(roles); slices.Equal(brief.Roles, roles) {
-		return nil
+	for _, user := range users {
+		brief := user.Data.GetUserSpaceInfoByID(params.Space.ID)
+		if slices.Equal(brief.Roles, roles) {
+			continue
+		}
+		brief.Roles = roles
+		if err := txUpdate(ctx, tx, user.Record.Key(), []update.Update{
+			update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
+		}); err != nil {
+			return err
+		}
 	}
-	brief.Roles = roles
-	return txUpdate(ctx, tx, user.Record.Key(), []update.Update{
-		update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
-	})
+	return nil
 }
 
 // withoutAuthorityRoles returns a new slice of roles minus every

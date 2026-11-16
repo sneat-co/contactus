@@ -90,5 +90,5 @@ func archiveContactTxWorker(
 // resolve the caller through the single callerAuthorityOverContact helper, so
 // the two gates cannot drift apart.
 func validateContactArchive(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) error {
-	return authorizeMembershipChange(params, contact)
+	return authorizeMembershipChange(params, contact, true)
 }

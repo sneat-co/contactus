@@ -30,9 +30,11 @@ type driftedContact struct {
 	id                 string
 	docUser, briefUser string
 	roles              []string
-	status             string
-	noBrief            bool
-	parentID           string
+	// briefRoles, when set, are the brief's roles; otherwise it copies roles.
+	briefRoles []string
+	status     string
+	noBrief    bool
+	parentID   string
 }
 
 // seedDrifted writes contacts as given, and lists listUserIDs in
@@ -65,6 +67,9 @@ func seedDrifted(t *testing.T, db dal.DB, listUserIDs []string, contacts ...drif
 			brief := contact.Data.ContactBrief
 			contact.Data.UserID = c.docUser
 			brief.UserID = c.briefUser
+			if c.briefRoles != nil {
+				brief.Roles = slices.Clone(c.briefRoles)
+			}
 			require.NoError(t, contact.Data.Validate())
 			records = append(records, contact.Record)
 			if !c.noBrief {

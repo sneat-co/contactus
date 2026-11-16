@@ -3,6 +3,8 @@ package dto4contactus
 import (
 	"strings"
 
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+
 	"github.com/strongo/validation"
 )
 
@@ -18,5 +20,12 @@ func (v SetContactsStatusRequest) Validate() error {
 	if strings.TrimSpace(v.Status) == "" {
 		return validation.NewErrRequestIsMissingRequiredField("status")
 	}
-	return nil
+	// The statuses a contact record accepts (ContactBase.Validate): any other
+	// value used to reach the write phase and fail record validation (500).
+	switch v.Status {
+	case briefs4contactus.ContactStatusActive, briefs4contactus.ContactStatusArchived, briefs4contactus.ContactStatusDeleted:
+		return nil
+	default:
+		return validation.NewErrBadRequestFieldValue("status", "unknown value: "+v.Status)
+	}
 }

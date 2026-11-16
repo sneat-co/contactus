@@ -75,10 +75,10 @@ func setContactsStatusTxWorker(
 // archived and deleted end the membership of EVERY contact of the cascade
 // through the one routine (endMemberships, briefs removed), including a
 // contact already in that status that still holds authority, a brief, a
-// listing or a user brief (Carbon review M6, round 3). Any other status is a
-// status change only: a contact bound to a user whose status changes is
-// authorised (authorizeBoundContactWrite), and active gives a brief back to
-// every requested contact and every contact it reactivates
+// listing or a user brief (Carbon review M6, round 3). The other status,
+// active, reverses an ended membership: every contact it reactivates needs a
+// membership manager (authorizeContactChange, reversesEnd), and it gives a
+// brief back to every requested contact and every contact it reactivates
 // (restoreBriefs).
 func changeContactsStatus(
 	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
@@ -106,13 +106,16 @@ func changeContactsStatus(
 				writes = append(writes, contactStatusWrite{contact: contact, before: before[contact.ID]})
 			}
 		}
-		if err = authorizeBoundContactWrites(params, changing); err != nil {
-			return err
-		}
-		if status == dbmodels.StatusActive {
-			if err = restoreBriefs(params, append(slices.Clone(topContacts), changing...)); err != nil {
+		// The one other status is active (SetContactsStatusRequest.Validate):
+		// reactivating reverses an ended membership (invariant 2 of
+		// user_binding.go), bound or not.
+		for _, contact := range changing {
+			if err = authorizeContactChange(params, contact, reversesEnd); err != nil {
 				return err
 			}
+		}
+		if err = restoreBriefs(params, append(slices.Clone(topContacts), changing...)); err != nil {
+			return err
 		}
 	}
 	return writeContactsStatus(ctx, tx, params, writes, status)

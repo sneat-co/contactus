@@ -119,7 +119,13 @@ func ensureSpaceMemberTx(
 	// stayed out of space.userIDs and without a brief of the space.
 	userID := request.UserID
 	if userID == "" {
-		if userID = boundUserID(params.SpaceModuleEntry.Data, params.Contact); userID != "" {
+		bound := bindingOf(params.SpaceModuleEntry.Data, params.Contact).userIDs()
+		if len(bound) > 1 {
+			// A split binding (old data) names two users: neither is admitted.
+			return fmt.Errorf("%w: contact is bound to two users", facade.ErrBadRequest)
+		}
+		if len(bound) == 1 {
+			userID = bound[0]
 			// Still the read phase: nothing has been written yet.
 			targetUser = dbo4userus.NewUserEntry(userID)
 			if err := tx.GetMulti(ctx, []dalrecord.Record{targetUser.Record}); err != nil {
@@ -210,8 +216,10 @@ func ensureSpaceMemberTx(
 // Behaviour delta: `creator` now qualifies too. That is the space's founder,
 // who already holds owner from createSpace, so it grants nothing new -- it just
 // stops the list disagreeing with itself.
+//
+// A brief holding excluded or ex-member confers nothing (authorityRoles).
 func canManageMembership(brief *briefs4contactus.ContactBrief) bool {
-	return brief != nil && facade4invitus.HasSpaceManagementAuthority(brief.Roles)
+	return facade4invitus.HasSpaceManagementAuthority(authorityRoles(brief))
 }
 
 // errSpaceMembershipManagementRequired is the ONE refusal every
@@ -230,26 +238,6 @@ func errSpaceMembershipManagementRequired() error {
 	return fmt.Errorf(
 		"%w: owner, admin, creator, or contributor role is required to manage space membership",
 		facade.ErrForbidden)
-}
-
-// authorizeMembershipChange is the shared gate for every route that REVOKES a
-// contact's space membership: remove_space_member and archive_contact, and --
-// per contact bound to a user, through authorizeBoundContactWrite -- every
-// change of the roles, status or brief of such a contact: update_contact,
-// delete_contact and set_contacts_status, cascades included.
-//
-// Either you manage membership in this space, or the contact is your own. The
-// caller is resolved through callerAuthorityOverContact, the same helper
-// validateContactRoleWrite uses, so no surface can develop its own subtly
-// different idea of who the caller is. On every route the self branch is
-// "leave the space": it only ever revokes the caller's own access. The rule
-// itself must stay single.
-func authorizeMembershipChange(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) error {
-	brief, targetIsCaller := callerAuthorityOverContact(params, contact)
-	if targetIsCaller || canManageMembership(brief) {
-		return nil
-	}
-	return errSpaceMembershipManagementRequired()
 }
 
 func updateContactMembershipRoles(
@@ -301,14 +289,6 @@ func updateContactUserBinding(
 // "ex-member" on its document or on its brief in module: a contact whose
 // membership was ended by a manager and must not be re-admitted as it stands.
 func holdsEndedMembershipRole(module *dbo4contactus.ContactusSpaceDbo, contact dal4contactus.ContactEntry) bool {
-	rolesOf := [][]string{contact.Data.Roles}
-	if brief := module.GetContactBriefByContactID(contact.ID); brief != nil {
-		rolesOf = append(rolesOf, brief.Roles)
-	}
-	for _, roles := range rolesOf {
-		if slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) || slices.Contains(roles, const4contactus.SpaceMemberRoleExMember) {
-			return true
-		}
-	}
-	return false
+	brief := module.GetContactBriefByContactID(contact.ID)
+	return holdsEndedRole(contact.Data.Roles) || (brief != nil && holdsEndedRole(brief.Roles))
 }

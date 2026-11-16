@@ -52,7 +52,7 @@ func removeSpaceMemberTx(
 	// removing your own contact ends your membership, so this is the "leave
 	// the space" action (as self-archive is too). See
 	// authorizeMembershipChange.
-	if err = authorizeMembershipChange(params.ContactusSpaceWorkerParams, params.Contact); err != nil {
+	if err = authorizeMembershipChange(params.ContactusSpaceWorkerParams, params.Contact, true); err != nil {
 		return err
 	}
 

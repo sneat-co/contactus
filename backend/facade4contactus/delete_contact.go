@@ -2,8 +2,6 @@ package facade4contactus
 
 import (
 	"context"
-	"fmt"
-	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
@@ -33,30 +31,22 @@ func deleteContactTxWorker(
 	if contactID == string(params.Space.ID) {
 		return validation.NewErrBadRequestFieldValue("contactID", "cannot delete contact that represents space/company itself")
 	}
-	contact := dal4contactus.NewContactEntry(params.Space.ID, contactID)
-	if err = params.GetRecords(ctx, tx, contact.Record); err != nil {
+	if err = params.GetRecords(ctx, tx); err != nil {
 		return err
 	}
-
-	var subContacts []dal4contactus.ContactEntry
-	subContacts, err = GetRelatedContacts(ctx, tx, params.Space.ID, RelatedAsChild, 0, -1, []dal4contactus.ContactEntry{contact})
-	if err != nil {
-		return fmt.Errorf("failed to get related contacts: %w", err)
-	}
-
-	if err := params.Space.Data.Validate(); err != nil {
+	if err = params.Space.Data.Validate(); err != nil {
 		return err
 	}
-
 	// A soft delete: status "deleted" on the contact and its whole child
 	// cascade, which ends every membership among them through the one routine
 	// set_contacts_status deleted uses (changeContactsStatus ->
-	// endMemberships). A contact reachable twice is handled once.
-	cascade := make([]dal4contactus.ContactEntry, 0, len(subContacts)+1)
-	for _, candidate := range append(subContacts, contact) {
-		if !slices.ContainsFunc(cascade, func(c dal4contactus.ContactEntry) bool { return c.ID == candidate.ID }) {
-			cascade = append(cascade, candidate)
-		}
+	// endMemberships). The contacts are read the way set_contacts_status and
+	// archive_contact read them (collectContactsForStatusChange): a missing
+	// contact fails the read phase, before any write (Carbon review minor 9,
+	// round 5), and a contact reachable twice is handled once.
+	topContacts, cascade, err := collectContactsForStatusChange(ctx, tx, params.Space.ID, []string{contactID})
+	if err != nil {
+		return err
 	}
-	return changeContactsStatus(ctx, tx, params, []dal4contactus.ContactEntry{contact}, cascade, dbmodels.StatusDeleted)
+	return changeContactsStatus(ctx, tx, params, topContacts, cascade, dbmodels.StatusDeleted)
 }

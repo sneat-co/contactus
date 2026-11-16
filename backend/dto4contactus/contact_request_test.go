@@ -7,6 +7,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/strongo/validation"
 )
 
 func TestContactRequest_Validate(t *testing.T) {
@@ -90,6 +91,18 @@ func TestSetContactsStatusRequest_Validate(t *testing.T) {
 		r := valid
 		r.Status = "  "
 		require.Error(t, r.Validate())
+	})
+
+	// Carbon review minor 9 (round 5): any other status reached the write
+	// phase and failed record validation (500).
+	t.Run("unknown_status", func(t *testing.T) {
+		r := valid
+		r.Status = "bogus"
+		require.True(t, validation.IsBadRequestError(r.Validate()))
+		for _, status := range []string{"active", "archived", "deleted"} {
+			r.Status = status
+			require.NoError(t, r.Validate(), status)
+		}
 	})
 }
 

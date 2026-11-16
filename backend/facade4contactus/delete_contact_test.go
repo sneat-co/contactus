@@ -61,6 +61,12 @@ func fillValidContact(data *dbo4contactus.ContactDbo) {
 	data.IncreaseVersion(time.Now(), "seed")
 }
 
+// Get reads one record the way GetMulti does: the status routes read each
+// requested contact with Get.
+func (m mockDeleteTx) Get(ctx context.Context, r record.Record) error {
+	return m.GetMulti(ctx, []record.Record{r})
+}
+
 func (m mockDeleteTx) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
 	if m.updateMultiErr != nil {
 		return m.updateMultiErr
@@ -114,7 +120,7 @@ func TestDeleteContact_Scenarios(t *testing.T) {
 		tx := &mockDeleteWithChildTx{failOnSecondGetMulti: true}
 		err := deleteContactTxWorker(ctx, tx, params, "parent_contact")
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "failed to get related contacts")
+		require.Contains(t, err.Error(), "failed to get descendant contacts")
 	})
 
 	t.Run("deletion with subcontacts", func(t *testing.T) {
@@ -162,32 +168,38 @@ type mockDeleteWithChildTx struct {
 	calls                int
 }
 
+// GetMulti fills parent_contact as a parent of child1, and any other contact
+// as its child (or fails reading one, with failOnSecondGetMulti).
 func (m *mockDeleteWithChildTx) GetMulti(ctx context.Context, records []record.Record) error {
 	m.calls++
-	if m.calls == 1 {
-		for _, r := range records {
-			if data, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
-				fillValidContact(data)
-				childBrief := &briefs4contactus.ContactBrief{}
-				childBrief.RelatedAs = RelatedAsChild
-				data.Contacts = map[string]*briefs4contactus.ContactBrief{
-					string(testSpaceID) + "_child1": childBrief,
-				}
-			}
-		}
-		return nil
-	}
-	if m.failOnSecondGetMulti {
-		return errors.New("child GetMulti failed")
-	}
 	for _, r := range records {
-		r.SetError(nil)
-		if data, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
-			fillValidContact(data)
-			data.ParentID = "parent_contact"
+		data, ok := r.Data().(*dbo4contactus.ContactDbo)
+		if !ok {
+			continue
 		}
+		if r.Key().ID == "parent_contact" {
+			fillValidContact(data)
+			childBrief := &briefs4contactus.ContactBrief{}
+			childBrief.RelatedAs = RelatedAsChild
+			data.Contacts = map[string]*briefs4contactus.ContactBrief{
+				string(testSpaceID) + "_child1": childBrief,
+			}
+			continue
+		}
+		if m.failOnSecondGetMulti {
+			return errors.New("child GetMulti failed")
+		}
+		r.SetError(nil)
+		fillValidContact(data)
+		data.ParentID = "parent_contact"
 	}
 	return nil
+}
+
+// Get reads one record the way GetMulti does: the status routes read each
+// requested contact with Get.
+func (m *mockDeleteWithChildTx) Get(ctx context.Context, r record.Record) error {
+	return m.GetMulti(ctx, []record.Record{r})
 }
 
 func (m *mockDeleteWithChildTx) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
