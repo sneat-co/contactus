@@ -43,7 +43,7 @@ func archiveContactTxWorker(
 	removeContactRoles(params)
 	// Archiving ends the contact's membership, so the bound user loses the
 	// space exactly as remove_space_member does it (sneat-go#1399 B3).
-	return syncUserSpaceRoles(ctx, tx, params.ContactusSpaceWorkerParams, params.Contact.ID, params.Contact.Data.UserID, nil)
+	return syncUserSpaceRoles(ctx, tx, params, nil)
 }
 
 // validateContactArchive gates archiving by the caller's own authority in the

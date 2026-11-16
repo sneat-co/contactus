@@ -87,11 +87,7 @@ func deleteContactTxWorker(
 	for _, changed := range changedContacts {
 		contactsToDelete = append(contactsToDelete, changed.contact)
 	}
-	linkedUsers, err := readLinkedUsersOfContacts(ctx, tx, params.Space.ID, contactsToDelete)
-	if err != nil {
-		return err
-	}
-	if err = revokeSpaceAccess(ctx, tx, params, linkedUsers...); err != nil {
+	if err = endContactMemberships(ctx, tx, params, contactsToDelete); err != nil {
 		return err
 	}
 	epochs := new(briefs4contactus.ContactBase)

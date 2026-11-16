@@ -34,7 +34,9 @@ import (
 //     remove_space_member does to access -- the space is dropped from the user
 //     record (updateUserRecordOnSpaceMemberRemoved) and the user from
 //     space.userIDs and the contactus module's userIDs, refusing to empty the
-//     space (refuseEmptyingSpace).
+//     space (refuseEmptyingSpace). It is authorised per contact exactly as
+//     remove_space_member is (authorizeMembershipChange): the caller manages
+//     membership, or the contact is the caller's own.
 //
 // Cost: nothing unless the contact is bound to a user, and for update_contact
 // only when its roles actually changed. Then one read of users/{uid}, plus one
@@ -80,17 +82,26 @@ func membershipEnded(roles []string) bool {
 }
 
 // syncUserSpaceRoles is the single-contact read-then-write used by
-// update_contact and archive_contact. roles == nil means membership ended.
+// update_contact and archive_contact for params.Contact. roles == nil means
+// membership ended.
+//
+// Ending a bound user's membership is authorised exactly as
+// remove_space_member authorises it (authorizeMembershipChange: the caller
+// manages membership, or the contact is the caller's own), before anything is
+// written. Without that, any member could evict any other member, the owner
+// included, by adding "excluded" to their contact (Deepseek/Carbon review B1).
 func syncUserSpaceRoles(
-	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
-	contactID, userID string, roles []string,
+	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams, roles []string,
 ) error {
-	user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, contactID, userID)
+	user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, params.Contact.ID, params.Contact.Data.UserID)
 	if err != nil || user == nil {
 		return err
 	}
 	if membershipEnded(roles) {
-		return revokeSpaceAccess(ctx, tx, params, user)
+		if err = authorizeMembershipChange(params); err != nil {
+			return err
+		}
+		return revokeSpaceAccess(ctx, tx, params.ContactusSpaceWorkerParams, user)
 	}
 	brief := user.Data.GetUserSpaceInfoByID(params.Space.ID)
 	if slices.Equal(brief.Roles, roles) {
@@ -100,6 +111,32 @@ func syncUserSpaceRoles(
 	return txUpdate(ctx, tx, user.Record.Key(), []update.Update{
 		update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
 	})
+}
+
+// endContactMemberships ends, for delete_contact and set_contacts_status, the
+// membership of every user bound to one of contacts. It reads every bound
+// user first, then authorises each contact whose user is about to lose the
+// space with authorizeMembershipChange -- the rule remove_space_member and
+// archive_contact apply -- and only then writes. A contact bound to nobody
+// loses no access, so it needs no authority beyond the route's own.
+func endContactMemberships(
+	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams,
+	contacts []dal4contactus.ContactEntry,
+) error {
+	users, err := readLinkedUsersOfContacts(ctx, tx, params.Space.ID, contacts)
+	if err != nil {
+		return err
+	}
+	for i, user := range users {
+		if user == nil {
+			continue
+		}
+		contactParams := &dal4contactus.ContactWorkerParams{ContactusSpaceWorkerParams: params, Contact: contacts[i]}
+		if err = authorizeMembershipChange(contactParams); err != nil {
+			return err
+		}
+	}
+	return revokeSpaceAccess(ctx, tx, params, users...)
 }
 
 // revokeSpaceAccess does to each given user what remove_space_member does:

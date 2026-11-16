@@ -429,9 +429,11 @@ func TestSyncUserSpaceRoles_RolesAlreadyEqualWriteNothing(t *testing.T) {
 	ctx, db := newRemoveMemberFixture(t)
 	reads, writes := countUserRecordIO(t)
 	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		params := dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID)
-		return syncUserSpaceRoles(ctx, tx, params, roleGateMemberContactID, roleGateMemberUserID,
-			[]string{const4contactus.SpaceMemberRoleMember})
+		params := dal4contactus.NewContactWorkerParams(
+			dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID),
+			roleGateMemberContactID)
+		params.Contact.Data.UserID = roleGateMemberUserID
+		return syncUserSpaceRoles(ctx, tx, params, []string{const4contactus.SpaceMemberRoleMember})
 	}))
 	require.Equal(t, 1, *reads)
 	require.Zero(t, *writes)

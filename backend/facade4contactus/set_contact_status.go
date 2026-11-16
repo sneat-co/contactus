@@ -74,11 +74,7 @@ func setContactsStatusTxWorker(
 				ending = append(ending, contact)
 			}
 		}
-		linkedUsers, err := readLinkedUsersOfContacts(ctx, tx, params.Space.ID, ending)
-		if err != nil {
-			return err
-		}
-		if err = revokeSpaceAccess(ctx, tx, params, linkedUsers...); err != nil {
+		if err = endContactMemberships(ctx, tx, params, ending); err != nil {
 			return err
 		}
 	}

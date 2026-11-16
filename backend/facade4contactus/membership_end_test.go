@@ -15,6 +15,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
 	"github.com/strongo/strongoapp/person"
@@ -144,6 +145,175 @@ func TestCascade_IgnoresChildKeyOfAnotherSpace(t *testing.T) {
 			require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, brief.Roles, "the member is untouched")
 			require.Contains(t, readSpaceUserIDs(t, db), roleGateMemberUserID)
 			require.Equal(t, dbmodels.StatusActive, readRoleGateContact(t, db, roleGateMemberContactID).Data.Status)
+		})
+	}
+}
+
+// writeCountingDB counts every write issued inside its read-write
+// transactions, so a refused request can be shown to have written NOTHING,
+// not merely to have been rolled back.
+type writeCountingDB struct {
+	dal.DB
+	writes *int
+}
+
+type writeCountingTx struct {
+	dal.ReadwriteTransaction
+	writes *int
+}
+
+func (db writeCountingDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, opts ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return f(ctx, writeCountingTx{ReadwriteTransaction: tx, writes: db.writes})
+	}, opts...)
+}
+
+func (tx writeCountingTx) Set(ctx context.Context, r record.Record) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.Set(ctx, r)
+}
+
+func (tx writeCountingTx) SetMulti(ctx context.Context, records []record.Record) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.SetMulti(ctx, records)
+}
+
+func (tx writeCountingTx) Delete(ctx context.Context, key *record.Key) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.Delete(ctx, key)
+}
+
+func (tx writeCountingTx) DeleteMulti(ctx context.Context, keys []*record.Key) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.DeleteMulti(ctx, keys)
+}
+
+func (tx writeCountingTx) Update(ctx context.Context, key *record.Key, updates []update.Update, opts ...dal.Precondition) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.Update(ctx, key, updates, opts...)
+}
+
+func (tx writeCountingTx) UpdateRecord(ctx context.Context, r record.Record, updates []update.Update, opts ...dal.Precondition) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.UpdateRecord(ctx, r, updates, opts...)
+}
+
+func (tx writeCountingTx) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, opts ...dal.Precondition) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.UpdateMulti(ctx, keys, updates, opts...)
+}
+
+func (tx writeCountingTx) Insert(ctx context.Context, r record.Record, opts ...dal.InsertOption) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.Insert(ctx, r, opts...)
+}
+
+func (tx writeCountingTx) InsertMulti(ctx context.Context, records []record.Record, opts ...dal.InsertOption) error {
+	*tx.writes++
+	return tx.ReadwriteTransaction.InsertMulti(ctx, records, opts...)
+}
+
+const member2User, member2Contact = "member2user", "member2contact"
+
+// endMembershipRoutesAs are the membership-ending routes, run by callerUserID.
+func endMembershipRoutesAs(callerUserID string) map[string]func(ctx context.Context, contactID string) error {
+	updateRoles := func(add, remove []string) func(ctx context.Context, contactID string) error {
+		return func(ctx context.Context, contactID string) error {
+			_, _, _, err := UpdateContact(userCtx(ctx, callerUserID), setRolesRequest(contactID, add, remove))
+			return err
+		}
+	}
+	return map[string]func(ctx context.Context, contactID string) error{
+		"exclude":   updateRoles([]string{const4contactus.SpaceMemberRoleExcluded}, nil),
+		"ex-member": updateRoles([]string{const4contactus.SpaceMemberRoleExMember}, nil),
+		"archive_contact": func(ctx context.Context, contactID string) error {
+			return ArchiveContact(userCtx(ctx, callerUserID), archiveRequest(contactID))
+		},
+		"delete_contact": func(ctx context.Context, contactID string) error {
+			return DeleteContact(userCtx(ctx, callerUserID), archiveRequest(contactID))
+		},
+		"set_contacts_status archived": func(ctx context.Context, contactID string) error {
+			return SetContactsStatus(userCtx(ctx, callerUserID), statusRequest(contactID, dbmodels.StatusArchived))
+		},
+		"set_contacts_status deleted": func(ctx context.Context, contactID string) error {
+			return SetContactsStatus(userCtx(ctx, callerUserID), statusRequest(contactID, dbmodels.StatusDeleted))
+		},
+	}
+}
+
+// requireUntouched asserts the target user kept the space with these roles
+// and its contact kept its status and roles.
+func requireUntouched(t *testing.T, db dal.DB, userID, contactID string, userRoles, roles []string) {
+	t.Helper()
+	brief := userBriefOf(t, db, userID)
+	require.NotNil(t, brief, "%s keeps the space", userID)
+	require.Equal(t, userRoles, brief.Roles)
+	require.Contains(t, readSpaceUserIDs(t, db), userID)
+	require.Contains(t, readContactusModuleUserIDs(t, db), userID)
+	contact := readRoleGateContact(t, db, contactID)
+	require.Equal(t, dbmodels.StatusActive, contact.Data.Status)
+	require.Equal(t, roles, contact.Data.Roles)
+}
+
+// Deepseek B1 / Carbon B1: an ordinary member may not end another member's
+// membership, nor the owner's, on any route. Refused with ErrForbidden and
+// nothing written.
+func TestEndMembership_PlainMemberCannotEndAnotherMembership(t *testing.T) {
+	member := []string{const4contactus.SpaceMemberRoleMember}
+	spectator := []string{const4contactus.SpaceMemberRoleSpectator}
+	type target struct{ userID, contactID string }
+	targets := map[string]target{
+		"another member": {member2User, member2Contact},
+		"the owner":      {roleGateOwnerUserID, roleGateOwnerContactID},
+	}
+	routes := endMembershipRoutesAs(roleGateMemberUserID)
+	// Leaving no roles: possible only on a contact whose every role an
+	// ordinary member may remove, so only against another member.
+	routes["no roles left"] = func(ctx context.Context, contactID string) error {
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateMemberUserID),
+			setRolesRequest(contactID, nil, []string{const4contactus.SpaceMemberRoleSpectator}))
+		return err
+	}
+	for targetName, target := range targets {
+		for routeName, run := range routes {
+			if routeName == "no roles left" && target.userID == roleGateOwnerUserID {
+				continue
+			}
+			t.Run(routeName+" against "+targetName, func(t *testing.T) {
+				_, db := newRemoveMemberFixture(t)
+				roles := member
+				if routeName == "no roles left" {
+					roles = spectator
+				}
+				seedBoundContact(t, db, member2User, member2Contact, roles, roles)
+				userRoles := roles
+				if target.userID == roleGateOwnerUserID {
+					// The fixture's owner user brief says [member]; the contact
+					// says [member owner].
+					userRoles = member
+					roles = []string{const4contactus.SpaceMemberRoleMember, const4contactus.SpaceMemberRoleOwner}
+				}
+				writes := new(int)
+				ctx := facade.WithSneatDB(context.Background(), writeCountingDB{DB: db, writes: writes})
+
+				err := run(ctx, target.contactID)
+				require.ErrorIs(t, err, facade.ErrForbidden)
+				require.Zero(t, *writes, "a refused membership end writes nothing")
+				requireUntouched(t, db, target.userID, target.contactID, userRoles, roles)
+			})
+		}
+	}
+}
+
+// The gate keeps the self branch: a member may still end their OWN
+// membership on every route ("leave the space").
+func TestEndMembership_MemberMayEndOwnMembership(t *testing.T) {
+	for name, run := range endMembershipRoutesAs(roleGateMemberUserID) {
+		t.Run(name, func(t *testing.T) {
+			_, db := newRemoveMemberFixture(t)
+			ctx := withCheckingDB(t, db, false)
+			require.NoError(t, run(ctx, roleGateMemberContactID))
+			requireMemberLostSpace(t, db)
 		})
 	}
 }
