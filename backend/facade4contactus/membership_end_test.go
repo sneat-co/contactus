@@ -113,11 +113,11 @@ var memberAdmin = []string{const4contactus.SpaceMemberRoleMember, roleAdmin}
 func TestCascade_EndsMembershipOfEveryBoundChild(t *testing.T) {
 	for name, run := range cascadeRoutes {
 		t.Run(name, func(t *testing.T) {
-			ctx, db := newRemoveMemberFixture(t)
+			_, db := newRemoveMemberFixture(t)
 			seedBoundContact(t, db, childUser1, childContact1, memberAdmin, memberAdmin)
 			seedBoundContact(t, db, childUser2, childContact2, memberAdmin, memberAdmin)
 			relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), childContact1, childContact2)
-			ctx = withCheckingDB(t, db, false)
+			ctx := withCheckingDB(t, db, false)
 
 			require.NoError(t, run(ctx, roleGateOtherContactID))
 
@@ -145,9 +145,9 @@ func TestCascade_EndsMembershipOfEveryBoundChild(t *testing.T) {
 func TestCascade_IgnoresChildKeyOfAnotherSpace(t *testing.T) {
 	for name, run := range cascadeRoutes {
 		t.Run(name, func(t *testing.T) {
-			ctx, db := newRemoveMemberFixture(t)
+			_, db := newRemoveMemberFixture(t)
 			relateAsChildren(t, db, roleGateOtherContactID, "otherspace", roleGateMemberContactID)
-			ctx = withCheckingDB(t, db, false)
+			ctx := withCheckingDB(t, db, false)
 
 			require.NoError(t, run(ctx, roleGateOtherContactID))
 
@@ -491,9 +491,9 @@ func TestEnsureSpaceMember_UserRolesFollowTheContact(t *testing.T) {
 // role, through the route. A user admitted by an "admin" invite holds [admin]
 // and no "member"; removing admin leaves nothing.
 func TestUpdateContact_NoRoleLeftEndsMembership(t *testing.T) {
-	ctx, db := newRemoveMemberFixture(t)
+	_, db := newRemoveMemberFixture(t)
 	seedBoundContact(t, db, member2User, member2Contact, []string{roleAdmin}, []string{roleAdmin})
-	ctx = withCheckingDB(t, db, true)
+	ctx := withCheckingDB(t, db, true)
 	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 		setRolesRequest(member2Contact, nil, []string{roleAdmin}))
 	require.NoError(t, err)
@@ -542,12 +542,12 @@ func TestEndMembership_CascadeAndBulkRefuseToEmptyTheSpace(t *testing.T) {
 // child is also its grandchild) is deleted, and its brief removed, once: the
 // checking DB fails on a duplicate field path.
 func TestDeleteContact_DiamondCascadeHandlesEachContactOnce(t *testing.T) {
-	ctx, db := newRemoveMemberFixture(t)
+	_, db := newRemoveMemberFixture(t)
 	seedBoundContact(t, db, childUser1, childContact1, memberAdmin, memberAdmin)
 	seedBoundContact(t, db, childUser2, childContact2, memberAdmin, memberAdmin)
 	relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), childContact1, childContact2)
 	relateAsChildren(t, db, childContact1, string(testSpaceID), childContact2)
-	ctx = withCheckingDB(t, db, false)
+	ctx := withCheckingDB(t, db, false)
 
 	require.NoError(t, DeleteContact(userCtx(ctx, roleGateOwnerUserID), archiveRequest(roleGateOtherContactID)))
 	for _, userID := range []string{childUser1, childUser2} {

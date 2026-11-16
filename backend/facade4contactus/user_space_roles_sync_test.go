@@ -471,8 +471,8 @@ const productRole = "student"
 // Deepseek review minor 2: only well-known space member roles reach the user
 // record's brief; a product-specific role on the contact stays on the contact.
 func TestUpdateContact_SyncsOnlyWellKnownRoles(t *testing.T) {
-	ctx, db := newRemoveMemberFixture(t)
-	ctx = withCheckingDB(t, db, false)
+	_, db := newRemoveMemberFixture(t)
+	ctx := withCheckingDB(t, db, false)
 	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 		setRolesRequest(roleGateMemberContactID, []string{productRole, roleAdmin}, nil))
 	require.NoError(t, err)
