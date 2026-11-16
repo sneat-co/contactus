@@ -21,7 +21,7 @@
     "@sneat/core": "^0.27.14",
     "@sneat/dto": "^0.27.14",
     "@sneat/extension-assetus-contract": "^0.2.2",
-    "@sneat/extension-calendarius-contract": "^0.27.0",
+    "@sneat/extension-calendarius-contract": "^0.28.0",
     "@sneat/extension-contactus-contract": "^0.12.10",
     "@sneat/extension-media-contract": "^0.1.1",
     "@sneat/media": "^0.27.19",
