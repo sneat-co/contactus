@@ -48,9 +48,13 @@ type spaceContactsSession struct {
 	params *dal4contactus.ContactusSpaceWorkerParams
 	// claiming: the session of a read-write invitus flow (RunSpaceContactsTx:
 	// claiming a personal invite, creating a mass invite), whose
-	// LoadMemberContact refuses a contact whose membership a manager ended.
+	// LoadMemberContact decides whether the claimed contact may be claimed.
 	// The read-only session (viewing an invite) loads it as it is.
 	claiming bool
+	// claimRefusal: why the contact LoadMemberContact loaded may not be
+	// claimed (facade4contactus.RefuseInviteClaimOntoEndedMembership), or nil.
+	// RunSpaceContactsTx returns it only after invitus's worker succeeded.
+	claimRefusal error
 }
 
 func (s *spaceContactsSession) Space() dbo4spaceus.SpaceEntry {
@@ -154,19 +158,20 @@ func (s *spaceContactsSession) NewMemberContact(contactID string) facade4invitus
 
 // LoadMemberContact loads the contact a personal invite is for. facade4invitus
 // calls it only to read the invite's target, on the claim (accept or decline)
-// and on viewing the invite. On the claim it refuses a contact holding
-// "excluded" or "ex-member" (facade4contactus.RefuseInviteClaimOntoEndedMembership):
-// facade4invitus has no hook of its own for that, and this read precedes every
-// write of the claim.
+// and on viewing the invite. On the claim it records whether the contact may
+// be claimed (facade4contactus.RefuseInviteClaimOntoEndedMembership) without
+// refusing yet: invitus calls it BEFORE checking that the invite belongs to
+// the requested Space and that the PIN matches, so refusing here told any
+// signed-in caller, without the PIN and even with an invite of another Space,
+// whether a contact was evicted (Carbon review M5, DeepSeek minor 2, round
+// 5). RunSpaceContactsTx refuses once invitus's worker has succeeded.
 func (s *spaceContactsSession) LoadMemberContact(ctx context.Context, getter dal.ReadSession, contactID string) (facade4invitus.MemberContact, error) {
 	entry := dal4contactus.NewContactEntry(s.params.Space.ID, contactID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		return memberContact{entry: entry}, err
 	}
 	if s.claiming {
-		if err := facade4contactus.RefuseInviteClaimOntoEndedMembership(s.params, entry); err != nil {
-			return memberContact{entry: entry}, err
-		}
+		s.claimRefusal = facade4contactus.RefuseInviteClaimOntoEndedMembership(s.params, entry)
 	}
 	return memberContact{entry: entry}, nil
 }
@@ -214,7 +219,17 @@ func (invitusContactusAccess) RunSpaceContactsTx(
 ) error {
 	return dal4contactus.RunContactusSpaceWorker(ctx, request,
 		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams) error {
-			return worker(ctx, tx, &spaceContactsSession{params: params, claiming: true})
+			session := &spaceContactsSession{params: params, claiming: true}
+			if err := worker(ctx, tx, session); err != nil {
+				return err
+			}
+			// After the worker: a claim refused here was checked by invitus
+			// for its Space and PIN first, so a caller without them gets
+			// invitus's own answer whatever the contact's state (invariant 5
+			// of facade4contactus/user_binding.go). The error aborts the
+			// transaction: nothing the worker queued or wrote is committed,
+			// and the queued space and module updates are never applied.
+			return session.claimRefusal
 		})
 }
 
