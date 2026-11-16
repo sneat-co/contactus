@@ -97,9 +97,16 @@ func ensureSpaceMemberTx(
 		return fmt.Errorf("%w: contact brief does not exist", facade.ErrBadRequest)
 	}
 	if request.Authorisation == dto4contactus.SpaceMembershipByManager {
-		_, actorBrief := callerContact(params.SpaceModuleEntry.Data, actorUserID)
+		// The one resolution of the caller (invariant 6 of user_binding.go):
+		// params.UserID() is actorUserID on this branch.
+		actorBrief, targetIsCaller := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, params.Contact)
 		if !canManageMembership(actorBrief) {
 			return errSpaceMembershipManagementRequired()
+		}
+		if request.Owner {
+			if err := authorizeOwnerGrant(authorityRoles(actorBrief), targetIsCaller || request.UserID == actorUserID); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -200,6 +207,22 @@ func ensureSpaceMemberTx(
 		Record:  targetUser.Record,
 		Updates: userUpdates,
 	})
+	return nil
+}
+
+// authorizeOwnerGrant gates request.Owner, which writes owner and
+// contributor onto the contact (Fable review round 5, finding 6): only an
+// elevated caller (owner, admin, creator) may write owner, as on
+// update_contact; and onto their OWN contact only a caller who already holds
+// owner, who gains nothing by it (the space-creation flow of an extension
+// that makes its founder the owner of their contact).
+func authorizeOwnerGrant(callerRoles []string, targetIsCaller bool) error {
+	if !facade4invitus.HasElevatedSpaceMemberRole(callerRoles) {
+		return fmt.Errorf("%w: only a space owner, admin or creator may make a member an owner", facade.ErrForbidden)
+	}
+	if targetIsCaller && !slices.Contains(callerRoles, const4contactus.SpaceMemberRoleOwner) {
+		return facade4invitus.ErrCannotElevateOwnContact
+	}
 	return nil
 }
 

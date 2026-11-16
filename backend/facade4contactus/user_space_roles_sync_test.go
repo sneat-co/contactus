@@ -506,7 +506,10 @@ func TestSyncUserSpaceRoles_RolesAlreadyEqualWriteNothing(t *testing.T) {
 		if err := params.GetRecords(ctx, tx); err != nil {
 			return err
 		}
-		return syncUserSpaceRoles(ctx, tx, params, []string{const4contactus.SpaceMemberRoleMember})
+		change, err := updateContactRoles(ctx, tx, params,
+			dto4contactus.SetRolesRequest{Add: []string{const4contactus.SpaceMemberRoleMember}})
+		require.Nil(t, change, "every copy already holds member")
+		return err
 	}))
 	require.Equal(t, 1, *reads)
 	require.Zero(t, *writes)
@@ -553,15 +556,15 @@ func TestUpdateContact_SyncsOnlyWellKnownRoles(t *testing.T) {
 	require.NoError(t, readUserRecord(t, db, member2User).Data.Validate())
 }
 
-// The user's roles on the contact are already current, so a product-role
-// edit costs a read and no write.
+// A product role never reaches the user's brief of the space, so a
+// product-role edit reads and writes no user record.
 func TestUpdateContact_ProductRoleEditWritesNoUserRecord(t *testing.T) {
 	ctx, _ := newRemoveMemberFixture(t)
 	ctx, reads, writes := countUserRecordIO(t, ctx)
 	_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 		setRolesRequest(roleGateMemberContactID, []string{productRole}, nil))
 	require.NoError(t, err)
-	require.Equal(t, 1, *reads)
+	require.Zero(t, *reads)
 	require.Zero(t, *writes)
 }
 
@@ -651,8 +654,8 @@ func TestUserSpaceRolesSync_CustomerIsNotASpaceMemberRole(t *testing.T) {
 		require.Nil(t, userBriefOf(t, db, member2User))
 		require.NotContains(t, readSpaceUserIDs(t, db), member2User)
 		require.NotContains(t, readContactusModuleUserIDs(t, db), member2User)
-		require.Equal(t, []string{customer}, readRoleGateContact(t, db, member2Contact).Data.Roles,
-			"the contact keeps its customer role")
+		require.Equal(t, []string{customer, const4contactus.SpaceMemberRoleExMember}, readRoleGateContact(t, db, member2Contact).Data.Roles,
+			"the contact keeps its customer role; the ended membership is recorded as ex-member (Fable round 5, minor 4)")
 	})
 }
 

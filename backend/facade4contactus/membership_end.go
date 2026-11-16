@@ -203,7 +203,19 @@ func readBoundUsers(
 	candidates := make(map[string][]dal4contactus.ContactEntry, len(userIDs))
 	records = records[:0]
 	for _, userID := range userIDs {
-		for _, id := range contactIDsBoundToUser(module, userID) {
+		ids := contactIDsBoundToUser(module, userID)
+		// The contact the user's own brief of the space points at is a
+		// candidate too, even when its brief names nobody (bound by its
+		// document only, decision (a)): the membership recorded on the user
+		// was never this ending contact's, so ending a stale duplicate does
+		// not end it (Fable review round 5, the gap under decision (a)).
+		// confersMembership still requires the contact to be the user's own
+		// on both copies (ownedBy).
+		if brief := users[userID].Data.GetUserSpaceInfoByID(params.Space.ID); users[userID].Record.Exists() && brief != nil &&
+			module.HasContact(brief.UserContactID) && !slices.Contains(ids, brief.UserContactID) {
+			ids = append(ids, brief.UserContactID)
+		}
+		for _, id := range ids {
 			if !ending[id] {
 				other := dal4contactus.NewContactEntry(params.Space.ID, id)
 				candidates[userID] = append(candidates[userID], other)

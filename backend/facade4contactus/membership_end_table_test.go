@@ -608,6 +608,26 @@ func attackRows() []attackRow {
 			},
 			caller: roleGateOwnerUserID, act: removeMember("m62stale"), check: requireListed("m62", false),
 		},
+		// The gap under decision (a) (Fable review round 5): the user's own
+		// brief of the space points at the live document-only contact, so
+		// the membership was never the stale duplicate's; ending the
+		// duplicate keeps the user and their user brief.
+		attackRow{
+			name: "M6.2 the user brief points at the document-only live contact: the user keeps access and their user brief",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, []string{"m62"},
+					driftedContact{id: "m62stale", docUser: "m62", briefUser: "m62", roles: memberAnd()},
+					driftedContact{id: "m62live", docUser: "m62", roles: memberOwner()})
+				seedUserRecord(t, db, "m62", "m62live")
+			},
+			caller: roleGateOwnerUserID, act: removeMember("m62stale"),
+			check: checks(requireListed("m62", true), func(t *testing.T, db dal.DB) {
+				brief := readUserRecord(t, db, "m62").Data.GetUserSpaceInfoByID(testSpaceID)
+				require.NotNil(t, brief, "the user brief stays")
+				require.Equal(t, "m62live", brief.UserContactID)
+				require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, brief.Roles)
+			}),
+		},
 		// M6.3: the user keeps access through c2, so their user brief, which
 		// pointed at c1, now points at c2.
 		attackRow{
@@ -641,7 +661,188 @@ func attackRows() []attackRow {
 			caller: roleGateOwnerUserID, act: removeMember("d1end"), check: requireListed("d1", true),
 		},
 	)
-	return rows
+	return append(rows, driftAttackRows()...)
+}
+
+// driftAttackRows (Fable review round 5, blocker 1 and minor 3): the copies
+// of a contact's roles differ (BRIEF_ROLES_DRIFT, old data), bound and
+// unbound. A role the request did not name never moves between copies, and a
+// change is classified by what every copy holds.
+func driftAttackRows() []attackRow {
+	excluded, product := const4contactus.SpaceMemberRoleExcluded, []string{"group:7a"}
+	briefExcluded := func(user string) func(t *testing.T, db dal.DB) {
+		return func(t *testing.T, db dal.DB) {
+			var listed []string
+			if user != "" {
+				listed = []string{user}
+			}
+			seedDrifted(t, db, listed, driftedContact{id: "driftc", docUser: user, briefUser: user,
+				roles: memberAnd(roleAdmin), briefRoles: memberAnd(roleAdmin, excluded)})
+			if user != "" {
+				seedUserRecord(t, db, user, "driftc")
+			}
+		}
+	}
+	documentAdmin := func(user string) func(t *testing.T, db dal.DB) {
+		return func(t *testing.T, db dal.DB) {
+			var listed []string
+			if user != "" {
+				listed = []string{user}
+			}
+			seedDrifted(t, db, listed, driftedContact{id: "driftc", docUser: user, briefUser: user,
+				roles: memberAnd(roleAdmin), briefRoles: memberAnd()})
+			if user != "" {
+				seedUserRecord(t, db, user, "driftc")
+			}
+		}
+	}
+	briefKeepsExcluded := func(t *testing.T, db dal.DB) {
+		require.Contains(t, readContactsModule(t, db).Data.Contacts["driftc"].Roles, excluded, "the brief keeps excluded")
+		requireNoAuthorityAnywhere("driftc")(t, db)
+	}
+	briefGainsNoAdmin := func(user string) func(t *testing.T, db dal.DB) {
+		return func(t *testing.T, db dal.DB) {
+			require.NotContains(t, readContactsModule(t, db).Data.Contacts["driftc"].Roles, roleAdmin, "the brief gains no admin")
+			require.Contains(t, readContactsModule(t, db).Data.Contacts["driftc"].Roles, "group:7a")
+			if user != "" {
+				require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, readUserRecord(t, db, user).Data.GetUserSpaceInfoByID(testSpaceID).Roles,
+					"the user brief gains no admin")
+			}
+		}
+	}
+	return []attackRow{
+		{
+			name: "R6 brief-only excluded, bound: the evicted user adds a product role; excluded stays and the end takes effect",
+			seed: briefExcluded("drift"), caller: "drift", act: setRoles("driftc", product, nil),
+			check: checks(briefKeepsExcluded, requireListed("drift", false)),
+		},
+		{
+			name: "R6 brief-only excluded, bound: the evicted user removes excluded (the brief copy)",
+			seed: briefExcluded("drift"), caller: "drift", act: setRoles("driftc", nil, []string{excluded}), refused: true,
+		},
+		{
+			name: "R6 brief-only excluded, unbound: a plain member adds a product role; excluded stays",
+			seed: briefExcluded(""), caller: roleGateMemberUserID, act: setRoles("driftc", product, nil), refused: true,
+			check: func(t *testing.T, db dal.DB) {
+				require.Contains(t, readContactsModule(t, db).Data.Contacts["driftc"].Roles, excluded)
+			},
+		},
+		{
+			name: "R6 brief-only excluded, unbound: the owner adds a product role; excluded stays, admin stripped",
+			seed: briefExcluded(""), caller: roleGateOwnerUserID, act: setRoles("driftc", product, nil),
+			check: briefKeepsExcluded,
+		},
+		{
+			name: "R6 brief-only excluded, unbound: a plain member removes excluded (the brief copy)",
+			seed: briefExcluded(""), caller: roleGateMemberUserID, act: setRoles("driftc", nil, []string{excluded}), refused: true,
+		},
+		{
+			name: "R6 document-only admin, bound: the user adds a product role; neither the brief nor the user brief gains admin",
+			seed: documentAdmin("drift"), caller: "drift", act: setRoles("driftc", product, nil),
+			check: checks(briefGainsNoAdmin("drift"), requireListed("drift", true)),
+		},
+		{
+			name: "R6 document-only admin, unbound: a plain member adds a product role; the brief gains no admin",
+			seed: documentAdmin(""), caller: roleGateMemberUserID, act: setRoles("driftc", product, nil),
+			check: briefGainsNoAdmin(""),
+		},
+		{
+			name: "R6 document-only spectator, bound: adding it is raising for the brief that lacks it",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, []string{"drift"}, driftedContact{id: "driftc", docUser: "drift", briefUser: "drift",
+					roles: memberAnd(const4contactus.SpaceMemberRoleSpectator), briefRoles: memberAnd()})
+				seedUserRecord(t, db, "drift", "driftc")
+			},
+			caller: "drift", act: setRoles("driftc", []string{const4contactus.SpaceMemberRoleSpectator}, nil), refused: true,
+		},
+		{
+			name: "R6 user-brief drift: adding a role both contact copies hold is raising for the user brief that lacks it",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, []string{"drift"}, driftedContact{id: "driftc", docUser: "drift", briefUser: "drift",
+					roles: memberAnd(const4contactus.SpaceMemberRoleAdult)})
+				seedUserRecord(t, db, "drift", "driftc")
+			},
+			caller: "drift", act: setRoles("driftc", []string{const4contactus.SpaceMemberRoleAdult}, nil), refused: true,
+			check: func(t *testing.T, db dal.DB) {
+				require.Equal(t, []string{const4contactus.SpaceMemberRoleMember}, readUserRecord(t, db, "drift").Data.GetUserSpaceInfoByID(testSpaceID).Roles)
+			},
+		},
+		// Minor 3: ending an UNBOUND contact through update_contact strips its
+		// authority roles too, and so needs a membership manager.
+		{
+			name: "R6 the owner adds excluded to an unbound owner contact: owner leaves both copies",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: memberOwner()})
+			},
+			caller: roleGateOwnerUserID, act: setRoles(attackCoHost, []string{excluded}, nil),
+			check: requireNoAuthorityAnywhere(attackCoHost),
+		},
+		{
+			name: "R6 the owner adds ex-member to an unbound admin contact: admin leaves both copies",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: memberAnd(roleAdmin)})
+			},
+			caller: roleGateOwnerUserID, act: setRoles(attackCoHost, []string{const4contactus.SpaceMemberRoleExMember}, nil),
+			check: requireNoAuthorityAnywhere(attackCoHost),
+		},
+		{
+			name: "R6 the owner removes the last space role of an unbound contact holding contributor: contributor leaves",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: []string{const4contactus.SpaceMemberRoleSpectator, "student"},
+					briefRoles: []string{const4contactus.SpaceMemberRoleSpectator, const4contactus.SpaceMemberRoleContributor}})
+			},
+			caller: roleGateOwnerUserID, act: setRoles(attackCoHost, nil, []string{const4contactus.SpaceMemberRoleSpectator}),
+			check: requireNoAuthorityAnywhere(attackCoHost),
+		},
+		// Blocker 2, defence in depth: an invite onto a contact holding an
+		// authority-conferring role needs an elevated caller.
+		{
+			name: "R6 a plain member invites onto an unbound owner contact",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: memberOwner()})
+			},
+			caller: roleGateMemberUserID, act: authorizeInvite(attackCoHost), refused: true,
+		},
+		{
+			name: "R6 a contributor invites onto an unbound contact holding contributor on its brief only",
+			seed: func(t *testing.T, db dal.DB) {
+				seedContributor(t, db)
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: memberAnd(),
+					briefRoles: memberAnd(const4contactus.SpaceMemberRoleContributor)})
+			},
+			caller: attackContributor, act: authorizeInvite(attackCoHost), refused: true,
+		},
+		{
+			name: "R6 the owner invites onto an unbound owner contact",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: memberOwner()})
+			},
+			caller: roleGateOwnerUserID, act: authorizeInvite(attackCoHost),
+		},
+		{
+			name: "R6 the owner removes a role the user brief never held: the user brief is left as it is",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, []string{"drift"}, driftedContact{id: "driftc", docUser: "drift", briefUser: "drift",
+					roles: memberAnd(const4contactus.SpaceMemberRoleSpectator)})
+				seedUserRecord(t, db, "drift", "driftc")
+			},
+			caller: roleGateOwnerUserID, act: setRoles("driftc", nil, []string{const4contactus.SpaceMemberRoleSpectator}),
+			check: func(t *testing.T, db dal.DB) {
+				require.Equal(t, memberAnd(), readRoleGateContact(t, db, "driftc").Data.Roles)
+				require.Equal(t, memberAnd(), readUserRecord(t, db, "drift").Data.GetUserSpaceInfoByID(testSpaceID).Roles)
+			},
+		},
+		{
+			name: "R6 a plain member adds excluded to an unbound owner contact",
+			seed: func(t *testing.T, db dal.DB) {
+				seedDrifted(t, db, nil, driftedContact{id: attackCoHost, roles: memberOwner()})
+			},
+			caller: roleGateMemberUserID, act: setRoles(attackCoHost, []string{excluded}, nil), refused: true,
+			check: func(t *testing.T, db dal.DB) {
+				require.Contains(t, readRoleGateContact(t, db, attackCoHost).Data.Roles, const4contactus.SpaceMemberRoleOwner)
+			},
+		},
+	}
 }
 
 func TestMembershipInvariants_AttackRows(t *testing.T) {

@@ -30,11 +30,22 @@ type invitusContactusAccess struct{}
 // memberContact adapts dal4contactus.ContactEntry to facade4invitus.MemberContact.
 type memberContact struct {
 	entry dal4contactus.ContactEntry
+	// hideMissing: the contact does not exist and the claim must not say so
+	// before invitus has checked the invite's Space and PIN (invariant 5 of
+	// facade4contactus/user_binding.go): Record answers nil, so invitus skips
+	// its own "member record not found" answer, and RunSpaceContactsTx
+	// returns the load error once the worker is through.
+	hideMissing bool
 }
 
-func (m memberContact) ID() string                                 { return m.entry.ID }
-func (m memberContact) Key() *record.Key                           { return m.entry.Key }
-func (m memberContact) Record() record.Record                      { return m.entry.Record }
+func (m memberContact) ID() string       { return m.entry.ID }
+func (m memberContact) Key() *record.Key { return m.entry.Key }
+func (m memberContact) Record() record.Record {
+	if m.hideMissing {
+		return nil
+	}
+	return m.entry.Record
+}
 func (m memberContact) ContactBase() *briefs4contactus.ContactBase { return &m.entry.Data.ContactBase }
 func (m memberContact) Emails() map[string]*with.CommunicationChannelProps {
 	return m.entry.Data.Emails
@@ -168,6 +179,12 @@ func (s *spaceContactsSession) NewMemberContact(contactID string) facade4invitus
 func (s *spaceContactsSession) LoadMemberContact(ctx context.Context, getter dal.ReadSession, contactID string) (facade4invitus.MemberContact, error) {
 	entry := dal4contactus.NewContactEntry(s.params.Space.ID, contactID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
+		if s.claiming && record.IsNotFound(err) {
+			// Whether the contact exists is not told before the Space and
+			// PIN checks either (Fable review round 5, minor 5).
+			s.claimRefusal = err
+			return memberContact{entry: entry, hideMissing: true}, nil
+		}
 		return memberContact{entry: entry}, err
 	}
 	if s.claiming {

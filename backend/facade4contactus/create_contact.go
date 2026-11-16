@@ -93,8 +93,16 @@ func CreateContactTx(
 	}
 	userID := params.UserID()
 	now := params.Started
+	// The caller is resolved the one way every gate resolves one
+	// (callerContact -> callerAuthorityIn, invariant 6 of user_binding.go).
+	// A caller whose brief holds excluded or ex-member (old data: still listed
+	// in space.userIDs) creates nothing, whatever userCanBeNonSpaceMember says
+	// (Fable review round 5, blocker 2).
 	userContactID, userContactBrief := callerContact(params.SpaceModuleEntry.Data, userID)
-	if !userCanBeNonSpaceMember && (userContactBrief == nil || !userContactBrief.IsSpaceMember()) {
+	if callerMembershipEnded(userContactBrief) {
+		return contact, fmt.Errorf("%w: the caller's membership of the space has ended", facade.ErrForbidden)
+	}
+	if !userCanBeNonSpaceMember && !callerIsSpaceMember(userContactBrief) {
 		err = errors.New("user is not a member of the space")
 		return
 	}
@@ -114,10 +122,7 @@ func CreateContactTx(
 	// The new contact is the caller's own when it is bound to the caller's
 	// uid, so the self-elevation rule applies to it exactly as it does on
 	// update_contact (targetIsCaller).
-	var callerRoles []const4contactus.SpaceMemberRole
-	if userContactBrief != nil {
-		callerRoles = userContactBrief.Roles
-	}
+	callerRoles := authorityRoles(userContactBrief)
 	//
 	// request.person's whole ContactBase is copied onto the contact below, so
 	// person.roles and person.userID are caller-supplied too. person.roles

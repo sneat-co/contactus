@@ -7,7 +7,6 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
-	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dal4userus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
@@ -28,9 +27,11 @@ import (
 // removed admin stayed admin to those readers (sneat-go#1399 review item B3).
 //
 // Two outcomes, both in the transaction that writes the contact:
-//   - roles changed and the contact is still a member: spaces.<id>.roles is set
-//     to the contact's well-known space member roles (one leaf update; see
-//     userSpaceRolesOf).
+//   - roles changed and the contact is still a member: spaces.<id>.roles takes
+//     the request's delta of well-known space member roles on its OWN roles
+//     (one leaf update; see userSpaceRolesOf and updateContactRoles), so a role
+//     the request did not name never moves from the contact onto the user
+//     record.
 //   - membership ended (archive, delete, status archived/deleted, an
 //     "excluded"/"ex-member" role, or no well-known role left): the one
 //     routine endMemberships (membership_end.go) does what every such route
@@ -38,8 +39,8 @@ import (
 //     user's brief, rotate the epoch.
 //
 // Cost: nothing unless the contact is bound to a user, and for update_contact
-// only when its roles actually changed. Then one read of users/{uid}, plus one
-// write of it when the brief needs changing.
+// only when the request names a well-known space role. Then one read of
+// users/{uid}, plus one write of it when the brief needs changing.
 
 // readLinkedUserOfContact reads a user a contact is bound to (userID, which
 // the caller resolved with bindingOf). It returns nil -- nothing to sync --
@@ -111,53 +112,6 @@ func membershipEnded(roles []string) bool {
 	return len(roles) == 0 ||
 		slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) ||
 		slices.Contains(roles, const4contactus.SpaceMemberRoleExMember)
-}
-
-// syncUserSpaceRoles keeps users/{uid}.spaces[s].roles in step with a roles
-// change of params.Contact made by update_contact. roles are the contact's new
-// roles. The change was authorised before anything was read for it
-// (updateContactRoles -> authorizeContactChange).
-//
-// When the new roles end the membership (membershipEnded: excluded,
-// ex-member, no space role left) it is ended by the one routine every such
-// route uses (endContactMembership -> endMemberships); the brief stays, as
-// the contact stays in the roster. Otherwise each bound user's brief (both
-// users of a split binding), when it was written for this contact, gets the
-// contact's space roles as one leaf update.
-func syncUserSpaceRoles(
-	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams, roles []string,
-) error {
-	userIDs := bindingOf(params.SpaceModuleEntry.Data, params.Contact).userIDs()
-	if len(userIDs) == 0 {
-		return nil
-	}
-	if membershipEnded(roles) {
-		return endContactMembership(ctx, tx, params, false)
-	}
-	roles = userSpaceRolesOf(roles)
-	var users []*dbo4userus.UserEntry
-	for _, userID := range userIDs {
-		user, err := readLinkedUserOfContact(ctx, tx, params.Space.ID, params.Contact.ID, userID)
-		if err != nil {
-			return err
-		}
-		if user != nil {
-			users = append(users, user)
-		}
-	}
-	for _, user := range users {
-		brief := user.Data.GetUserSpaceInfoByID(params.Space.ID)
-		if slices.Equal(brief.Roles, roles) {
-			continue
-		}
-		brief.Roles = roles
-		if err := txUpdate(ctx, tx, user.Record.Key(), []update.Update{
-			update.ByFieldPath(update.FieldPath{"spaces", string(params.Space.ID), "roles"}, brief.Roles),
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // withoutAuthorityRoles returns a new slice of roles minus every

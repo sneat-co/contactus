@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -61,7 +62,10 @@ func IsCurrentSpaceOwner(ctx context.Context, session dal.ReadSession, spaceID c
 	if entry.Data.Validate() != nil || matches != 1 || matchedID != canonical.UserContactID {
 		return false, nil
 	}
-	contact := entry.Data.Contacts[matchedID]
-	return contact.GetUserID() == userID && contact.HasRole(const4contactus.SpaceMemberRoleOwner) &&
-		!contact.HasRole(const4contactus.SpaceMemberRoleExcluded) && !contact.HasRole(const4contactus.SpaceMemberRoleExMember), nil
+	// The caller's authority is read the one way (callerContact ->
+	// callerAuthorityIn, invariant 6 of user_binding.go); with one match it is
+	// that brief, and authorityRoles confers nothing on one holding excluded
+	// or ex-member.
+	contactID, brief := callerContact(entry.Data, userID)
+	return contactID == matchedID && slices.Contains(authorityRoles(brief), const4contactus.SpaceMemberRoleOwner), nil
 }

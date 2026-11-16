@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
@@ -20,8 +21,11 @@ import (
 // 4), or holding "excluded" or "ex-member", needs membership-management
 // authority (canManageMembership): without this gate a plain member could
 // invite an evicted user back onto their own contact and so reverse a
-// manager's eviction (Carbon review B1, round 3). A contact that does not
-// exist is left to invitus, which reports it.
+// manager's eviction (Carbon review B1, round 3). An invite onto a contact
+// holding an authority-conferring role on either copy needs an elevated
+// caller (owner, admin, creator), whose authority is resolved the one way
+// (callerAuthorityOverContact). A contact that does not exist is left to
+// invitus, which reports it.
 func AuthorizeInviteToContact(params *dal4contactus.ContactWorkerParams) error {
 	module, contact := params.SpaceModuleEntry.Data, params.Contact
 	if !contact.Record.Exists() {
@@ -30,14 +34,25 @@ func AuthorizeInviteToContact(params *dal4contactus.ContactWorkerParams) error {
 	if contact.Data.Status != dbmodels.StatusActive {
 		return fmt.Errorf("%w: cannot invite onto a contact that is not active", facade.ErrForbidden)
 	}
-	if !holdsEndedMembershipRole(module, contact) && !bindingOf(module, contact).namesAnotherUser(params.UserID()) {
+	needsManager := holdsEndedMembershipRole(module, contact) || bindingOf(module, contact).namesAnotherUser(params.UserID())
+	needsElevated := len(authorityRolesOf(module, contact)) > 0
+	if !needsManager && !needsElevated {
 		return nil
 	}
-	if callerBrief, _ := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact); canManageMembership(callerBrief) {
-		return nil
+	callerBrief, _ := callerAuthorityOverContact(params.ContactusSpaceWorkerParams, contact)
+	if needsElevated && !facade4invitus.HasElevatedSpaceMemberRole(authorityRoles(callerBrief)) {
+		// Defence in depth (Fable review round 5, blocker 2): a claim onto
+		// this contact confers its authority role, so only a caller who may
+		// write that role (an elevated one) may invite onto it, whatever
+		// invitus's claim-side cap decides.
+		return fmt.Errorf("%w: only a space owner, admin or creator may invite onto a contact holding an authority-conferring role",
+			facade.ErrForbidden)
 	}
-	return fmt.Errorf("%w: only a membership manager may invite onto a contact bound to another user, excluded or an ex-member",
-		facade.ErrForbidden)
+	if needsManager && !canManageMembership(callerBrief) {
+		return fmt.Errorf("%w: only a membership manager may invite onto a contact bound to another user, excluded or an ex-member",
+			facade.ErrForbidden)
+	}
+	return nil
 }
 
 // RefuseInviteClaimOntoEndedMembership refuses claiming (accepting or
