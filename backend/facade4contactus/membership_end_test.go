@@ -117,7 +117,7 @@ func TestCascade_EndsMembershipOfEveryBoundChild(t *testing.T) {
 			seedBoundContact(t, db, childUser1, childContact1, memberAdmin, memberAdmin)
 			seedBoundContact(t, db, childUser2, childContact2, memberAdmin, memberAdmin)
 			relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), childContact1, childContact2)
-			ctx := withCheckingDB(t, db, false)
+			ctx := withCheckingDB(t, db, true)
 
 			require.NoError(t, run(ctx, roleGateOtherContactID))
 
@@ -147,7 +147,7 @@ func TestCascade_IgnoresChildKeyOfAnotherSpace(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, db := newRemoveMemberFixture(t)
 			relateAsChildren(t, db, roleGateOtherContactID, "otherspace", roleGateMemberContactID)
-			ctx := withCheckingDB(t, db, false)
+			ctx := withCheckingDB(t, db, true)
 
 			require.NoError(t, run(ctx, roleGateOtherContactID))
 
@@ -602,7 +602,7 @@ func TestEndMembership_ReactivationRestoresNoAuthority(t *testing.T) {
 			t.Run(endName+" then "+thenName, func(t *testing.T) {
 				ctx, db := newRemoveMemberFixture(t)
 				grantAdminToMember(t, ctx, db)
-				ctx = withCheckingDB(t, db, false)
+				ctx = withCheckingDB(t, db, true)
 
 				require.NoError(t, end(ctx, roleGateMemberContactID))
 				contact := readRoleGateContact(t, db, roleGateMemberContactID)
@@ -610,6 +610,10 @@ func TestEndMembership_ReactivationRestoresNoAuthority(t *testing.T) {
 					"the surviving contact document keeps no authority: %v", contact.Data.Roles)
 
 				require.NoError(t, then(ctx, roleGateMemberContactID))
+				if thenName == "reactivate" {
+					require.True(t, readModuleBrief(t, db, roleGateMemberContactID),
+						"a reactivated contact is back in the roster, retried or not")
+				}
 				requireNoBoundAuthority(t, db, roleGateMemberUserID)
 				contact = readRoleGateContact(t, db, roleGateMemberContactID)
 				require.False(t, facade4invitus.HasSpaceManagementAuthority(contact.Data.Roles),

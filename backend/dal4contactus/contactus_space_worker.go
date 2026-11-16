@@ -2,8 +2,10 @@ package dal4contactus
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -36,7 +38,38 @@ func RunContactusSpaceWorker(
 	request dto4spaceus.SpaceRequest,
 	worker ContactusModuleWorker,
 ) error {
-	return dal4spaceus.RunModuleSpaceWorkerWithUserCtx(ctx, request.SpaceID, const4contactus.ExtensionID, new(dbo4contactus.ContactusSpaceDbo), worker)
+	return dal4spaceus.RunModuleSpaceWorkerWithUserCtx(ctx, request.SpaceID, const4contactus.ExtensionID,
+		new(dbo4contactus.ContactusSpaceDbo), FreshContactusRecordPerAttempt(worker))
+}
+
+// FreshContactusRecordPerAttempt makes every transaction attempt of worker
+// start from the STORED contactus space record.
+//
+// The shared runner (dal4spaceus.RunModuleSpaceWorkerWithUserCtx, and
+// CreateSpaceItem on top of it) is given one module DBO per call and rewraps
+// that same pointer on every attempt; its own comment names this as a known
+// gap. Re-reading the record into it does not undo an aborted attempt: neither
+// the Firestore decoder nor the memory adapter deletes a map entry that is not
+// in the document, and a missing document is not decoded at all. So a brief an
+// aborted attempt added in memory (set_contacts_status active, update_contact
+// rebuilding a missing brief, create_contact) was still there on the retry,
+// which then skipped writing it, or read it as an existing binding.
+//
+// The first attempt runs on the runner's fresh DBO as it is. Every later one
+// gets a new DBO, read again in this attempt's transaction: one extra read,
+// only on a retry.
+func FreshContactusRecordPerAttempt(worker ContactusModuleWorker) ContactusModuleWorker {
+	retried := false
+	return func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *ContactusSpaceWorkerParams) error {
+		if retried {
+			params.SpaceModuleEntry = NewContactusSpaceEntry(params.Space.ID)
+			if err := tx.GetMulti(ctx, []record.Record{params.SpaceModuleEntry.Record}); err != nil {
+				return fmt.Errorf("failed to re-read the contactus space record for a retried attempt: %w", err)
+			}
+		}
+		retried = true
+		return worker(ctx, tx, params)
+	}
 }
 
 func RunContactusSpaceWorkerTx(

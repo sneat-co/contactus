@@ -60,13 +60,13 @@ func CreateContact(
 	}
 
 	err = dal4spaceus.CreateSpaceItem(ctx, request.SpaceRequest, const4contactus.ExtensionID, new(dbo4contactus.ContactusSpaceDbo),
-		func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4spaceus.ModuleSpaceWorkerParams[*dbo4contactus.ContactusSpaceDbo]) (err error) {
+		dal4contactus.FreshContactusRecordPerAttempt(func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactusSpaceWorkerParams) (err error) {
 			if contact, err = CreateContactTx(ctx, tx, userCanBeNonSpaceMember, request, params); err != nil {
 				return fmt.Errorf("failed in CreateContactTx(): %w", err)
 			}
 			logus.Debugf(ctx, "Created contact: %s", contact.Key.String())
 			return err
-		},
+		}),
 	)
 	if err != nil {
 		err = fmt.Errorf("failed in dal4spaceus.CreateSpaceItem(): %w", err)
