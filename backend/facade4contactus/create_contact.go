@@ -117,9 +117,28 @@ func CreateContactTx(
 	if userContactBrief != nil {
 		callerRoles = userContactBrief.Roles
 	}
+	//
+	// request.person's whole ContactBase is copied onto the contact below, so
+	// person.roles and person.userID are caller-supplied too. person.roles
+	// passes the same gate. person.userID binds the contact -- and its brief,
+	// which every gate resolves callers through (GetContactBriefByUserID) and
+	// the invite-claim re-check reads -- to a user: a second brief bound to
+	// the caller carrying owner made them owner in a random share of
+	// requests, and one bound to the owner disarmed the owner the same way.
+	// So a contact may be bound only to the caller, or by a membership
+	// manager (the authority ensure_space_member then requires anyway).
+	var personRoles []string
+	var bindUserID string
+	if request.Person != nil {
+		personRoles, bindUserID = request.Person.Roles, request.Person.UserID
+	}
 	if err = facade4invitus.ValidateSpaceMemberRoleWrite(
-		callerRoles, false, request.Roles, nil); err != nil {
+		callerRoles, false, append(slices.Clone(request.Roles), personRoles...), nil); err != nil {
 		return contact, err
+	}
+	if bindUserID != "" && bindUserID != userID && !canManageMembership(userContactBrief) {
+		return contact, fmt.Errorf("%w: only a space membership manager may create a contact bound to another user",
+			facade.ErrForbidden)
 	}
 	if len(request.Accounts) > 0 {
 		spaceContactusModuleKey := dbo4spaceus.NewSpaceModuleKey(params.Space.ID, const4contactus.ExtensionID)
