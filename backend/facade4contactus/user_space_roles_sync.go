@@ -13,6 +13,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
+	"github.com/strongo/logus"
 	"github.com/strongo/slice"
 )
 
@@ -64,12 +65,18 @@ func readLinkedUserOfContact(
 	user := dbo4userus.NewUserEntry(userID)
 	if err := getUserRecord(ctx, tx, user); err != nil {
 		if record.IsNotFound(err) {
+			logSkippedSync(ctx, spaceID, contactID, userID, "user record not found")
 			return nil, nil
 		}
 		return nil, err
 	}
 	brief := user.Data.GetUserSpaceInfoByID(spaceID)
-	if brief == nil || brief.UserContactID != contactID {
+	if brief == nil {
+		// Not in the space (any more): nothing to sync, and nothing odd.
+		return nil, nil
+	}
+	if brief.UserContactID != contactID {
+		logSkippedSync(ctx, spaceID, contactID, userID, "user brief points at another contact")
 		return nil, nil
 	}
 	return &user, nil
@@ -90,6 +97,14 @@ func userSpaceRolesOf(contactRoles []string) []string {
 		}
 	}
 	return roles
+}
+
+// logSkippedSync is the one warning a bound contact whose user cannot be
+// synced leaves behind. IDs only: no names, no emails. A variable so tests can
+// see it.
+var logSkippedSync = func(ctx context.Context, spaceID coretypes.SpaceID, contactID, userID, reason string) {
+	logus.Warningf(ctx, "contactus: user space roles sync skipped (%s): spaceID=%s contactID=%s userID=%s",
+		reason, spaceID, contactID, userID)
 }
 
 // membershipEnded reports whether a contact with these roles no longer

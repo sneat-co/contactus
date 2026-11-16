@@ -379,6 +379,18 @@ func TestEndMembership_RefusesToEmptyTheSpace(t *testing.T) {
 
 func TestReadLinkedUserOfContact(t *testing.T) {
 	ctx, db := newRemoveMemberFixture(t)
+	var warnings []string
+	origLog := logSkippedSync
+	t.Cleanup(func() { logSkippedSync = origLog })
+	logSkippedSync = func(ctx context.Context, spaceID coretypes.SpaceID, contactID, userID, reason string) {
+		warnings = append(warnings, string(spaceID)+"/"+contactID+"/"+userID+": "+reason)
+		origLog(ctx, spaceID, contactID, userID, reason)
+	}
+	requireWarnings := func(t *testing.T, expected ...string) {
+		t.Helper()
+		require.Equal(t, expected, warnings)
+		warnings = nil
+	}
 	read := func(contactID, userID string) (*dbo4userus.UserEntry, error) {
 		var user *dbo4userus.UserEntry
 		err := db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) (err error) {
@@ -392,16 +404,19 @@ func TestReadLinkedUserOfContact(t *testing.T) {
 		user, err := read(roleGateMemberContactID, roleGateMemberUserID)
 		require.NoError(t, err)
 		require.NotNil(t, user)
+		requireWarnings(t)
 	})
 	t.Run("user record missing", func(t *testing.T) {
 		user, err := read("nocontact", "nouser")
 		require.NoError(t, err)
 		require.Nil(t, user)
+		requireWarnings(t, "space1/nocontact/nouser: user record not found")
 	})
 	t.Run("user brief points at another contact", func(t *testing.T) {
 		user, err := read(roleGateOtherContactID, roleGateMemberUserID)
 		require.NoError(t, err)
 		require.Nil(t, user, "membership derived from a different contact is not ours to change")
+		requireWarnings(t, "space1/othercontact/memberuser: user brief points at another contact")
 	})
 	t.Run("no brief of this space", func(t *testing.T) {
 		user, err := read(roleGateMemberContactID, roleGateMemberUserID)
@@ -413,6 +428,7 @@ func TestReadLinkedUserOfContact(t *testing.T) {
 		user, err = read(roleGateMemberContactID, roleGateMemberUserID)
 		require.NoError(t, err)
 		require.Nil(t, user)
+		requireWarnings(t) // no longer in the space: nothing to warn about
 	})
 	t.Run("read error", func(t *testing.T) {
 		orig := getUserRecord
