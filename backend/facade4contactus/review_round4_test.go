@@ -200,10 +200,10 @@ func TestReview4_CascadeEndsAnAlreadyEndedChild(t *testing.T) {
 // DeepSeek review minor 2 (round 3): reactivating a parent reactivated its
 // archived children's documents but gave only the parent its brief back.
 func TestReview4_ReactivationRestoresTheBriefsOfTheCascade(t *testing.T) {
-	ctx, db := newRemoveMemberFixture(t)
+	_, db := newRemoveMemberFixture(t)
 	seedDrifted(t, db, nil, driftedContact{id: "kidc", roles: []string{"student"}, parentID: roleGateOtherContactID})
 	relateAsChildren(t, db, roleGateOtherContactID, string(testSpaceID), "kidc")
-	ctx = withCheckingDB(t, db, true)
+	ctx := withCheckingDB(t, db, true)
 	require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(roleGateOtherContactID, dbmodels.StatusArchived)))
 	require.False(t, readModuleBrief(t, db, "kidc"))
 	require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(roleGateOtherContactID, dbmodels.StatusActive)))

@@ -79,19 +79,6 @@ func newArchiveFixture(t *testing.T) (context.Context, dal.DB) {
 	return ctx, db
 }
 
-// readRawContactBrief returns one contact's brief out of the space-module
-// record as a generic map, so an assertion can see fields the Go types do not
-// model.
-func readRawContactBrief(t *testing.T, db dal.DB, contactID string) map[string]any {
-	t.Helper()
-	raw := readRawContactusSpaceModule(t, db)
-	contacts, ok := raw["contacts"].(map[string]any)
-	require.True(t, ok, "the contactus space-module record has no contacts map: %#v", raw)
-	brief, ok := contacts[contactID].(map[string]any)
-	require.True(t, ok, "contact %q is missing from the contacts map: %#v", contactID, contacts)
-	return brief
-}
-
 // requireSiblingExtensionFieldSurvives asserts the extension-owned
 // contacts.<sibling>.ext field -- invisible to dbo4contactus.ContactusSpaceDbo,
 // so silently dropped by any whole-record or whole-map write -- is still in
