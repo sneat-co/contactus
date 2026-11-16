@@ -65,13 +65,17 @@ func setContactsStatusTxWorker(
 	}
 
 	// A plain member may not change the status of a contact bound to another
-	// user, whatever the status.
+	// user, whatever the status, nor remove its brief (archived/deleted remove
+	// the brief of every contact of the cascade).
+	removesBriefs := status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted
+	var touched []dal4contactus.ContactEntry
 	for _, contact := range cascade {
-		if contact.Data.Status != status {
-			if err = authorizeBoundContactWrite(params, contact); err != nil {
-				return err
-			}
+		if contact.Data.Status != status || (removesBriefs && params.SpaceModuleEntry.Data.HasContact(contact.ID)) {
+			touched = append(touched, contact)
 		}
+	}
+	if err = authorizeBoundContactWrites(params, touched); err != nil {
+		return err
 	}
 	if status == dbmodels.StatusActive {
 		if err = restoreBriefs(params, topContacts); err != nil {
@@ -82,7 +86,7 @@ func setContactsStatusTxWorker(
 	// Archiving or deleting a member contact ends that membership exactly as
 	// remove_space_member does (sneat-go#1399 B3). The user reads join the
 	// read phase above; revokeSpaceAccess only writes.
-	if status == dbmodels.StatusArchived || status == dbmodels.StatusDeleted {
+	if removesBriefs {
 		var ending []dal4contactus.ContactEntry
 		for _, contact := range cascade {
 			if contact.Data.Status != status {

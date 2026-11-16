@@ -213,10 +213,9 @@ func errSpaceMembershipManagementRequired() error {
 
 // authorizeMembershipChange is the shared gate for every route that REVOKES a
 // contact's space membership: remove_space_member and archive_contact, and --
-// per contact whose bound user loses access -- update_contact (excluded,
-// ex-member, no role left), delete_contact and set_contacts_status
-// archived/deleted, cascades included (syncUserSpaceRoles,
-// endContactMemberships).
+// per contact bound to a user, through authorizeBoundContactWrite -- every
+// change of the roles, status or brief of such a contact: update_contact,
+// delete_contact and set_contacts_status, cascades included.
 //
 // Either you manage membership in this space, or the contact is your own. The
 // caller is resolved through callerAuthorityOverContact, the same helper

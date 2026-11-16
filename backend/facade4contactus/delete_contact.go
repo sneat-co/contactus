@@ -85,6 +85,11 @@ func deleteContactTxWorker(
 	for _, changed := range changedContacts {
 		contactsToDelete = append(contactsToDelete, changed.contact)
 	}
+	// Every contact of the cascade loses its brief, so each one bound to a
+	// user is authorised, whatever its status.
+	if err = authorizeBoundContactWrites(params, uniqueContacts); err != nil {
+		return err
+	}
 	if err = endContactMemberships(ctx, tx, params, contactsToDelete); err != nil {
 		return err
 	}

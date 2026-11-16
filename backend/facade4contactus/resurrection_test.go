@@ -31,7 +31,7 @@ const readmittedContactID = "readmitted"
 // seedBriefBoundTo adds a contact document and its brief bound to userID, and
 // nothing else: the user's re-admission onto a new contact as the contactus
 // module record shows it.
-func seedBriefBoundTo(t *testing.T, db dal.DB, userID, contactID string) {
+func seedBriefBoundTo(t *testing.T, db dal.DB, userID, contactID string, roles ...string) {
 	t.Helper()
 	brief := &briefs4contactus.ContactBrief{
 		Type:     briefs4contactus.ContactTypePerson,
@@ -39,7 +39,10 @@ func seedBriefBoundTo(t *testing.T, db dal.DB, userID, contactID string) {
 		AgeGroup: dbmodels.AgeGroupAdult,
 		Names:    &person.NameFields{FirstName: "Readmitted"},
 	}
-	brief.UserID, brief.Joined, brief.Roles = userID, true, []string{const4contactus.SpaceMemberRoleMember}
+	if len(roles) == 0 {
+		roles = []string{const4contactus.SpaceMemberRoleMember}
+	}
+	brief.UserID, brief.Joined, brief.Roles = userID, true, roles
 	contact := dal4contactus.NewContactEntry(testSpaceID, contactID)
 	contact.Data.ContactBrief = *brief
 	contact.Data.Status = dbmodels.StatusActive

@@ -401,11 +401,16 @@ func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
 		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
 			archiveRequest(roleGateOwnerContactID)),
 			"today a contributor MAY strip the owner's member role; see the comment above")
+		// Archiving a contact bound to a user ends that user's membership, so
+		// the owner role leaves the contact and its brief too
+		// (dropAuthorityRoles), even though this fixture's owner has no user
+		// record to drop the space from. Whether the last owner may be
+		// removed while members remain is the open owner decision above.
 		ownerRoles := readRoleGateBriefRoles(t, db, roleGateOwnerContactID)
 		require.NotContains(t, ownerRoles, const4contactus.SpaceMemberRoleMember)
-		require.Contains(t, ownerRoles, const4contactus.SpaceMemberRoleOwner,
-			"archiving drops only the member label -- the owner role, and so the "+
-				"owner's authority, is untouched")
+		require.NotContains(t, ownerRoles, const4contactus.SpaceMemberRoleOwner)
+		require.NotContains(t, readRoleGateContact(t, db, roleGateOwnerContactID).Data.Roles,
+			const4contactus.SpaceMemberRoleOwner)
 	})
 
 	// Self-archive is deliberately allowed: dropping your OWN membership label

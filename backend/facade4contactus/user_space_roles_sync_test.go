@@ -448,7 +448,9 @@ func TestSyncUserSpaceRoles_RolesAlreadyEqualWriteNothing(t *testing.T) {
 		params := dal4contactus.NewContactWorkerParams(
 			dal4contactus.NewContactusSpaceWorkerParams(facade.NewUserContext(roleGateOwnerUserID), testSpaceID),
 			roleGateMemberContactID)
-		params.Contact.Data.UserID = roleGateMemberUserID
+		if err := params.GetRecords(ctx, tx); err != nil {
+			return err
+		}
 		return syncUserSpaceRoles(ctx, tx, params, []string{const4contactus.SpaceMemberRoleMember})
 	}))
 	require.Equal(t, 1, *reads)
