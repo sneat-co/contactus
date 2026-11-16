@@ -15,6 +15,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // EnsureSpaceMember idempotently promotes an existing contact to a generic
@@ -84,6 +85,11 @@ func ensureSpaceMemberTx(
 	}
 	if !params.Contact.Record.Exists() {
 		return fmt.Errorf("%w: contact does not exist", facade.ErrBadRequest)
+	}
+	// An archived or deleted contact may still have a brief left behind; the
+	// user must not gain the space through it.
+	if params.Contact.Data.Status != dbmodels.StatusActive {
+		return fmt.Errorf("%w: contact is not active", facade.ErrBadRequest)
 	}
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)
 	if contactBrief == nil {

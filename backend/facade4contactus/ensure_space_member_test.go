@@ -8,7 +8,9 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/linkage/dbo4linkage"
@@ -473,6 +475,33 @@ func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) 
 				m.modifyUser(u)
 			}
 		}
+		if c, ok := r.Data().(*dbo4contactus.ContactDbo); ok {
+			c.Status = dbmodels.StatusActive
+		}
 	}
 	return nil
+}
+
+// Carbon review minor 7 (round 2): a contact that is not active may still
+// have a brief (left behind before this PR's routes removed them). It is not
+// admitted: the user would gain the Space through an archived or deleted
+// contact.
+func TestEnsureSpaceMember_RefusesAContactThatIsNotActive(t *testing.T) {
+	for _, status := range []string{dbmodels.StatusArchived, dbmodels.StatusDeleted} {
+		t.Run(status, func(t *testing.T) {
+			ctx, db := newMembershipFixture(t, true)
+			require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				return tx.Update(ctx, dal4contactus.NewContactKey(testSpaceID, membershipContactID),
+					[]update.Update{update.ByFieldName("status", status)})
+			}))
+			writes := new(int)
+			ctx = facade.WithSneatDB(ctx, writeCountingDB{DB: db, writes: writes})
+			err := EnsureSpaceMember(userCtx(ctx, membershipTargetID),
+				membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID))
+			require.ErrorIs(t, err, facade.ErrBadRequest)
+			require.ErrorContains(t, err, "contact is not active")
+			require.Zero(t, *writes)
+			require.NotContains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+		})
+	}
 }
