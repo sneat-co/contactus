@@ -90,10 +90,15 @@ func readLinkedUserOfContact(
 // any role string (products add their own), so copying the contact's roles
 // verbatim left the user record failing its own validation (Deepseek review
 // minor 2). Always a new slice.
+//
+// "customer" is left out too: it makes nobody a user OF the space.
+// facade4invitus keeps a customer out of space.userIDs and off the user record
+// altogether (its nonSpaceMemberRoles, unexported, holds exactly this role), so
+// a contact left with only "customer" has no membership (membershipEnded).
 func userSpaceRolesOf(contactRoles []string) []string {
 	roles := make([]string, 0, len(contactRoles))
 	for _, role := range contactRoles {
-		if slices.Contains(const4contactus.SpaceMemberWellKnownRoles, role) {
+		if role != const4contactus.SpaceMemberRoleCustomer && slices.Contains(const4contactus.SpaceMemberWellKnownRoles, role) {
 			roles = append(roles, role)
 		}
 	}

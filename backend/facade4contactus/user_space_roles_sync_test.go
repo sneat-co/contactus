@@ -601,3 +601,36 @@ func TestUserSpaceRolesSync_ReadErrorFailsEachRoute(t *testing.T) {
 		})
 	}
 }
+
+// Carbon review M5 (round 2): "customer" makes nobody a user OF the Space
+// (facade4invitus nonSpaceMemberRoles: a customer claim leaves no trace on the
+// user record and no uid in space.userIDs). The sync copied it onto
+// users/{uid}.spaces[spaceID].roles like a member role, and a contact left
+// with only "customer" kept its user's access.
+func TestUserSpaceRolesSync_CustomerIsNotASpaceMemberRole(t *testing.T) {
+	customer := const4contactus.SpaceMemberRoleCustomer
+	t.Run("never copied to the user brief", func(t *testing.T) {
+		_, db := newRemoveMemberFixture(t)
+		member := const4contactus.SpaceMemberRoleMember
+		seedBoundContact(t, db, member2User, member2Contact, []string{member, customer}, []string{member})
+		ctx := withCheckingDB(t, db, true)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(member2Contact, []string{const4contactus.SpaceMemberRoleSpectator}, nil))
+		require.NoError(t, err)
+		require.Equal(t, []string{member, const4contactus.SpaceMemberRoleSpectator}, userBriefOf(t, db, member2User).Roles)
+	})
+	t.Run("a contact left with customer only ends the membership", func(t *testing.T) {
+		_, db := newRemoveMemberFixture(t)
+		spectator := const4contactus.SpaceMemberRoleSpectator
+		seedBoundContact(t, db, member2User, member2Contact, []string{spectator, customer}, []string{spectator})
+		ctx := withCheckingDB(t, db, true)
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(member2Contact, nil, []string{spectator}))
+		require.NoError(t, err)
+		require.Nil(t, userBriefOf(t, db, member2User))
+		require.NotContains(t, readSpaceUserIDs(t, db), member2User)
+		require.NotContains(t, readContactusModuleUserIDs(t, db), member2User)
+		require.Equal(t, []string{customer}, readRoleGateContact(t, db, member2Contact).Data.Roles,
+			"the contact keeps its customer role")
+	})
+}
