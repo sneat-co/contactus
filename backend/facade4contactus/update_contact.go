@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
@@ -173,6 +174,9 @@ func updateContactTxWorker(
 		if len(contactFieldsUpdated) > 0 {
 			updatedContactFields = append(updatedContactFields, contactFieldsUpdated...)
 			if contactBrief != nil {
+				if err = facade4invitus.CheckPreservedServerRoles(params.Space.ID, contactBrief.Roles, contact.Data.Roles); err != nil {
+					return err
+				}
 				contactBrief.Roles = contact.Data.Roles
 				updateContactBriefField("roles", contact.Data.Roles)
 			}
