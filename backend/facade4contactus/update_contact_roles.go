@@ -35,6 +35,12 @@ func validateContactRoleWrite(
 	params *dal4contactus.ContactWorkerParams,
 	roles dto4contactus.SetRolesRequest,
 ) error {
+	if err := facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, roles.Add...); err != nil {
+		return err
+	}
+	if err := facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, roles.Remove...); err != nil {
+		return err
+	}
 	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
 
 	var callerRoles []const4contactus.SpaceMemberRole

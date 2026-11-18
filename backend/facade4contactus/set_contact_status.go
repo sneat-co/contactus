@@ -9,6 +9,7 @@ import (
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -118,6 +119,13 @@ func applyContactsStatusChange(
 	contactKeys := make([]*record.Key, 0, len(cascade))
 	changedContacts := make([]statusChangedContact, 0, len(cascade))
 	for _, contactToUpdate := range cascade {
+		// A status repair cannot re-enable a reserved role, including when
+		// the directory projection disappeared during an earlier archive.
+		if status == dbmodels.StatusActive && (contactToUpdate.Data.Status != status || !params.SpaceModuleEntry.Data.HasContact(contactToUpdate.ID)) {
+			if err = facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, contactToUpdate.Data.Roles...); err != nil {
+				return err
+			}
+		}
 		if contactToUpdate.Data.Status != status {
 			changedContacts = append(changedContacts, statusChangedContact{
 				contact: contactToUpdate,

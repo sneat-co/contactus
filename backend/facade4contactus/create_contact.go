@@ -117,8 +117,15 @@ func CreateContactTx(
 	if userContactBrief != nil {
 		callerRoles = userContactBrief.Roles
 	}
+	assignedRoles := request.Roles
+	if request.Person != nil && len(request.Person.Roles) != 0 {
+		assignedRoles = append(slices.Clone(request.Roles), request.Person.Roles...)
+	}
+	if err = facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, assignedRoles...); err != nil {
+		return contact, err
+	}
 	if err = facade4invitus.ValidateSpaceMemberRoleWrite(
-		callerRoles, false, request.Roles, nil); err != nil {
+		callerRoles, false, assignedRoles, nil); err != nil {
 		return contact, err
 	}
 	if len(request.Accounts) > 0 {

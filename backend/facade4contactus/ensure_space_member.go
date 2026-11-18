@@ -96,6 +96,28 @@ func ensureSpaceMemberTx(
 		}
 	}
 
+	// A normal membership operation must never attach or reactivate a
+	// server-assigned role from a stale contact or user projection.
+	var userRolesBefore []string
+	if targetUser.Data != nil {
+		if info := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); info != nil {
+			userRolesBefore = info.Roles
+		}
+	}
+	projections := slices.Concat(params.Contact.Data.Roles, contactBrief.Roles, userRolesBefore)
+	slices.Sort(projections)
+	for _, role := range slices.Compact(projections) {
+		if !facade4invitus.IsServerAssignedSpaceRole(request.SpaceID, role) {
+			continue
+		}
+		if request.UserID == "" || request.UserID != params.Contact.Data.UserID || request.UserID != contactBrief.UserID {
+			return facade.ErrForbidden
+		}
+		if err := dal4contactus.RequireCurrentMemberRole(ctx, tx, request.SpaceID, params.Space.Data.LifecycleEpoch, request.UserID, role); err != nil {
+			return fmt.Errorf("%w: protected membership is not current: %w", facade.ErrForbidden, err)
+		}
+	}
+
 	roles := []string{const4contactus.SpaceMemberRoleMember}
 	if request.Owner {
 		roles = append(

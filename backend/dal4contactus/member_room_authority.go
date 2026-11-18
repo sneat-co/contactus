@@ -39,6 +39,32 @@ type MemberRoomAuthority struct {
 // roles and ordering are ignored. The user's legacy Space roles additionally cap
 // elevated privileges and cannot create privileges absent from current contacts.
 func ReadMemberRoomAuthority(ctx context.Context, session dal.ReadSession, spaceID coretypes.SpaceID, userID string) (MemberRoomAuthority, error) {
+	return readMemberRoomAuthority(ctx, session, spaceID, userID, nil)
+}
+
+// RequireCurrentMemberRole proves the requested role on all three membership
+// projections in the caller's transaction. expectedEpoch identifies the original
+// trusted Space incarnation; it must come from independent provisioning evidence.
+// The calling service owns the choice and write protection of the role.
+func RequireCurrentMemberRole(ctx context.Context, tx dal.ReadTransaction, spaceID coretypes.SpaceID, expectedEpoch, userID, role string) error {
+	if !dbo4spaceus.IsValidSpaceLifecycleEpoch(expectedEpoch) || role == "" || strings.TrimSpace(role) != role {
+		return ErrMemberRoomAuthorityDenied
+	}
+	member, err := readMemberRoomAuthority(ctx, tx, spaceID, userID, &memberRoleRequirement{role: role, epoch: expectedEpoch})
+	if err != nil {
+		return err
+	}
+	if !member.Member {
+		return ErrMemberRoomAuthorityDenied
+	}
+	return nil
+}
+
+type memberRoleRequirement struct {
+	epoch, role string
+}
+
+func readMemberRoomAuthority(ctx context.Context, session dal.ReadSession, spaceID coretypes.SpaceID, userID string, required *memberRoleRequirement) (MemberRoomAuthority, error) {
 	var empty MemberRoomAuthority
 	if session == nil || coretypes.ValidateSpaceID(spaceID) != nil || userID == "" || strings.TrimSpace(userID) != userID || strings.ContainsAny(userID, "/\\") {
 		return empty, ErrMemberRoomAuthorityDenied
@@ -118,6 +144,17 @@ func ReadMemberRoomAuthority(ctx context.Context, session dal.ReadSession, space
 	}
 	if !slices.Contains(space.Data.UserIDs, userID) || !slices.Contains(user.Data.SpaceIDs, string(spaceID)) || userBrief == nil || userBrief.UserContactID != contactID || !slices.Contains(userRoles, const4contactus.SpaceMemberRoleMember) {
 		return empty, ErrMemberRoomAuthorityDenied
+	}
+	if required != nil {
+		if space.Data.LifecycleEpoch != required.epoch || userBrief.Status != dbmodels.StatusActive {
+			return empty, ErrMemberRoomAuthorityDenied
+		}
+		for _, roles := range [][]string{userRoles, brief.Roles, contact.Data.Roles} {
+			index := slices.Index(roles, required.role)
+			if index < 0 || slices.Contains(roles[index+1:], required.role) {
+				return empty, ErrMemberRoomAuthorityDenied
+			}
+		}
 	}
 	return MemberRoomAuthority{
 		ContactID: contactID, Member: true,

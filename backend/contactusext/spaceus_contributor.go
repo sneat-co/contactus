@@ -40,6 +40,14 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	contactusSpace.Record.MarkAsChanged()
 	contactusSpace.Record.SetError(nil)
 
+	memberRecords, err := newSpaceMemberCreationRecords(spaceID, userContactID, creatorBrief, createdAt, byUserID)
+	if err != nil {
+		return nil, err
+	}
+	return append([]record.Record{contactusSpace.Record}, memberRecords...), nil
+}
+
+func newSpaceMemberCreationRecords(spaceID coretypes.SpaceID, userContactID string, creatorBrief briefs4contactus.ContactBrief, createdAt time.Time, byUserID string) ([]record.Record, error) {
 	member, err := newMemberContactEntryFromContactBrief(spaceID, userContactID, creatorBrief, createdAt, byUserID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create member's record: %w", err)
@@ -48,7 +56,7 @@ func (spaceusContactusContributor) BuildSpaceCreationRecords(
 	if err != nil {
 		return nil, err
 	}
-	return []record.Record{contactusSpace.Record, member.Record, event}, nil
+	return []record.Record{member.Record, event}, nil
 }
 
 // newMemberContactEntryFromContactBrief creates a member record from member's brief.
