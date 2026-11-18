@@ -181,10 +181,10 @@ func TestPrivateRoleSpaceRefusesIncompleteInputsAndTransaction(t *testing.T) {
 			}}
 		}}
 	}
-	run(db, plan)
+	_ = run(db, plan)
 	wrong := plan
 	wrong.OriginalEpoch = "0123456789abcdef0123456789abcdef"
-	run(db, wrong)
+	_ = run(db, wrong)
 	require.ErrorIs(t, run(withGet(space.Key, func(record.Record) error { return injected }), plan), injected)
 	require.ErrorIs(t, run(operatorFaultDB{db, func(tx dal.ReadwriteTransaction) dal.ReadwriteTransaction {
 		return roleFaultTx{ReadwriteTransaction: tx, queryErr: injected}
@@ -192,10 +192,10 @@ func TestPrivateRoleSpaceRefusesIncompleteInputsAndTransaction(t *testing.T) {
 	seedRoleSpaceUsers(t, db, plan)
 	wrong = plan
 	wrong.Title = "  "
-	run(db, wrong)
+	_ = run(db, wrong)
 	wrong = plan
 	wrong.Title = "Different slug"
-	run(db, wrong)
+	_ = run(db, wrong)
 	coowner := dbo4userus.NewUserEntry(plan.OwnerIDs[1])
 	for _, mutation := range []func(*dbo4userus.UserDbo){
 		func(u *dbo4userus.UserDbo) { u.Status = dbmodels.StatusArchived },
@@ -203,14 +203,14 @@ func TestPrivateRoleSpaceRefusesIncompleteInputsAndTransaction(t *testing.T) {
 		func(u *dbo4userus.UserDbo) { u.Type = "unknown" },
 		func(u *dbo4userus.UserDbo) { u.CountryID = "??not a country??" },
 	} {
-		run(withGet(coowner.Key, func(r record.Record) error { mutation(r.Data().(*dbo4userus.UserDbo)); return nil }), plan)
+		_ = run(withGet(coowner.Key, func(r record.Record) error { mutation(r.Data().(*dbo4userus.UserDbo)); return nil }), plan)
 		restore()
 	}
 	facade4spaceus.RegisterContactusSpaceContributor(nil)
-	run(db, plan)
+	_ = run(db, plan)
 	for _, bad := range []incompleteContributor{{true}, {false}} {
 		facade4spaceus.RegisterContactusSpaceContributor(bad)
-		run(db, plan)
+		_ = run(db, plan)
 		restore()
 	}
 	facade4spaceus.RegisterContactusSpaceContributor(spaceusContactusContributor{})
@@ -224,7 +224,7 @@ func TestPrivateRoleSpaceRefusesIncompleteInputsAndTransaction(t *testing.T) {
 	restore()
 	epoch, err := ProvisionPrivateRoleSpace(ctx, db, plan)
 	require.NoError(t, err)
-	run(db, plan)
+	_ = run(db, plan)
 	plan.OriginalEpoch = epoch
 	mod := dal4contactus.NewContactusSpaceEntry(plan.SpaceID)
 	require.ErrorIs(t, run(withGet(mod.Key, func(record.Record) error { return injected }), plan), injected)
