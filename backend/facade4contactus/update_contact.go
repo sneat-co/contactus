@@ -184,6 +184,11 @@ func updateContactTxWorker(
 	}
 
 	if len(params.ContactUpdates) > 0 {
+		if contactBrief == nil {
+			if err = facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, contact.Data.Roles...); err != nil {
+				return err
+			}
+		}
 		contact.Data.IncreaseVersion(params.Started, params.UserID())
 		params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)
 		if err = contact.Data.Validate(); err != nil {

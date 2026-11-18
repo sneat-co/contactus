@@ -12,6 +12,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/person"
 	"testing"
 )
 
@@ -72,4 +73,33 @@ func TestProtectedMembershipCannotBeRepairedByPublicRoles(t *testing.T) {
 	field(user.Key, []string{"spaces", string(testSpaceID), "status"}, "active")
 	field(contact.Key, []string{"status"}, "archived")
 	require.Error(t, EnsureSpaceMember(actor, req))
+
+	field(contact.Key, []string{"status"}, "active")
+	require.NoError(t, db.Get(ctx, module.Record))
+	delete(module.Data.Contacts, membershipContactID)
+	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error { return tx.Set(ctx, module.Record) }))
+	checkDenied := func() {
+		t.Helper()
+		require.Error(t, db.RunReadonlyTransaction(ctx, func(ctx context.Context, tx dal.ReadTransaction) error {
+			return dal4contactus.RequireCurrentMemberRole(ctx, tx, testSpaceID, "0123456789abcdef0123456789abcdef", membershipTargetID, role)
+		}))
+	}
+	checkDenied()
+	activate := dto4contactus.SetContactsStatusRequest{SpaceRequest: req.SpaceRequest, ContactIDs: []string{membershipContactID}, Status: "active"}
+	require.ErrorIs(t, SetContactsStatus(actor, activate), facade.ErrForbidden)
+	checkDenied()
+	rename := setRolesRequest(membershipContactID, nil, nil)
+	rename.Roles = nil
+	rename.Names = &person.NameFields{FirstName: "Changed"}
+	_, _, _, err = UpdateContact(actor, rename)
+	require.ErrorIs(t, err, facade.ErrForbidden)
+	checkDenied()
+	require.NoError(t, db.Get(ctx, contact.Record))
+	require.NotEqual(t, "Changed", contact.Data.Names.FirstName)
+	// A present directory brief cannot revive an inactive record either.
+	field(module.Key, []string{"contacts", membershipContactID}, &contact.Data.ContactBrief)
+	field(contact.Key, []string{"status"}, "archived")
+	checkDenied()
+	require.ErrorIs(t, SetContactsStatus(actor, activate), facade.ErrForbidden)
+	checkDenied()
 }
