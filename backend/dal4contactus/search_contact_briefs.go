@@ -19,8 +19,8 @@ type SpaceContactQuery struct {
 	Text string
 	// Limit caps the answer; zero or less answers nothing.
 	Limit int
-	// Types keeps only briefs of these contact types; empty keeps any type.
-	Types []briefs4contactus.ContactType
+	// PersonsOnly keeps only person contacts (ContactTypePerson).
+	PersonsOnly bool
 }
 
 // SpaceContactMatch is one matching contact brief.
@@ -32,7 +32,7 @@ type SpaceContactMatch struct {
 }
 
 // SearchSpaceContactBriefs answers the Space's current members and contacts
-// whose title contains q.Text, sorted by title (case-insensitive) then ID, at
+// whose title contains q.Text (persons only when q.PersonsOnly), sorted by title (case-insensitive) then ID, at
 // most q.Limit. It reads the Space's single Contactus brief list (one record,
 // no collection scan) through tx; a nil tx uses the context's Sneat DB, as
 // GetContactusSpace does. Excluded and former members are left out, as their
@@ -51,7 +51,7 @@ func SearchSpaceContactBriefs(ctx context.Context, tx dal.ReadSession, spaceID c
 	}
 	out := make([]SpaceContactMatch, 0, q.Limit)
 	for id, brief := range entry.Data.Contacts {
-		if brief == nil || !currentContact(brief.Roles) || (len(q.Types) > 0 && !slices.Contains(q.Types, brief.Type)) {
+		if brief == nil || !currentContact(brief.Roles) || (q.PersonsOnly && brief.Type != briefs4contactus.ContactTypePerson) {
 			continue
 		}
 		title := brief.GetTitle()

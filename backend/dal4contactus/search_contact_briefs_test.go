@@ -7,7 +7,6 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/require"
 )
@@ -34,7 +33,6 @@ func seedSearchBriefs(t *testing.T, ctx context.Context, db dal.DB) {
 
 func TestSearchSpaceContactBriefs(t *testing.T) {
 	ctx, db := sneatcoretesting.ContextWithMemoryDB(t.Context())
-	person := []briefs4contactus.ContactType{briefs4contactus.ContactTypePerson}
 
 	t.Run("no_contactus_record", func(t *testing.T) {
 		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: "an", Limit: 5})
@@ -43,7 +41,7 @@ func TestSearchSpaceContactBriefs(t *testing.T) {
 	})
 	seedSearchBriefs(t, ctx, db)
 	t.Run("current_persons_by_title_then_id", func(t *testing.T) {
-		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: " AN ", Limit: 10, Types: person})
+		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: " AN ", Limit: 10, PersonsOnly: true})
 		require.NoError(t, err)
 		require.Equal(t, []SpaceContactMatch{
 			{ContactID: "c_ann", Title: "Ann Lee", Type: "person", UserID: "u_ann"},
@@ -52,13 +50,18 @@ func TestSearchSpaceContactBriefs(t *testing.T) {
 			{ContactID: "c_dan", Title: "Dan", Type: "person"},
 		}, out)
 	})
-	t.Run("any_type_without_types", func(t *testing.T) {
+	t.Run("persons_only_drops_a_company", func(t *testing.T) {
+		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: "anchor", Limit: 10, PersonsOnly: true})
+		require.NoError(t, err)
+		require.Empty(t, out)
+	})
+	t.Run("any_type_without_persons_only", func(t *testing.T) {
 		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: "anchor", Limit: 10})
 		require.NoError(t, err)
 		require.Equal(t, []SpaceContactMatch{{ContactID: "c_shop", Title: "Anchor Shop", Type: "company"}}, out)
 	})
 	t.Run("limit", func(t *testing.T) {
-		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: "an", Limit: 2, Types: person})
+		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: "an", Limit: 2, PersonsOnly: true})
 		require.NoError(t, err)
 		require.Len(t, out, 2)
 		require.Equal(t, "c_ann", out[0].ContactID)
