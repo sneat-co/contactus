@@ -25,6 +25,8 @@ func seedSearchBriefs(t *testing.T, ctx context.Context, db dal.DB) {
 		"c_shop":  {"title": "Anchor Shop", "type": "company"},
 		"c_bob":   {"title": "Bob", "type": "person"},
 		"c_nil":   nil,
+		"c_blank": {"type": "person"},
+		"c_named": {"type": "person", "names": map[string]any{"fullName": "Danny Named"}},
 	}}
 	require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		return tx.Set(ctx, record.NewRecordWithData(NewContactusSpaceKey("space1"), &module))
@@ -48,7 +50,8 @@ func TestSearchSpaceContactBriefs(t *testing.T) {
 			{ContactID: "c_anne1", Title: "Anne", Type: "person"},
 			{ContactID: "c_anne2", Title: "anne", Type: "person"},
 			{ContactID: "c_dan", Title: "Dan", Type: "person"},
-		}, out)
+			{ContactID: "c_named", Title: "Danny Named", Type: "person"},
+		}, out, "a brief with neither title nor names is skipped; names stand in for a missing title")
 	})
 	t.Run("persons_only_drops_a_company", func(t *testing.T) {
 		out, err := SearchSpaceContactBriefs(ctx, db, "space1", SpaceContactQuery{Text: "anchor", Limit: 10, PersonsOnly: true})

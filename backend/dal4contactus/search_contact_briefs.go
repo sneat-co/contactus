@@ -8,7 +8,6 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
-	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 )
 
@@ -31,12 +30,16 @@ type SpaceContactMatch struct {
 	UserID    string
 }
 
-// SearchSpaceContactBriefs answers the Space's current members and contacts
-// whose title contains q.Text (persons only when q.PersonsOnly), sorted by title (case-insensitive) then ID, at
-// most q.Limit. It reads the Space's single Contactus brief list (one record,
-// no collection scan) through tx; a nil tx uses the context's Sneat DB, as
-// GetContactusSpace does. Excluded and former members are left out, as their
-// member roles mark them. A Space without a Contactus record has no contacts.
+// SearchSpaceContactBriefs answers a Space's current members and contacts
+// whose title contains q.Text (persons only when q.PersonsOnly). Results are
+// sorted by title, case-insensitively, then by contact ID, and capped at
+// q.Limit.
+//
+// It makes one read of the Space's Contactus brief record (no collection
+// scan) through tx; a nil tx uses the context's Sneat DB, as
+// GetContactusSpace does. Excluded and former members are left out by their
+// member roles, and so is a stored brief with neither a title nor names. A
+// Space without a Contactus record has no contacts.
 func SearchSpaceContactBriefs(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, q SpaceContactQuery) ([]SpaceContactMatch, error) {
 	needle := strings.ToLower(strings.TrimSpace(q.Text))
 	if needle == "" || q.Limit <= 0 {
@@ -51,7 +54,10 @@ func SearchSpaceContactBriefs(ctx context.Context, tx dal.ReadSession, spaceID c
 	}
 	out := make([]SpaceContactMatch, 0, q.Limit)
 	for id, brief := range entry.Data.Contacts {
-		if brief == nil || !currentContact(brief.Roles) || (q.PersonsOnly && brief.Type != briefs4contactus.ContactTypePerson) {
+		// GetTitle falls back to Names, which it dereferences: a stored brief
+		// without either (Validate refuses it, storage may still hold it) is
+		// skipped, never a panic.
+		if brief == nil || (brief.Title == "" && brief.Names == nil) || endedRoomMembership(brief.Roles) || (q.PersonsOnly && brief.Type != briefs4contactus.ContactTypePerson) {
 			continue
 		}
 		title := brief.GetTitle()
@@ -66,9 +72,4 @@ func SearchSpaceContactBriefs(ctx context.Context, tx dal.ReadSession, spaceID c
 		return strings.Compare(a.ContactID, b.ContactID)
 	})
 	return out[:min(len(out), q.Limit)], nil
-}
-
-// currentContact is false for an excluded or former member.
-func currentContact(roles []string) bool {
-	return !slices.Contains(roles, const4contactus.SpaceMemberRoleExcluded) && !slices.Contains(roles, const4contactus.SpaceMemberRoleExMember)
 }
