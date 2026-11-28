@@ -5,18 +5,18 @@ go 1.27.0
 toolchain go1.27.4
 
 require (
-	github.com/dal-go/dalgo v0.103.1
+	github.com/dal-go/dalgo v0.104.0
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.128.15
-	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128023036-d99ea8a8d823
+	github.com/sneat-co/sneat-core-modules v0.129.2
+	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2
-	github.com/sneat-co/sneat-go-core v0.84.2
+	github.com/sneat-co/sneat-go-core v0.85.2
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.11
 	github.com/strongo/logus v0.4.9
 	github.com/strongo/slice v0.3.15
 	github.com/strongo/strongoapp v0.31.74
-	github.com/strongo/validation v0.0.18
+	github.com/strongo/validation v0.0.19
 	go.uber.org/mock v0.6.0
 )
 
