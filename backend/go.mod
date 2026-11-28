@@ -7,10 +7,10 @@ toolchain go1.27.4
 require (
 	github.com/dal-go/dalgo v0.102.6
 	github.com/dal-go/record v0.1.5
-	github.com/sneat-co/sneat-core-modules v0.128.6
+	github.com/sneat-co/sneat-core-modules v0.128.14
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261127145648-9f65ecb2307c
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2
-	github.com/sneat-co/sneat-go-core v0.82.0
+	github.com/sneat-co/sneat-go-core v0.84.1
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.2.11
 	github.com/strongo/logus v0.4.9
@@ -33,11 +33,11 @@ require (
 	github.com/sneat-co/sneat-translations v0.10.19 // indirect
 	github.com/strongo/analytics v0.2.13 // indirect
 	github.com/strongo/decimal v0.1.2 // indirect
-	github.com/strongo/i18n v0.8.25 // indirect
+	github.com/strongo/i18n v0.8.26 // indirect
 	github.com/strongo/random v0.0.3 // indirect
-	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
