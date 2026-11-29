@@ -31,7 +31,7 @@ import (
 // its reads AND writes for a space in a single call
 // (UpdateUserContactCountryInSpace), so with 2+ spaces the second space's
 // reads landed after the first space's writes - exactly what Firestore
-// rejects. dalgo2memory.WithNoReadsAfterWritesInTransaction (wired in by
+// rejects. The Sneat profile's no-reads-after-writes rule (wired in by
 // sneatcoretesting.NewMemoryDB) enforces the identical ordering rule in
 // memory and returns the byte-identical error message, so this test can
 // catch the bug WITHOUT a Firestore emulator.
