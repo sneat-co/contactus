@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dal-go/dalgo/adapters/dalgo2memory"
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
@@ -19,6 +18,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/strongo/strongoapp/person"
 )
 
@@ -36,13 +36,10 @@ func userCtx(ctx context.Context, userID string) facade.ContextWithUser {
 // Space (members = userIDs) and wires facade.GetSneatDB to it.
 func newTestDBWithSpace(t *testing.T, userIDs ...string) (context.Context, dal.DB) {
 	t.Helper()
-	// dalgo2memory.New(FirestoreProfile()) enforces the same strict
-	// read-before-write transaction ordering as real Firestore (a read after
-	// a write inside a transaction is rejected). Plain NewDB is deprecated in
-	// favor of this explicit, non-default constructor: naming the profile
-	// makes the enforced semantics an intentional choice, not an implicit
-	// default that could quietly change.
-	db := dalgo2memory.New(dalgo2memory.FirestoreProfile())
+	// sneatcoretesting.NewInMemoryTestDB() uses the Sneat (Firestore) profile,
+	// which enforces the same strict read-before-write transaction ordering as
+	// real Firestore (a read after a write inside a transaction is rejected).
+	db := sneatcoretesting.NewInMemoryTestDB()
 
 	now := time.Now()
 	space := dbo4spaceus.NewSpaceEntry(testSpaceID)
@@ -189,7 +186,7 @@ func TestSetContactsStatus_Archived(t *testing.T) {
 // every read followed the previous ID's write — a transaction-ordering
 // violation real Firestore always rejects. It is unconditional for any bulk
 // request carrying two or more contact IDs, which is exactly why this test
-// passes two. Against the unfixed code, dalgo2memory's FirestoreProfile
+// passes two. Against the unfixed code, the Sneat in-memory test DB's Firestore profile
 // (matching real Firestore) rejects the second contact's read and
 // SetContactsStatus returns an error instead of updating either contact.
 func TestSetContactsStatus_MultipleContacts(t *testing.T) {
