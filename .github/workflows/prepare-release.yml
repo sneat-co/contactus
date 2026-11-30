@@ -44,7 +44,7 @@ jobs:
           echo "sha=$source" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4
         with:
-          version: "11.28.12"
+          version: "11.29.0"
       - uses: actions/setup-node@v6
         with:
           node-version: 22
