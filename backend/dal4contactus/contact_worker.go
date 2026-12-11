@@ -7,6 +7,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
@@ -20,6 +21,45 @@ type ContactWorkerParams struct {
 	InitializeAuthority bool
 	MembershipChanged   bool
 	authorityBefore     *contract4contactus.ContactAuthorityState
+	briefBefore         *briefMembership
+	lostAccessUserIDs   []string
+	userContacts        UserSpaceContacts
+}
+
+// NoteUserRecord gives the member-removal hook what a user record the worker
+// has read says about the Space (see UserSpaceContacts).
+func (v *ContactWorkerParams) NoteUserRecord(userID string, user *dbo4userus.UserDbo) {
+	if v.userContacts == nil {
+		v.userContacts = make(UserSpaceContacts)
+	}
+	v.userContacts.Note(v.Space.ID, userID, user)
+}
+
+// ReadMembershipEvidence reads the user records of the contact's
+// MembershipHolders, for workers that end a membership without reading them
+// otherwise. Call it after GetRecords and before the first write.
+func (v *ContactWorkerParams) ReadMembershipEvidence(ctx context.Context, tx dal.ReadSession) error {
+	return v.ReadUsersEvidence(ctx, tx, MembershipHolders(v.Contact.Data.ContactBase, v.SpaceModuleEntry.Data.Contacts[v.Contact.ID])...)
+}
+
+// ReadUsersEvidence reads the user records of userIDs as membership evidence,
+// for a worker that captured the holders before it started editing the
+// contact. Call it before the first write.
+func (v *ContactWorkerParams) ReadUsersEvidence(ctx context.Context, tx dal.ReadSession, userIDs ...string) (err error) {
+	v.userContacts, err = ReadUserSpaceContacts(ctx, tx, v.Space.ID, userIDs...)
+	return err
+}
+
+// AddUserWhoLostAccess declares that the worker actually removed userID from
+// the Space's userIDs in the current transaction, so the member-removal hook
+// is enqueued for them whatever the contact document, briefs or user record
+// say.
+func (v *ContactWorkerParams) AddUserWhoLostAccess(userID string) {
+	v.lostAccessUserIDs = append(v.lostAccessUserIDs, userID)
+}
+
+func (v *ContactWorkerParams) currentBrief() briefMembership {
+	return newBriefMembership(v.SpaceModuleEntry.Data.Contacts[v.Contact.ID])
 }
 
 func (v *ContactWorkerParams) authority() contract4contactus.ContactAuthorityState {
@@ -32,6 +72,11 @@ func (v *ContactWorkerParams) GetRecords(ctx context.Context, tx dal.ReadSession
 	if v.authorityBefore == nil && v.Contact.Record.Exists() {
 		before := v.authority()
 		v.authorityBefore = &before
+	}
+	if v.briefBefore == nil {
+		// A copy: workers mutate the brief, including its roles, in place.
+		brief := v.currentBrief()
+		v.briefBefore = &brief
 	}
 	return nil
 }
@@ -64,6 +109,27 @@ func RunContactWorker(
 }
 
 func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *ContactWorkerParams) (err error) {
+	departure := contactDeparture{
+		contactID:    params.Contact.ID,
+		docAfter:     params.authority(),
+		briefAfter:   params.currentBrief(),
+		lostAccess:   params.lostAccessUserIDs,
+		userContacts: params.userContacts,
+	}
+	if params.Contact.Record.Exists() {
+		departure.docBefore = params.authorityBefore
+	}
+	if params.briefBefore != nil {
+		departure.briefBefore = *params.briefBefore
+	}
+	departed := departure.departedUsers(params.SpaceModuleEntry.Data)
+	if len(departed) > 0 && params.Contact.Record.Exists() {
+		// A departure is always recorded by an authority event, which is the
+		// member-removal hook's commit proof, even when the contact document
+		// itself did not change (a brief-only role loss).
+		params.MembershipChanged = true
+	}
+
 	authorityChanged := false
 	if params.Contact.Record.Exists() && (params.InitializeAuthority || params.MembershipChanged || (params.authorityBefore != nil && *params.authorityBefore != params.authority())) {
 		params.Contact.Data.RotateAuthorityGenerations()
@@ -77,8 +143,7 @@ func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, param
 			return err
 		}
 		if authorityChanged {
-			transitionKind := contract4contactus.ClassifyContactAuthorityTransition(params.authorityBefore, params.authority())
-			if err = InsertContactAuthorityEvent(ctx, tx, params.Space.ID, params.Contact.ID, params.Contact.Data.ContactBase, params.Started, transitionKind); err != nil {
+			if err = recordContactAuthorityTransition(ctx, tx, params.Space.ID, params.Contact.ID, params.authorityBefore, params.Contact.Data.ContactBase, params.Started, departed); err != nil {
 				return err
 			}
 		}
@@ -87,7 +152,17 @@ func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, param
 		params.MembershipChanged = false
 		current := params.authority()
 		params.authorityBefore = &current
+	} else if len(departed) > 0 {
+		// No contact document: only its brief bound the departing user.
+		if err = recordDepartureWithoutContact(ctx, tx, params.Space.ID, params.Contact.ID, params.Started, departed); err != nil {
+			return err
+		}
 	}
+	// A second flush in the same transaction must not report the same
+	// departure again.
+	params.lostAccessUserIDs = nil
+	briefNow := params.currentBrief()
+	params.briefBefore = &briefNow
 	return err
 }
 

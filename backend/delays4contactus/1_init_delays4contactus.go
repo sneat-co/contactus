@@ -4,12 +4,14 @@ import (
 	"context"
 	"time"
 
+	"github.com/sneat-co/contactus/backend/memberremoval4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/strongo/delaying"
 )
 
 func InitDelays4contactus(mustRegisterFunc func(key string, i any) delaying.Delayer) {
 	delayerUpdateContactusSpaceDboWithContact = mustRegisterFunc("delayedUpdateContactusSpaceDboWithContact", delayedUpdateContactusSpaceDboWithContact)
+	memberremoval4contactus.InitDelays(mustRegisterFunc)
 }
 
 var (
