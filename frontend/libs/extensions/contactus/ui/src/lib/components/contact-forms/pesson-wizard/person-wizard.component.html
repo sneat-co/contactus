@@ -16,7 +16,7 @@
   />
 }
 
-@if (show.gender) {
+@if (!requires().gender?.hide && show.gender) {
   <ion-card>
     <sneat-gender-form
       [disabled]="disabled()"

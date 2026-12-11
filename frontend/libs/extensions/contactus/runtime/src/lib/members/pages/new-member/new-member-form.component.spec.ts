@@ -158,6 +158,27 @@ describe('NewMemberFormComponent', () => {
     });
   });
 
+  it('re-evaluates readiness when the requirements change (zoneless)', () => {
+    setInputs(
+      { id: 'co1', type: 'company' },
+      { type: 'person', gender: 'female', names: { firstName: 'Erin' } },
+    );
+    const ready = () =>
+      (
+        component as unknown as { $isContactReady(): boolean }
+      ).$isContactReady();
+    testable.personRequirements = {
+      ageGroup: { required: true },
+      gender: { required: true },
+    };
+    expect(ready()).toBeFalsy();
+    testable.personRequirements = {
+      ageGroup: { hide: true },
+      gender: { required: true },
+    };
+    expect(ready()).toBeTruthy();
+  });
+
   describe('submit', () => {
     it('logs an error and aborts when space has no id', () => {
       setInputs({ type: 'family' }, { type: 'person' });
