@@ -34,20 +34,17 @@ func (m *mockDelayer) EnqueueWorkMulti(ctx context.Context, params delaying.Para
 
 func TestDelays(t *testing.T) {
 	mock := &mockDelayer{}
-	var registeredKey string
-	var registeredFunc any
+	registered := map[string]any{}
 
 	InitDelays4contactus(func(key string, i any) delaying.Delayer {
-		registeredKey = key
-		registeredFunc = i
+		registered[key] = i
 		return mock
 	})
 
-	if registeredKey != "delayedUpdateContactusSpaceDboWithContact" {
-		t.Fatalf("unexpected registeredKey: %s", registeredKey)
-	}
-	if registeredFunc == nil {
-		t.Fatal("expected registeredFunc to not be nil")
+	for _, key := range []string{"delayedUpdateContactusSpaceDboWithContact", "delayedContactusMemberRemoval"} {
+		if registered[key] == nil {
+			t.Fatalf("expected %s to be registered, got %v", key, registered)
+		}
 	}
 
 	ctx := context.Background()

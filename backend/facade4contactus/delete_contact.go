@@ -90,8 +90,7 @@ func deleteContactTxWorker(
 		changed.contact.Data.Status = dbmodels.StatusDeleted
 		changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
 		changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-		transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&changed.before, dal4contactus.NewContactAuthorityState(changed.contact.Data.ContactBase))
-		if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
+		if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.Space.ID, changed.contact.ID, &changed.before, changed.contact.Data.ContactBase, params.Started); err != nil {
 			return err
 		}
 	}

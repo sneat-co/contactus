@@ -20,6 +20,14 @@ type ContactWorkerParams struct {
 	InitializeAuthority bool
 	MembershipChanged   bool
 	authorityBefore     *contract4contactus.ContactAuthorityState
+	departedUserIDs     []string
+}
+
+// AddDepartedUser declares that userID loses access to the Space through this
+// contact in the current transaction, so the member-removal hook is enqueued
+// for them even if the contact record does not name them or does not exist.
+func (v *ContactWorkerParams) AddDepartedUser(userID string) {
+	v.departedUserIDs = append(v.departedUserIDs, userID)
 }
 
 func (v *ContactWorkerParams) authority() contract4contactus.ContactAuthorityState {
@@ -77,16 +85,24 @@ func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, param
 			return err
 		}
 		if authorityChanged {
-			transitionKind := contract4contactus.ClassifyContactAuthorityTransition(params.authorityBefore, params.authority())
-			if err = InsertContactAuthorityEvent(ctx, tx, params.Space.ID, params.Contact.ID, params.Contact.Data.ContactBase, params.Started, transitionKind); err != nil {
+			if err = recordContactAuthorityTransition(ctx, tx, params.Space.ID, params.Contact.ID, params.authorityBefore, params.Contact.Data.ContactBase, params.Started, params.departedUserIDs); err != nil {
 				return err
 			}
+			params.departedUserIDs = nil
 		}
 		params.ContactUpdates = nil
 		params.InitializeAuthority = false
 		params.MembershipChanged = false
 		current := params.authority()
 		params.authorityBefore = &current
+	}
+	if len(params.departedUserIDs) > 0 {
+		// No authority event was written (there is no contact record), so the
+		// hook checks the Space's user list instead of an event.
+		if err = enqueueMemberRemovals(ctx, params.Space.ID, params.Contact.ID, departedUserIDs(nil, contract4contactus.ContactAuthorityState{}, params.departedUserIDs), ""); err != nil {
+			return err
+		}
+		params.departedUserIDs = nil
 	}
 	return err
 }

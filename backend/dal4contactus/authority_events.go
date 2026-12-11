@@ -12,6 +12,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/contactus/backend/memberremoval4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
@@ -294,13 +295,73 @@ func NewContactAuthorityState(base briefs4contactus.ContactBase) contract4contac
 // optional transition kind is producer-declared provenance; omitting it keeps
 // legacy/unspecified callers explicitly unknown rather than silently native.
 func InsertContactAuthorityEvent(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, base briefs4contactus.ContactBase, at time.Time, transitionKind ...contract4contactus.ContactAuthorityTransitionKind) error {
+	_, err := insertContactAuthorityEvent(ctx, tx, spaceID, contactID, base, at, transitionKind...)
+	return err
+}
+
+func insertContactAuthorityEvent(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, base briefs4contactus.ContactBase, at time.Time, transitionKind ...contract4contactus.ContactAuthorityTransitionKind) (eventID string, err error) {
 	event := contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: contactID, UserID: base.UserID, MembershipGeneration: base.MembershipGeneration, BindingGeneration: base.BindingGeneration, Status: string(base.Status), Member: slices.Contains(base.Roles, const4contactus.SpaceMemberRoleMember), ObservedAt: at.UTC()}
 	if len(transitionKind) > 0 {
 		event.TransitionKind = transitionKind[0]
 	}
 	eventRecord, err := contractdal.NewAuthorityEventRecord(event)
 	if err != nil {
+		return "", err
+	}
+	if err = tx.Insert(ctx, eventRecord); err != nil {
+		return "", err
+	}
+	return event.ID(), nil
+}
+
+// RecordContactAuthorityTransition inserts the authority event of a native
+// transition from before to base, and when the transition ends a user's
+// membership through this contact, enqueues the member-removal hook
+// (memberremoval4contactus) in the same transaction, with the event as the
+// proof that the change committed. It performs no reads.
+func RecordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, before *contract4contactus.ContactAuthorityState, base briefs4contactus.ContactBase, at time.Time) error {
+	return recordContactAuthorityTransition(ctx, tx, spaceID, contactID, before, base, at, nil)
+}
+
+// recordContactAuthorityTransition also enqueues the hook for declared: users
+// a writer knows are losing access through this contact even when the
+// contact's own authority facts do not show it (a brief bound to a user the
+// contact record does not name).
+func recordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, before *contract4contactus.ContactAuthorityState, base briefs4contactus.ContactBase, at time.Time, declared []string) error {
+	after := NewContactAuthorityState(base)
+	eventID, err := insertContactAuthorityEvent(ctx, tx, spaceID, contactID, base, at, contract4contactus.ClassifyContactAuthorityTransition(before, after))
+	if err != nil {
 		return err
 	}
-	return tx.Insert(ctx, eventRecord)
+	return enqueueMemberRemovals(ctx, spaceID, contactID, departedUserIDs(before, after, declared), eventID)
+}
+
+// departedUserIDs lists, once each, the users who were active members through
+// a contact before a transition and are not after it, plus declared.
+func departedUserIDs(before *contract4contactus.ContactAuthorityState, after contract4contactus.ContactAuthorityState, declared []string) (userIDs []string) {
+	add := func(userID string) {
+		if userID != "" && !slices.Contains(userIDs, userID) {
+			userIDs = append(userIDs, userID)
+		}
+	}
+	if before != nil && isActiveMember(*before) && (!isActiveMember(after) || after.UserID != before.UserID) {
+		add(before.UserID)
+	}
+	for _, userID := range declared {
+		add(userID)
+	}
+	return userIDs
+}
+
+func isActiveMember(state contract4contactus.ContactAuthorityState) bool {
+	return state.UserID != "" && state.Member && state.Status == string(dbmodels.StatusActive)
+}
+
+func enqueueMemberRemovals(ctx context.Context, spaceID coretypes.SpaceID, contactID string, userIDs []string, proofEventID string) error {
+	for _, userID := range userIDs {
+		if err := memberremoval4contactus.Enqueue(ctx, memberremoval4contactus.Departure{SpaceID: spaceID, ContactID: contactID, UserID: userID, ProofEventID: proofEventID}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
