@@ -1,3 +1,14 @@
+## 0.14.22 (2026-12-11)
+
+### 🚀 Features
+
+- **contactus-ui:** role tabs per space type, configurable by the app ([c54833c](https://github.com/sneat-co/contactus/commit/c54833c))
+- **contactus-ui:** role tabs per space type, configurable by the app ([#206](https://github.com/sneat-co/contactus/pull/206))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.21 (2026-12-11)
 
 ### 🚀 Features
