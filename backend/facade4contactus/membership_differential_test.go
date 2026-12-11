@@ -336,22 +336,16 @@ func cascadeOf(s mState, listed []string) []string {
 // Running sequences.
 
 // runSequence applies ops to a fresh Go world seeded from fixture and records
-// every step. stop, when it returns a reason, ends the sequence before that
-// op (a declared domain exclusion).
-func runSequence(t testing.TB, fixture mState, ops []mOp, stop func(pre mState) string) (steps []*stepRecord, excluded string) {
+// every step.
+func runSequence(t testing.TB, fixture mState, ops []mOp) (steps []*stepRecord) {
 	w := seedMembershipDB(t, fixture)
 	defer w.close()
 	for _, op := range ops {
 		pre := w.project()
-		if stop != nil {
-			if reason := stop(pre); reason != "" {
-				return steps, reason
-			}
-		}
 		g := w.runOp(op)
 		steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
 	}
-	return steps, ""
+	return steps
 }
 
 // askOracle fills in the model's answers for every step, in one oracle run.
@@ -385,28 +379,59 @@ func askOracle(t *testing.T, oracle string, steps []*stepRecord) {
 	}
 }
 
-// doubleBoundUser is the random runs' domain exclusion: Go resolves a user's
-// brief by ranging a map (briefs4contactus GetContactBriefByUserID), so with
-// two briefs binding one user its answers are not deterministic and cannot be
-// compared step by step. Model finding M1 is the same ambiguity in the Feature.
-func doubleBoundUser(s mState) string {
+// doubleBoundUsers are the users two or more briefs bind (only F9 creates
+// them).
+func doubleBoundUsers(s mState) (users []string) {
 	count := map[string]int{}
 	for _, b := range s.Briefs {
 		if u := strOrEmpty(b.UserID); u != "" {
 			count[u]++
 		}
 	}
-	var users []string
 	for u, n := range count {
 		if n > 1 {
 			users = append(users, u)
 		}
 	}
+	sort.Strings(users)
+	return users
+}
+
+// ambiguousLookup is the random runs' domain exclusion, decided per step: Go
+// resolves a user's brief by ranging a map (GetContactBriefByUserID, used for
+// the caller in role edits and membership checks, for the subject in
+// ensureMember and createContact, and for user records), so with two briefs
+// binding one user its answer for that user is not deterministic. A step is
+// not compared when its outcome can depend on such a lookup: the caller or the
+// op's user is double-bound, or a contact the op touches (with its cascade) is
+// bound to a double-bound user. The step still runs in Go and the sequence
+// goes on; later steps are compared from Go's own pre-state. Model finding M1
+// is the same ambiguity in the Feature.
+func ambiguousLookup(pre mState, op mOp) string {
+	users := doubleBoundUsers(pre)
 	if len(users) == 0 {
 		return ""
 	}
-	sort.Strings(users)
-	return "two briefs bind " + strings.Join(users, ",")
+	involved := func(u string) bool {
+		if u == op.Caller || u == op.User {
+			return true
+		}
+		for _, c := range cascadeOf(pre, append(append([]string{op.Contact}, op.Contacts...), op.ID)) {
+			if b, ok := pre.Briefs[c]; ok && strOrEmpty(b.UserID) == u {
+				return true
+			}
+			if strOrEmpty(pre.Docs[c].UserID) == u {
+				return true
+			}
+		}
+		return false
+	}
+	for _, u := range users {
+		if involved(u) {
+			return "two briefs bind " + u
+		}
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------------------
@@ -502,12 +527,20 @@ func recordMembershipEvidence(t *testing.T, suite string, outcome map[string]any
 	}
 	suites[suite] = outcome
 	ev["suites"] = suites
+	// pass only when every suite of the conformance run is recorded and
+	// passed: a run that aborted before a suite recorded is not a pass.
 	result := "pass"
+	for _, name := range membershipSuites {
+		if m, _ := suites[name].(map[string]any); m == nil || m["outcome"] != "pass" {
+			result = "fail"
+		}
+	}
 	for _, s := range suites {
 		if m, _ := s.(map[string]any); m == nil || m["outcome"] != "pass" {
 			result = "fail"
 		}
 	}
+	ev["requiredSuites"] = membershipSuites
 	ev["result"] = result
 	b, err := json.MarshalIndent(ev, "", "  ")
 	if err != nil {
@@ -518,6 +551,9 @@ func recordMembershipEvidence(t *testing.T, suite string, outcome map[string]any
 	}
 	evidenceWritten = true
 }
+
+// membershipSuites are the suites one conformance run must record.
+var membershipSuites = []string{"differential-acceptance", "differential-random", "properties"}
 
 func outcomeOf(failed bool) string {
 	if failed {
@@ -560,7 +596,7 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 	}
 	var runs []seqRun
 	excluded := map[string]int{}
-	var all []*stepRecord
+	var all []*stepRecord // the compared steps
 	for i := range cases {
 		fixture := randomFixture(rng)
 		gen := newMembershipOpGenerator(rng, i)
@@ -571,18 +607,19 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 		var steps []*stepRecord
 		for range n {
 			pre := w.project()
-			if reason := doubleBoundUser(pre); reason != "" {
-				excluded[reason]++
-				break
-			}
 			op := gen.next(pre)
 			g := w.runOp(op)
 			ops = append(ops, op)
+			if reason := ambiguousLookup(pre, op); reason != "" {
+				excluded[reason]++
+				steps = append(steps, nil) // run, not compared
+				continue
+			}
 			steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
+			all = append(all, steps[len(steps)-1])
 		}
 		w.close()
 		runs = append(runs, seqRun{fixture: fixture, ops: ops, steps: steps})
-		all = append(all, steps...)
 	}
 	askOracle(t, oracle, all)
 
@@ -591,6 +628,9 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 	agreed := 0
 	for _, run := range runs {
 		for i, r := range run.steps {
+			if r == nil {
+				continue // excluded
+			}
 			v := compareStep(r)
 			switch {
 			case v.agree:
@@ -615,7 +655,7 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			}
 		}
 	}
-	t.Logf("random: %d sequences, %d steps: %d agree, %d listed divergences %v, %d unexplained; excluded %v",
+	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v, %d unexplained; steps run but not compared %v",
 		len(runs), len(all), agreed, sumCounts(divergences), divergences, len(unexplained), excluded)
 	return map[string]any{
 		"sequences":             len(runs),
@@ -623,7 +663,8 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 		"agree":                 agreed,
 		"expectedDivergences":   divergences,
 		"unexplainedMismatches": unexplained,
-		"excludedSequences":     excluded,
+		"excludedSteps":         excluded,
+		"exclusionRule":         "a step is run but not compared when its outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1)",
 		"failed":                len(unexplained) > 0,
 	}
 }
@@ -640,8 +681,9 @@ func sumCounts(m map[string]int) (n int) {
 func shrinkMismatch(t *testing.T, oracle string, fixture mState, ops []mOp) string {
 	t.Helper()
 	fails := func(candidate []mOp) bool {
-		steps, excluded := runSequence(t, fixture, candidate, doubleBoundUser)
-		if excluded != "" || len(steps) != len(candidate) {
+		steps := runSequence(t, fixture, candidate)
+		last := steps[len(steps)-1]
+		if ambiguousLookup(last.pre, last.op) != "" {
 			return false
 		}
 		askOracle(t, oracle, steps[len(steps)-1:])

@@ -29,6 +29,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | requirements fix round 3: verify Gemini Neon review r3 (0 blockers, 2 majors, 3 minors); setRoles no-op edits, one rank rule, last-owner wording, signatures, finding references | local Claude Code subagent (claude-opus-5-5) | 1 | 3 | |
 | 2026-12-11 | 1 | model: executable Lean 4 model from the Feature text alone (no Go read); 26/27 ACs fully and 1 partly (M11) as 168 `#guard` checks under today's and non-default policies; `membership-oracle` JSON-lines protocol in `formal/README.md`; 11 model findings (M1-M11) | local Claude Code subagent (claude-opus-5-5) | 23 | 1 | |
 | 2026-12-11 | 1 | harness: merge `origin/main` (#204); differential test (26 ACs + 3 finding cases, seeded random sequences), property tests, CI job; 0 unexplained mismatches; 1 new finding (F13), M3 confirmed in production, 4 pre-#204 divergences verified fixed | local Claude Code subagent (claude-opus-5-5) | 35 | 0 | |
+| 2026-12-11 | 1 | harness fix round 1: Codex Sol review (3 blockers, 4 majors, 2 minors); F13 reclassified and pinned, per-step duplicate-binding exclusion, route decoder, both Lean targets in CI, evidence completeness, quickstart; 1 new finding (F14) | local Claude Code subagent (claude-opus-5-5) | 15 | 1 | |
 
 ## Findings
 
@@ -80,7 +81,7 @@ The harness author read the Go code. The model author did not. Code under test: 
 - Files: `backend/facade4contactus/membership_harness_test.go` (model state in Go, seeding, projection, op mapping, error table, oracle runner), `membership_differential_test.go` (step comparison, divergence rules, random sequences, evidence), `membership_acceptance_test.go` (the ACs), `membership_property_test.go`, and `.github/workflows/formal-membership.yml`.
 - **Per-step comparison.** Go runs each op first, on an in-memory DB (`sneatcoretesting.NewInMemoryTestDB`, the Firestore profile that rejects a read after a write). The harness then asks the oracle the same op, using Go's own projected pre-state as an explicit `fixture`. The two are compared in full: `ok` or the error class, and the whole projected state (spaceUsers, moduleUsers and spaceIDs as sets; briefs; docs with status, roles, userID and children; userRecords with spaces, roles and defaultSpace; and this step's committed notices as a set of tuples). A sequence can therefore go on past a known divergence, and every mismatch is a one-step repro (state, op). The tests also report the shortest failing op prefix from the fixture, shrunk by removing earlier ops one at a time.
 - **Op mapping** (the facade each route calls): `createMember`→`CreateMember`, `createContact`→`CreateContact(_, false, _)`, `ensureMember`→`EnsureSpaceMember`, `setRoles`→`UpdateContact{Roles}`, `editContact`→`UpdateContact{Names}` (a new first name each time, so the document really changes), `removeMember`→`RemoveSpaceMember`, `archiveContact`→`ArchiveContact`, `setStatus`→`SetContactsStatus`, `deleteContact`→`DeleteContact`. A created contact's ID comes from its nickname (`person.GenerateIDFromNameOrRandom` takes an unused nickname as is), so both sides use the same ID. The harness checks this.
-- **Route-order shim.** `UpdateContact` validates its request inside the worker, after check 0. The HTTP route validates while decoding the body, before check 0 (the Feature says so). The harness calls `request.Validate()` first, as the route does. No other facade needed this.
+- **Route decoder.** Every op that has an HTTP route sends its request through that route's own body decoder, `apicore.DecodeRequestBody`, before the facade is called. The decoder does the JSON decoding and then the request's `Validate`, and the route answers every `Validate` failure with 400. A refusal by the decoder is classified by the HTTP status it wrote; the facade then gets the decoded request. This matters for `UpdateContact`, which validates inside its worker after check 0, while the route validates before check 0 (the Feature says so). `ensureMember` is an internal facade and has no decoder. (Review round 1 replaced an earlier shim that called `Validate()` and fed its raw error to the facade classifier.)
 - **Error table**, in the HTTP layer's own precedence (`sneat-go-core httpserver/errors_handling.go`):
 
   | Go error | class |
@@ -96,8 +97,11 @@ The harness author read the Go code. The model author did not. Code under test: 
   - F9 and F10 ask the oracle a shadow question: the request without `user` (F9), or the pre-state with the document-only bindings cleared (F10). The rule then re-applies the binding.
   - F3 and F11 compute the brief re-creation from the document.
   - F4 takes the model's revokeAccess post-state and restores the revoked users' access and records. When the model refused as emptying the Space, it uses a shadow with a phantom Space user.
-- **Domain exclusion.** Go resolves a user's brief by ranging a map (`GetContactBriefByUserID`). With two briefs binding one user, Go's answers are non-deterministic, which is model finding M1 seen from the code side. A random sequence stops before such a state and the stop is counted. Only F9 creates such states.
-- **Gate.** `CONTACTUS_MEMBERSHIP_ORACLE` unset: both tests skip, so plain `go test ./...` and the 100% coverage job are unaffected (test files are not in the coverage profile). Set but missing or not executable: FAIL. `MEMBERSHIP_CASES` must be positive. `MEMBERSHIP_SEED` defaults to the clock locally; CI fixes it (`20261211`, 1500 cases). With `MEMBERSHIP_EVIDENCE=<path>` the tests write conformance JSON. It records the method, the tested SHA (`git rev-parse HEAD`; on a `pull_request` run that is GitHub's merge commit, not the PR head), the reference model, the generator, the seed, counts, per-suite outcomes, listed-divergence counts kept apart from unexplained mismatches, and `result`, which is pass only when every suite passed.
+- **Domain exclusion, per step.** Go resolves a user's brief by ranging a map (`GetContactBriefByUserID`). It does this for the caller in role edits and membership checks, for the subject in `ensureMember` and `createContact`, and for user records. With two briefs binding one user, Go's answer for that user is non-deterministic, which is model finding M1 seen from the code side. Only F9 creates such states.
+  - Differential: a step is run but not compared when the caller or the op's user is double-bound, or when a contact the op touches (with its cascade) is bound to a double-bound user. The sequence goes on, and later steps are compared from Go's own pre-state. Each excluded step is counted.
+  - Properties: on such a step, no-self-elevation and repeated-remove are not checked. Every other property is checked on every step.
+  - (Before review round 1, a sequence stopped as soon as any user was double-bound.)
+- **Gate.** `CONTACTUS_MEMBERSHIP_ORACLE` unset: both tests skip, so plain `go test ./...` and the 100% coverage job are unaffected (test files are not in the coverage profile). Set but empty, missing or not executable: FAIL. `MEMBERSHIP_CASES` must be positive. `MEMBERSHIP_SEED` defaults to the clock locally; CI fixes it (`20261211`, 1500 cases). With `MEMBERSHIP_EVIDENCE=<path>` the tests write conformance JSON. It records the method, the tested SHA (`git rev-parse HEAD`; on a `pull_request` run that is GitHub's merge commit, not the PR head), the reference model, the generator, the seed, counts, per-suite outcomes, listed-divergence counts kept apart from unexplained mismatches, and `result`. `result` is pass only when all three suites (`differential-acceptance`, `differential-random`, `properties`) are recorded and passed, so a run that aborts before a suite records says fail.
 - **Run it locally** (from the repository root):
 
   ```sh
@@ -110,15 +114,27 @@ The harness author read the Go code. The model author did not. Code under test: 
 
 ### Results
 
-- **Acceptance:** 41 cases over the 26 ACs that production implements, plus 3 finding cases (F13, F4+F11, M3), 81 steps. 70 steps agree; 11 are pinned divergences (F3 ×1, F4 ×4, F9 ×2, F10 ×1, F11 ×3), each matching its pin exactly on both sides. AC `non-default-policy-branches` is model-only.
-- **Random, CI seed 20261211, 1500 sequences:** 8237 steps. 7502 agree; 735 are listed divergences (F4 495, F9 137, F11 89, F3 10, F10 4); **0 unexplained**. 59 sequences were stopped by the double-binding exclusion. Seeds 1, 2, 3 (400 each) and 11-14 (2000 each) also gave 0 unexplained.
+Figures after review round 1:
+
+- **Acceptance:** 43 cases over the 26 ACs that production implements, plus 4 finding cases (F13, F14, F4+F11, M3), 86 steps.
+  - 72 steps agree.
+  - 13 are pinned divergences (F3 ×1, F4 ×4, F9 ×2, F10 ×1, F11 ×3, F14 ×2), each matching its pin exactly on both sides.
+  - 1 is a pinned agreed finding: F13. Go and the model agree, and Go's class and post-state are pinned exactly.
+  - AC `non-default-policy-branches` is model-only.
+  - The case "invalid input from outsider D" checks that invalid input outranks missing membership: the route validates the body before check 0.
+- **Random, CI seed 20261211, 1500 sequences:** 8281 compared steps. 7567 agree; 714 are listed divergences (F4 482, F9 130, F11 90, F3 7, F10 5); **0 unexplained**. 65 steps were run but not compared (ambiguous lookup). Seeds 1, 2, 3, 11, 12, 13, 14 and 22 (2000 each, about 10.9k compared steps each) also gave 0 unexplained.
 - **Mutation check:** with the F4 rule disabled, the run fails at once with unexplained mismatches, and the repro shrinks to one op on the standard fixture (`deleteContact(cC)` by B). The tolerance is a rule, not a filter.
-- **Properties (production alone), CI seed, 1500 sequences:** 9502 steps, 1326 repeated removes. never-empty-space, projections-consistent items 1, 2, 4 and 6, refused-op-writes-nothing (no committed transaction write, every stored record byte-identical) and repeated-remove all held. Items 3 and 5 and no-self-elevation broke only in ways attributed to a finding: item 3 to F4 (489), F9 (72), M3 (15) and F11 (2); item 5 to F11 (84); no-self-elevation to F3 (3), F9 (5) and F11 (2). **0 unattributed.** F13 did not occur on the CI seed. It occurred on seeds 12, 13, 14 and 22 (2000 sequences each), which also had 0 unattributed once it was attributed, and the finding case pins it.
+- **Properties (production alone), CI seed, 1500 sequences:** 9618 steps, 1358 repeated removes.
+  - These held: never-empty-space; projections-consistent items 1, 2, 4 and 6; refused-op-writes-nothing (no committed transaction write, every stored record byte-identical, no notice); repeated-remove. The repeat of a removal gets the same committed-write, raw-record and notice checks, whether it is allowed or refused.
+  - Items 3 and 5 and no-self-elevation broke only in ways attributed to a listed finding or M3: item 3 to F4 (485), F9 (68), M3 (12) and F11 (2); item 5 to F11 (78); no-self-elevation to F3 (3), F9 (4) and F11 (1).
+  - **0 unattributed** on the CI seed.
+  - **F13 is no longer tolerated** (review round 1). The CI seed does not hit it. Seeds 3, 11, 12, 13 and 22 (2000 sequences each) do, and they fail on no-self-elevation until production is fixed. Seeds 1, 2 and 14 pass.
 - **Classification of every mismatch:**
   - F3, F4, F9, F10, F11: **production bugs**, already known, unchanged by #204.
   - No model bug was found: wherever the model and Go disagreed, the Feature's intent sided with the model.
-  - No new spec ambiguity surfaced in the differential.
-  - The property tests found one new problem in the intent itself (F13 below) and confirmed M3 in production.
+  - F14 (new, found by the differential's hand case): the Feature does not say where an unknown status is refused, and Go refuses it late, as Other.
+  - F13 (property test): a production authorization finding at the facade boundary, which the model shares (a model gap).
+  - The property tests confirmed M3 in production.
 
 ### Findings from the differential and property tests
 
@@ -126,13 +142,38 @@ Found here, not by reading. None is fixed here.
 
 | id | found by | REQ/AC | description | repro | classification | severity |
 |---|---|---|---|---|---|---|
-| F13 | property | REQ `access-grant-channels`, `authority-roles-need-a-grantor` | A self-join binds the caller to a contact and keeps that contact's existing roles. If the contact already carries an authority-conferring role, the joining user gets it, and with `contributor` they become a membership manager. The model allows this, because the Feature says only that a self-join "MUST NOT grant `owner`". Go allows it too, so the differential agrees and only the no-self-elevation property catches it. Invitus has a check for exactly this on invite claims (`grantable_member_role.go` `validateClaimedRoleSetStillGrantable`, "contact-takeover bypass"); `EnsureSpaceMember` has none. Reachable only through an extension whose join policy admits the caller, and the target contact must carry the role. | Executed (finding case `finding:F13`, standard fixture): B `createContact(roles [contributor], id nmgr)`; D `ensureMember(nmgr, user D, by self_join)`. Both allowed in Go and in the model; D is now a contributor, so a manager. The property test also finds E self-joining a contact that carries `owner`. | spec ambiguity (a hole in the intent); production matches the model | medium |
+| F13 | property | REQ `access-grant-channels`, `authority-roles-need-a-grantor`, `no-self-elevation` | **A self-join acquires the authority roles already on the contact.** The extension's join decision establishes only that the caller may become a member. `EnsureSpaceMember` (`ensure_space_member.go`) has no separate check on acquiring the contact's existing roles: it refuses only the `owner` flag. So a caller who self-joins a contact that carries `contributor` becomes a membership manager, and one that carries `owner` makes them an owner. Invitus checks exactly this on invite claims (`grantable_member_role.go` `validateClaimedRoleSetStillGrantable`, "contact-takeover bypass"); `EnsureSpaceMember` does not. **Go and the model agree, so the differential cannot see it.** The model follows the Feature's text, which says only that a self-join "MUST NOT grant `owner`" (a model gap; the model author is to be told). Only the no-self-elevation property catches it. **Reachability through a real extension's join policy is not verified.** | Executed (finding case `finding:F13`, pinned with Go's complete post-state; fails if either side changes): B `createContact(roles [contributor], id nmgr)`; D `ensureMember(nmgr, user D, by self_join)`. Both allowed. D's brief `nmgr` has `contributor` and `member`, so D is a manager; D's user record names `member` only. The property test also finds self-joins onto contacts carrying `owner`, `admin` and `creator` (seeds 3, 12, 13, 22). | **production bug** (authorization at the facade boundary; security); also a model gap | high (if reachable) |
+| F14 | differential (hand case) | Operations table, `setStatus` check 1 | An unknown status is not refused at the request. `SetContactsStatusRequest.Validate` checks only that it is non-blank. Go refuses it only when the contact record is validated on write, after check 0, as Other: an outsider gets Unauthorized and a member gets Other, whose error text is a record-validation failure. The model refuses it as BadRequest at the request (`setStatus.1`). The Feature does not say where an unknown status is refused. No write commits. | Executed (finding case `finding:F14`, pinned on both sides): D `setStatus([cC], bogus)`: model BadRequest, Go Unauthorized. B `setStatus([cC], bogus)`: model BadRequest, Go Other. State unchanged on both sides. Not a listed id: no random-run rule tolerates it (the generator only sends known statuses). | spec ambiguity; production answers a client error as Other | low |
 | M3 (confirmed) | property | REQ `projections-consistent` item 3 | Model finding M3 happens in production too, and Go agrees with the model. After `archiveContact` removes `member`, an ordinary member may delete or archive the contact, and its user stays a Space user with no brief. | Executed (finding case `finding:M3`): A `archiveContact(cA)`; C `deleteContact(cA)`. Both allowed; A stays in `spaceUsers`, no brief binds A. | spec ambiguity (the Feature's own text) | medium |
 | F3/F11 (consequence) | property | REQ `authority-roles-need-a-grantor` | F4 and F11 combine into a self-restoration. A holder whose own contact is archived keeps access (F4). They can then restore their own authority brief by editing their own contact (F11: `update_contact` re-creates the brief for an archived document) or by `setStatus(active)` on it (F3). The model allows the edit but creates no brief for a non-active document, and refuses the status restore (M4's no-self rule). | Executed (finding case `finding:F4+F11`, pinned on both sides; first seen by the property test on seed 7): A2 `setStatus([cA], archived)` (Go: A keeps access, F4); A `setRoles(cA, add [adult])`. Go re-creates A's brief `cA` with `adult`, `contributor`, `creator`, `member`, `owner`; the model changes the document's roles only. | production bug (F3, F11) | medium |
 
 ### Spec hygiene found by CI
 
-`specscore spec lint` (the repository's SpecScore lint job) fails on this branch: `spec/features/space-membership/README.md` line 8 has the Studio toolbar spelled `SpecsCore` instead of `SpecScore` (rule `studio-toolbar#req:toolbar-line-shape`). The harness author may not edit the Feature, so this is recorded and not fixed. The fix is one character on that line.
+`specscore spec lint` (the repository's SpecScore lint job) failed on `7388b3b`: `spec/features/space-membership/README.md` line 8 had the Studio toolbar spelled `SpecsCore` instead of `SpecScore` (rule `studio-toolbar#req:toolbar-line-shape`). The harness author may not edit the Feature, so it was recorded here. The coordinator fixed it in `26bb2d5`, and lint passed on that head.
+
+### Model gaps found in review round 1
+
+- **The membership-ending role edit (B2).** When a brief that binds a user has `member` and its document does not (drift), a role edit copies the document's roles onto the brief, which drops `member`.
+  - Go (since #204) runs the membership-ending gate on such an edit and emits a departure notice when it commits. See `update_contact.go:171-198`, and the existing test `member_removal_hook_test.go:707` for both the refusal and the notice.
+  - The model copies the roles onto the brief without the gate and without the notice (`Model.lean` `setRoles`), although the Feature's REQ `member-role-not-removed-by-role-edit` requires both.
+  - The random fixtures never seed this drift, so the differential has not exercised it.
+  - The pre-#204 notice claim above ("agrees on every step compared") holds for the remove, archive, status and delete notices that were exercised, not for this path.
+  - Others will update the Feature and the model; the two cases (refusal and notice) will be added to the harness after that.
+- **F13** (above): the model shares production's self-join behaviour.
+
+### Review round 1 (Codex Sol on `26bb2d5`: 3 blockers, 4 majors, 2 minors)
+
+| item | change |
+|---|---|
+| B1 F13 | Reclassified as a production authorization finding; property-test tolerance removed; pinned as an agreed finding with Go's complete post-state |
+| B2 | Recorded as a model gap (above); cases to follow the model update |
+| B3 | CI builds both Lean targets: `lake build` (library with every `#guard`) and `lake build membership-oracle` |
+| M1 | Duplicate binding excludes single steps whose outcome can depend on the ambiguous lookup, not whole sequences; properties that need no lookup are checked on every step |
+| M2 | The repeated removal gets the committed-write, raw-record and notice checks |
+| M3 | Ops go through the route's own body decoder; new case where invalid input and missing membership compete. It found F14 |
+| M4 | `result` is pass only when all three suites are recorded and passed |
+| minors | `LookupEnv` (set but empty fails); quickstart in `formal/README.md`; toolbar note updated |
+| tips | CI caches only `~/.elan`, keyed on runner OS and arch, elan version and digest, and `lean-toolchain`; the project is rebuilt from source |
 
 ## Estimate
 

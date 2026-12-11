@@ -35,6 +35,11 @@ type acStep struct {
 	modelState func(pre mState) mState
 	goClass    string
 	goState    func(pre mState) mState
+
+	// A pinned finding where Go and the model agree, so the differential
+	// cannot see it (a model gap): the finding id and Go's complete class and
+	// post-state today. The case fails if either side changes.
+	agreedFinding string
 }
 
 type acCase struct {
@@ -252,6 +257,26 @@ func membershipAcceptanceCases() []acCase {
 			expect(setRolesOp("B", "cC", []string{}, []string{}), classBadRequest),
 			expect(setRolesOp("B", "cC", []string{"adult"}, []string{"adult"}), classBadRequest),
 		}},
+		// Invalid input and missing membership compete: the route validates
+		// the body before check 0, so an outsider's invalid request is a
+		// BadRequest, not Unauthorized.
+		{ac: "role-edit-request-validated", name: "invalid input from outsider D", fixture: fx(), steps: []acStep{
+			expect(setRolesOp("D", "cC", nil, []string{"member"}), classBadRequest),
+			expect(setRolesOp("D", "cC", []string{"adult"}, []string{"adult"}), classBadRequest),
+			expect(mop("D", "setStatus").status("archived", ""), classBadRequest),
+		}},
+		// F14 (found by this differential): an unknown status passes the
+		// route's validation; Go refuses it only when the contact record is
+		// validated on write, after check 0, as Other. The model refuses it
+		// as BadRequest at the request (setStatus.1). Not a listed id, so no
+		// random-run rule tolerates it (the generator only sends known
+		// statuses).
+		{ac: "finding:F14", name: "unknown status", fixture: fx(), steps: []acStep{
+			{op: mop("D", "setStatus").status("bogus", "cC"), divergence: "F14",
+				modelClass: classBadRequest, modelState: unchanged, goClass: classUnauthorized, goState: unchanged},
+			{op: mop("B", "setStatus").status("bogus", "cC"), divergence: "F14",
+				modelClass: classBadRequest, modelState: unchanged, goClass: classOther, goState: unchanged},
+		}},
 		{ac: "server-assigned-roles-refused", fixture: fxWith(func(s *mState) {
 			s.ServerAssigned = []string{"seat"}
 			s.Docs["cS"] = mDoc{Roles: rolesOf("seat"), Status: "active"}
@@ -370,9 +395,30 @@ func membershipAcceptanceCases() []acCase {
 		}},
 		// Findings that are not ACs, where Go and the model agree and both
 		// break a REQ (the property test flags them; formal/PILOT.md).
-		{ac: "finding:F13", name: "self-join onto a contact that carries contributor", fixture: fx(), steps: []acStep{
+		// F13 is a production authorization finding: a self-join acquires the
+		// authority roles already on the contact (D becomes a contributor, a
+		// membership manager). The model has the same gap, so this pins
+		// today's behaviour on both sides.
+		{ac: "finding:F13", name: "self-join acquires the contact's contributor role", fixture: fx(), steps: []acStep{
 			expect(mop("B", "createContact").withRoles("contributor").withID("nmgr"), classOK),
-			expect(mop("D", "ensureMember").on("nmgr").withUser("D").by("self_join"), classOK),
+			{op: mop("D", "ensureMember").on("nmgr").withUser("D").by("self_join"), want: classOK, agreedFinding: "F13",
+				goClass: classOK, goState: func(pre mState) mState {
+					s := pre.clone()
+					roles := rolesOf("contributor", "member")
+					s.Briefs["nmgr"] = mBrief{UserID: sp("D"), Roles: roles}
+					d := s.Docs["nmgr"]
+					d.UserID, d.Roles = sp("D"), roles
+					s.Docs["nmgr"] = d
+					s.SpaceUsers = append(s.SpaceUsers, "D")
+					s.ModuleUsers = append(s.ModuleUsers, "D")
+					r := s.UserRecords["D"]
+					r.SpaceIDs = []string{modelSpaceID}
+					// The user record names member only; the brief, which the
+					// manager table reads, carries contributor.
+					r.Spaces = map[string]mSpaceEntry{modelSpaceID: {ContactID: "nmgr", Roles: rolesOf("member")}}
+					s.UserRecords["D"] = r
+					return s
+				}},
 		}},
 		{ac: "finding:F4+F11", name: "an archived owner restores their own authority brief", fixture: fx(), steps: []acStep{
 			{op: mop("A2", "setStatus").status("archived", "cA"), want: classOK, divergence: "F4",
@@ -406,6 +452,18 @@ func membershipAcceptanceCases() []acCase {
 	}
 }
 
+// isRuleID reports whether id is one of the listed divergences the random
+// runs have a rule for. A pin of an unlisted finding must stay unexplained by
+// every rule.
+func isRuleID(id string) bool {
+	for _, r := range membershipDivergences {
+		if r.id == id {
+			return true
+		}
+	}
+	return false
+}
+
 // acNotices pins the notices the departure AC names, on top of the model
 // comparison (which already compares notices on every step).
 var acNotices = map[string][][]mNotice{
@@ -422,14 +480,14 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 		for j, s := range c.steps {
 			ops[j] = s.op
 		}
-		steps, _ := runSequence(t, c.fixture, ops, nil)
+		steps := runSequence(t, c.fixture, ops)
 		runs[i] = steps
 		all = append(all, steps...)
 	}
 	askOracle(t, oracle, all)
 
 	failed := false
-	agreed, pinned := 0, map[string]int{}
+	agreed, pinned, agreedFindings := 0, map[string]int{}, map[string]int{}
 	var failures []string
 	acs := map[string]bool{}
 	for i, c := range cases {
@@ -451,6 +509,23 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 					if d := diffStates(stateWithNotices(r.post, want[j]), r.post); len(d) > 0 {
 						fail("AC notices: %s", strings.Join(d, "; "))
 					}
+				}
+				if s.agreedFinding != "" {
+					// Pinned: both sides agree, and Go is exactly as written.
+					if v := compareStep(r); !v.agree {
+						fail("finding %s changed: Go and the model no longer agree:\n  model: %s %s\n  go:    %s %s\n  %s", s.agreedFinding,
+							r.answer.class(), r.answer.Check, r.goStep.class, r.goStep.err, strings.Join(v.diffs, "\n  "))
+					}
+					if r.goStep.class != s.goClass {
+						fail("finding %s changed: go class %s (%s), pinned %s", s.agreedFinding, r.goStep.class, r.goStep.err, s.goClass)
+					}
+					if d := diffStates(s.goState(r.pre), r.post); len(d) > 0 {
+						fail("finding %s changed: go state differs from the pin: %s", s.agreedFinding, strings.Join(d, "; "))
+					}
+					if !t.Failed() {
+						agreedFindings[s.agreedFinding]++
+					}
+					continue
 				}
 				if s.divergence == "" {
 					v := compareStep(r)
@@ -489,7 +564,7 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 				v := compareStep(r)
 				if v.agree {
 					fail("STALE PIN: %s no longer diverges; Go now agrees with the model", s.divergence)
-				} else if v.divergence != s.divergence {
+				} else if v.divergence != s.divergence && (v.divergence != "" || isRuleID(s.divergence)) {
 					fail("pinned as %s, but the random-run rules explain it as %q", s.divergence, v.divergence)
 				}
 				if !t.Failed() {
@@ -513,7 +588,8 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	slices.Sort(findingCases)
 	slices.Sort(acList)
 	b, _ := json.Marshal(pinned)
-	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree, pinned divergences %s", len(cases), len(acList), findingCases, len(all), agreed, b)
+	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree, pinned divergences %s, pinned agreed findings (model gaps) %v",
+		len(cases), len(acList), findingCases, len(all), agreed, b, agreedFindings)
 	return map[string]any{
 		"cases":              len(cases),
 		"acceptanceCriteria": acList,
@@ -522,7 +598,11 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 		"steps":              len(all),
 		"agree":              agreed,
 		"pinnedDivergences":  pinned,
-		"failures":           failures,
-		"failed":             failed,
+		"pinnedAgreedFindings": map[string]any{
+			"counts": agreedFindings,
+			"note":   "Go and the model agree, so the differential cannot see these; Go's class and post-state are pinned exactly (F13: a self-join acquires the contact's authority roles; production authorization finding, model gap)",
+		},
+		"failures": failures,
+		"failed":   failed,
 	}
 }

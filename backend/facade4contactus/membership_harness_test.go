@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"slices"
@@ -44,6 +46,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
+	"github.com/sneat-co/sneat-go-core/apicore"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/httpserver"
@@ -813,14 +816,46 @@ func newPerson(id, user string, roles []string) dto4contactus.CreatePersonReques
 // before the facade's space worker runs check 0 (sneat-go-core
 // apicore/request_validation.go). UpdateContact validates only inside its
 // worker, after check 0; runOp validates first, as the route does.
-type validator interface{ Validate() error }
+// routeDecode sends req through the route's own body decoder
+// (apicore.DecodeRequestBody: JSON decoding, then the request's Validate,
+// whose every failure the route answers 400) and leaves the decoded request
+// in req. A refusal is classified by the HTTP status the decoder wrote.
+func routeDecode[T any, PT interface {
+	*T
+	facade.Request
+}](method string, req PT) (class string, err error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return classOther, err
+	}
+	var zero T
+	*req = zero
+	r := httptest.NewRequest(method, "/", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	if err = apicore.DecodeRequestBody(rec, r, req); err == nil {
+		return "", nil
+	}
+	switch rec.Code {
+	case http.StatusBadRequest:
+		return classBadRequest, err
+	case http.StatusUnauthorized:
+		return classUnauthorized, err
+	case http.StatusForbidden:
+		return classForbidden, err
+	default:
+		return classOther, err
+	}
+}
 
-// runOp applies one model op to the Go world through the facade the route
+// runOp applies one model op to the Go world the way the route does: the
+// request body goes through the route's own decoder first (it validates
+// before check 0), then the decoded request goes to the facade the route
 // calls. The mapping:
 //
 //	createMember   -> CreateMember            (POST create_member)
 //	createContact  -> CreateContact(_, false) (POST create_contact)
-//	ensureMember   -> EnsureSpaceMember       (internal facade)
+//	ensureMember   -> EnsureSpaceMember       (internal facade, no route: no decoder)
 //	setRoles       -> UpdateContact{Roles}    (POST update_contact)
 //	editContact    -> UpdateContact{Names}    (POST update_contact, a new first name each time)
 //	removeMember   -> RemoveSpaceMember       (POST remove_space_member)
@@ -833,12 +868,12 @@ func (w *membershipWorld) runOp(op mOp) (step goStep) {
 	committedFrom := len(w.db.committed)
 	ctx := userCtx(w.ctx, op.Caller)
 	var err error
-	var routeRequest validator
+	var decode func() (string, error) // the route's body decoder; nil for an internal facade
 	var call func() error
 	switch op.Op {
 	case "createMember":
 		req := dal4contactus.CreateMemberRequest{SpaceRequest: w.spaceRequest(), CreatePersonRequest: newPerson(op.ID, op.User, derefRoles(op.Roles))}
-		routeRequest = &req
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
 		call = func() error {
 			contact, e := CreateMember(ctx, req)
 			step.newContact = contact.ID
@@ -848,6 +883,7 @@ func (w *membershipWorld) runOp(op mOp) (step goStep) {
 		p := newPerson(op.ID, op.User, nil)
 		req := dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}
 		req.Roles = derefRoles(op.Roles)
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
 		call = func() error {
 			contact, e := CreateContact(ctx, false, req)
 			step.newContact = contact.ID
@@ -865,22 +901,29 @@ func (w *membershipWorld) runOp(op mOp) (step goStep) {
 		call = func() error { return EnsureSpaceMember(ctx, req) }
 	case "setRoles":
 		req := dto4contactus.UpdateContactRequest{ContactRequest: w.contactRequest(op.Contact), Roles: &dto4contactus.SetRolesRequest{Add: derefRoles(op.Add), Remove: derefRoles(op.Remove)}}
-		routeRequest = req
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
 		call = func() error { _, _, _, e := UpdateContact(ctx, req); return e }
 	case "editContact":
 		w.edits++
 		req := dto4contactus.UpdateContactRequest{ContactRequest: w.contactRequest(op.Contact), Names: &person.NameFields{FirstName: "Edited" + strconv.Itoa(w.edits)}}
-		routeRequest = req
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
 		call = func() error { _, _, _, e := UpdateContact(ctx, req); return e }
 	case "removeMember":
-		call = func() error { return RemoveSpaceMember(ctx, w.contactRequest(op.Contact)) }
+		req := w.contactRequest(op.Contact)
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
+		call = func() error { return RemoveSpaceMember(ctx, req) }
 	case "archiveContact":
-		call = func() error { return ArchiveContact(ctx, w.contactRequest(op.Contact)) }
+		req := w.contactRequest(op.Contact)
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
+		call = func() error { return ArchiveContact(ctx, req) }
 	case "setStatus":
 		req := dto4contactus.SetContactsStatusRequest{ContactsRequest: dto4contactus.ContactsRequest{SpaceRequest: w.spaceRequest(), ContactIDs: op.Contacts}, Status: op.Status}
+		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
 		call = func() error { return SetContactsStatus(ctx, req) }
 	case "deleteContact":
-		call = func() error { return DeleteContact(ctx, w.contactRequest(op.Contact)) }
+		req := w.contactRequest(op.Contact)
+		decode = func() (string, error) { return routeDecode(http.MethodDelete, &req) }
+		call = func() error { return DeleteContact(ctx, req) }
 	default:
 		w.t.Fatalf("harness: unknown op %q", op.Op)
 	}
@@ -891,8 +934,9 @@ func (w *membershipWorld) runOp(op mOp) (step goStep) {
 				step.err = fmt.Sprint(r)
 			}
 		}()
-		if routeRequest != nil {
-			if err = routeRequest.Validate(); err != nil {
+		if decode != nil {
+			if step.class, err = decode(); err != nil {
+				step.err = err.Error()
 				return
 			}
 		}
@@ -938,9 +982,12 @@ func stateWithNotices(s mState, notices []mNotice) mState {
 // that is not an executable file -> FAIL, never skip.
 func requireMembershipSuite(t *testing.T) string {
 	t.Helper()
-	path := os.Getenv("CONTACTUS_MEMBERSHIP_ORACLE")
-	if path == "" {
+	path, set := os.LookupEnv("CONTACTUS_MEMBERSHIP_ORACLE")
+	if !set {
 		t.Skip("CONTACTUS_MEMBERSHIP_ORACLE is not set: the space-membership conformance suite does not run (see formal/README.md)")
+	}
+	if path == "" {
+		t.Fatal("INCONCLUSIVE: CONTACTUS_MEMBERSHIP_ORACLE is set but empty; unset it to skip the suite, or point it at the membership-oracle binary")
 	}
 	info, err := os.Stat(path)
 	if err != nil {

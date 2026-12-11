@@ -203,12 +203,6 @@ func attributeViolation(pre, post mState, op mOp, v violation) string {
 			return "F11"
 		}
 	case "no-self-elevation":
-		if op.Op == "ensureMember" && op.By == "self_join" {
-			gained := v.detail[strings.LastIndex(v.detail, " ")+1:]
-			if slices.Contains(pre.Docs[op.Contact].Roles, gained) || slices.Contains(pre.Briefs[op.Contact].Roles, gained) {
-				return "F13" // the joined contact already carried the role
-			}
-		}
 		for id, b := range post.Briefs {
 			if strOrEmpty(b.UserID) != op.Caller {
 				continue
@@ -247,7 +241,11 @@ func recreatedBriefFor(pre, post mState, op mOp, user string) string {
 	return ""
 }
 
-func checkProperties(w *membershipWorld, pre mState, preSnap map[string]string, op mOp, g goStep, post mState) (out []violation) {
+// checkProperties checks one step. With ambiguous set (the step's outcome can
+// depend on Go's lookup of a double-bound user, see ambiguousLookup),
+// no-self-elevation is not checked: which of the caller's briefs Go read is
+// unknown.
+func checkProperties(w *membershipWorld, pre mState, preSnap map[string]string, op mOp, g goStep, post mState, ambiguous bool) (out []violation) {
 	if len(post.SpaceUsers) == 0 {
 		out = append(out, violation{"never-empty-space", "spaceUsers is empty"})
 	}
@@ -260,7 +258,7 @@ func checkProperties(w *membershipWorld, pre mState, preSnap map[string]string, 
 			out = append(out, violation{fmt.Sprintf("projections-consistent/%d", item), s})
 		}
 	}
-	if g.class == classOK && (op.Op != "ensureMember" || !op.Owner) {
+	if g.class == classOK && (op.Op != "ensureMember" || !op.Owner) && !ambiguous {
 		was, now := authorityHeldBy(pre, op.Caller), authorityHeldBy(post, op.Caller)
 		for _, r := range now {
 			if !slices.Contains(was, r) {
@@ -289,9 +287,9 @@ func TestMembershipProperty(t *testing.T) {
 	rng := rand.New(rand.NewPCG(seed^0x5bd1e995, seed))
 
 	checked := map[string]int{}
+	skipped := map[string]int{} // steps whose outcome can depend on an ambiguous lookup
 	attributed := map[string]int{}
 	examples := map[string]string{}
-	excluded := map[string]int{}
 	var failures []string
 	steps, repeats := 0, 0
 	for i := range cases {
@@ -302,10 +300,6 @@ func TestMembershipProperty(t *testing.T) {
 		n := 1 + rng.IntN(10)
 		for range n {
 			pre := w.project()
-			if reason := doubleBoundUser(pre); reason != "" {
-				excluded[reason]++
-				break
-			}
 			op := gen.next(pre)
 			run := func(op mOp, pre mState) (goStep, mState) {
 				preSnap := w.rawSnapshot()
@@ -313,10 +307,15 @@ func TestMembershipProperty(t *testing.T) {
 				post := stateWithNotices(w.project(), g.notices)
 				ops = append(ops, op)
 				steps++
+				ambiguous := ambiguousLookup(pre, op) != ""
 				for _, p := range []string{"never-empty-space", "projections-consistent", "no-self-elevation", "refused-op-writes-nothing"} {
+					if p == "no-self-elevation" && ambiguous {
+						skipped[p]++
+						continue
+					}
 					checked[p]++
 				}
-				for _, v := range checkProperties(w, pre, preSnap, op, g, post) {
+				for _, v := range checkProperties(w, pre, preSnap, op, g, post, ambiguous) {
 					var parts []string
 					for _, o := range ops {
 						parts = append(parts, o.String())
@@ -339,29 +338,39 @@ func TestMembershipProperty(t *testing.T) {
 				return g, post
 			}
 			g, post := run(op, pre)
-			if op.Op == "removeMember" && g.class != classPanic {
+			if op.Op == "removeMember" && g.class != classPanic && ambiguousLookup(pre, op) != "" {
+				skipped["repeated-remove"]++
+			} else if op.Op == "removeMember" && g.class != classPanic {
 				// repeated-remove: the same call again, at once.
 				repeats++
 				checked["repeated-remove"]++
-				from := len(w.queue.tasks)
+				preSnap := w.rawSnapshot()
 				g2 := w.runOp(op)
 				again := stateWithNotices(w.project(), g2.notices)
 				ops = append(ops, op)
 				steps++
+				var problems []string
 				switch g2.class {
 				case classOK:
 					if d := diffStates(stateWithNotices(post, nil), again); len(d) > 0 {
-						msg := fmt.Sprintf("repeated-remove: the repeat of %s was allowed and changed %s", op, strings.Join(d, "; "))
-						failures = append(failures, msg)
-						t.Error(msg)
-					}
-					if n := w.committedNotices(from); len(n) > 0 {
-						msg := fmt.Sprintf("repeated-remove: the repeat of %s notified %v", op, n)
-						failures = append(failures, msg)
-						t.Error(msg)
+						problems = append(problems, "was allowed and changed "+strings.Join(d, "; "))
 					}
 				case classPanic, classOther:
-					msg := fmt.Sprintf("repeated-remove: the repeat of %s failed with %s: %s", op, g2.class, g2.err)
+					problems = append(problems, fmt.Sprintf("failed with %s: %s", g2.class, g2.err))
+				}
+				// Allowed or refused, the repeat is a no-op: no committed
+				// write, every stored record byte-identical, no notice.
+				if len(g2.committed) > 0 {
+					problems = append(problems, "committed writes: "+strings.Join(g2.committed, ", "))
+				}
+				if d := diffSnapshots(preSnap, w.rawSnapshot()); len(d) > 0 {
+					problems = append(problems, "records changed: "+strings.Join(d, ", "))
+				}
+				if len(g2.notices) > 0 {
+					problems = append(problems, fmt.Sprintf("notified %v", g2.notices))
+				}
+				for _, p := range problems {
+					msg := fmt.Sprintf("repeated-remove: the repeat of %s %s", op, p)
 					failures = append(failures, msg)
 					t.Error(msg)
 				}
@@ -369,8 +378,8 @@ func TestMembershipProperty(t *testing.T) {
 		}
 		w.close()
 	}
-	t.Logf("properties: %d sequences, %d steps (%d repeated removes); checks %v; attributed violations %v; unattributed %d; excluded %v",
-		cases, steps, repeats, checked, attributed, len(failures), excluded)
+	t.Logf("properties: %d sequences, %d steps (%d repeated removes); checks %v; attributed violations %v; unattributed %d; not checked (ambiguous lookup) %v",
+		cases, steps, repeats, checked, attributed, len(failures), skipped)
 	recordMembershipEvidence(t, "properties", map[string]any{
 		"outcome":                outcomeOf(len(failures) > 0),
 		"generator":              "seeded random op sequences over the fixture's users and contacts (membershipOpGenerator), production only",
@@ -378,9 +387,10 @@ func TestMembershipProperty(t *testing.T) {
 		"sequences":              cases,
 		"steps":                  steps,
 		"checks":                 checked,
+		"notCheckedAmbiguous":    skipped,
+		"exclusionRule":          "no-self-elevation and repeated-remove are not checked on a step whose outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); every other property is",
 		"attributedViolations":   attributed,
 		"unattributedViolations": failures,
-		"excludedSequences":      excluded,
 		"claimedProjectionItems": []int{1, 2, 4, 6},
 		"attributedOnlyItems":    map[string]string{"3": "F4, M3", "5": "F11"},
 	})

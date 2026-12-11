@@ -38,13 +38,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Cache the Lean toolchain and the oracle build
+      # Only the toolchain is cached, keyed on everything that selects it; the
+      # model itself is always rebuilt from source.
+      - name: Cache the Lean toolchain
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.elan
-            formal/.lake
-          key: lean-${{ runner.os }}-elan-${{ env.ELAN_VERSION }}-${{ hashFiles('formal/lean-toolchain', 'formal/lake-manifest.json') }}
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ env.ELAN_SHA256 }}-${{ hashFiles('formal/lean-toolchain') }}
 
       - name: Install elan ${{ env.ELAN_VERSION }} (checksum-verified)
         run: |
@@ -58,13 +58,19 @@ jobs:
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Build membership-oracle (toolchain from formal/lean-toolchain)
+      - name: Build the model with its #guard examples, and membership-oracle
         working-directory: formal
         run: |
           set -euo pipefail
           toolchain="$(cat lean-toolchain)"
           # A cache hit restores ~/.elan with the toolchain already present.
-          elan toolchain list | grep -qF "$toolchain" || elan toolchain install "$toolchain"
+          if ! elan toolchain list | grep -qF "$toolchain"; then
+            elan toolchain install "$toolchain"
+          fi
+          # The library target imports SpaceMembership/Examples.lean: a false
+          # #guard (an AC the model fails) fails this step. The oracle does
+          # not import the examples, so it is built as a second target.
+          lake build
           lake build membership-oracle
           test -x .lake/build/bin/membership-oracle
 
