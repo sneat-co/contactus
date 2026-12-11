@@ -109,9 +109,10 @@ export class ContactsPageComponent
       },
     });
     // One contacts watch per space: switchMap ends the previous space's watch
-    // when the space changes. (takeUntilSpaceIdChanged() is not used here:
-    // spaceIDChanged$ replays the current ID, which ended the new watch at
-    // once and left the page empty.)
+    // when the space changes, clears the old space's contacts first, and a
+    // failed watch does not stop the next space's. It is correct with any
+    // @sneat/space-components version, including those before the
+    // spaceIDChanged$ replay fix (sneat-libs#226).
     this.spaceIDChanged$
       .pipe(
         // Another space's contacts must not show while this one's load.

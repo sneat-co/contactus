@@ -1,15 +1,12 @@
 import { inject } from '@angular/core';
-import {
-  ContactService,
-  ContactusSpaceService,
-} from '../services';
+import { ContactService, ContactusSpaceService } from '../services';
 import {
   IContactBrief,
   IContactDbo,
   IContactContext,
 } from '@sneat/extension-contactus-contract';
 import { SpaceItemPageBaseComponent } from '@sneat/space-components';
-import { Observable, takeUntil, throwError } from 'rxjs';
+import { Observable, throwError } from 'rxjs';
 
 export abstract class ContactBasePage extends SpaceItemPageBaseComponent<
   IContactBrief,
@@ -58,7 +55,12 @@ export abstract class ContactBasePage extends SpaceItemPageBaseComponent<
     if (this.space?.id) {
       this.contactusSpaceService
         .watchContactBriefs(this.space.id)
-        .pipe(this.takeUntilDestroyed(), takeUntil(this.spaceIDChanged$))
+        .pipe(
+          this.takeUntilDestroyed(),
+          // Not takeUntil(spaceIDChanged$): its replay of the current space ID
+          // ended this watch at once (sneat-libs#226).
+          this.takeUntilSpaceIdChanged(),
+        )
         .subscribe({
           next: (contacts) => {
             console.log(
