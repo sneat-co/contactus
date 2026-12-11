@@ -40,11 +40,11 @@
             <ion-label>Add member</ion-label>
           </ion-button>
         </ion-col>
-        <ion-col size="1" style="text-align: center">
-          <p>or</p>
-        </ion-col>
         <!-- Self-add joins a family on sneat.app; other spaces have no such page. -->
         @if (!$isSubmitting() && $spaceRef().type === "family") {
+          <ion-col size="1" style="text-align: center">
+            <p>or</p>
+          </ion-col>
           <ion-col size="6">
             <img
               style="float: left"
