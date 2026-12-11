@@ -297,12 +297,19 @@ func TestMembershipFix_RevokeWriteFailure(t *testing.T) {
 // The F9, F10 and F13 fixes keep that working: the contact confers no
 // authority at the first join, and a re-join of the caller's own contact is
 // exempt from the F13 check even once it carries an authority role.
+//
+// SSO creates the contact as the joining user. A user who is not yet a Space
+// user is refused at check 0 (CreateSpaceItem's space access), before and
+// after these fixes, so the test creates it as a Space user; how production
+// admits a first-time SSO user's create is outside this repository.
 func TestMembershipFix_SSOSignInFlowKeepsWorking(t *testing.T) {
 	w := runFixOps(t, fx())
 	w.noteContact("cSSO")
 	p := newPerson("cSSO", "D", nil)
 	req := dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), ContactID: "cSSO", Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}
-	_, err := CreateContact(userCtx(w.ctx, "A"), true, req)
+	_, err := CreateContact(userCtx(w.ctx, "D"), true, req)
+	require.Equal(t, classUnauthorized, classifyMembershipError(err), "%v", err)
+	_, err = CreateContact(userCtx(w.ctx, "A"), true, req)
 	require.NoError(t, err)
 	join := mop("D", "ensureMember").on("cSSO").withUser("D").by("self_join")
 	for i := range 2 { // first sign-in, then a later one
