@@ -2,6 +2,7 @@ package contactusext
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
@@ -146,10 +147,22 @@ func (s *spaceContactsSession) NewMemberContact(contactID string) facade4invitus
 	return memberContact{entry: dal4contactus.NewContactEntry(s.params.Space.ID, contactID)}
 }
 
+// LoadMemberContact loads the contact a personal invite is addressed to (the
+// claim target; Invitus loads no other contact through it). It refuses a
+// contact whose document is bound to a user its Space brief does not name:
+// Invitus checks only the brief before a claim rebinds the contact, so such
+// drift would end the document user's membership without Contactus's
+// member-removal hook seeing it.
 func (s *spaceContactsSession) LoadMemberContact(ctx context.Context, getter dal.ReadSession, contactID string) (facade4invitus.MemberContact, error) {
 	entry := dal4contactus.NewContactEntry(s.params.Space.ID, contactID)
 	if err := getter.Get(ctx, entry.Record); err != nil {
 		return memberContact{entry: entry}, err
+	}
+	if userID := entry.Data.UserID; userID != "" {
+		if brief := s.params.SpaceModuleEntry.Data.Contacts[contactID]; brief == nil || brief.UserID != userID {
+			return memberContact{entry: entry}, fmt.Errorf(
+				"%w: the invited contact's document is bound to a user its space brief does not name", facade.ErrForbidden)
+		}
 	}
 	return memberContact{entry: entry}, nil
 }

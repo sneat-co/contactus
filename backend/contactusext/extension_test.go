@@ -12,7 +12,7 @@ func TestModule(t *testing.T) {
 	extension.AssertExtension(t, m, extension.Expected{
 		ExtID:         const4contactus.ExtensionID,
 		HandlersCount: 10,
-		DelayersCount: 1,
+		DelayersCount: 2,
 	})
 
 	if item := contactDboFactory.NewItemDbo(); item == nil {

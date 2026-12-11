@@ -31,6 +31,10 @@ func archiveContactTxWorker(
 	if err = validateContactArchive(params); err != nil {
 		return err
 	}
+	// Evidence for the member-removal hook, read before any write.
+	if err = params.ReadMembershipEvidence(ctx, tx); err != nil {
+		return err
+	}
 	// The contact-record write is deliberately left QUEUED rather than issued
 	// here. dal4contactus.RunContactWorker calls applyContactUpdates on
 	// params.ContactUpdates after EVERY worker returns, so issuing
@@ -72,14 +76,16 @@ func archiveContactTxWorker(
 //   - A caller with no brief in this space resolves to a nil callerBrief, which
 //     canManageMembership rejects. The gate fails closed.
 //
-// SELF-ARCHIVE IS ALLOWED (targetIsCaller). A member dropping their OWN
+// SELF-ARCHIVE IS ALLOWED (every user the contact binds is the caller). A
+// member dropping their OWN
 // membership label is the one legitimate self-service use of this endpoint; it
 // can only reduce the caller's own standing, and it matches the targetIsCaller
-// exemption validateContactRoleWrite already grants for the same reason. Note
+// exemption validateContactRoleWrite grants for the same reason, narrowed to
+// refuse a contact whose document and brief name different users. Note
 // the caveat that makes this safe rather than generous: archiving does NOT
 // touch space.Data.UserIDs, so it is not "leave the space" -- access is
-// unchanged either way. Both paths resolve the caller through the single
-// callerAuthorityOverContact helper, so the two gates cannot drift apart.
+// unchanged either way. Archive and remove share authorizeMembershipChange,
+// so the two gates cannot drift apart.
 func validateContactArchive(params *dal4contactus.ContactWorkerParams) error {
 	return authorizeMembershipChange(params)
 }

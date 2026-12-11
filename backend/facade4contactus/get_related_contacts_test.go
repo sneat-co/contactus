@@ -82,3 +82,48 @@ func TestGetRelatedContacts(t *testing.T) {
 		require.Len(t, related, 1)
 	})
 }
+
+// keyedRelatedTx fills each read contact's related briefs from a map by ID.
+type keyedRelatedTx struct {
+	dal.ReadTransaction
+	related map[string][]string // contact ID -> child IDs
+	reads   []string
+}
+
+func (m *keyedRelatedTx) GetMulti(_ context.Context, records []record.Record) error {
+	for _, r := range records {
+		id := r.Key().ID.(string)
+		m.reads = append(m.reads, id)
+		data := r.Data().(*dbo4contactus.ContactDbo)
+		data.Contacts = map[string]*briefs4contactus.ContactBrief{}
+		for _, childID := range m.related[id] {
+			brief := &briefs4contactus.ContactBrief{}
+			brief.RelatedAs = RelatedAsChild
+			data.Contacts[childID] = brief
+		}
+	}
+	return nil
+}
+
+// Every sibling is kept, a shared descendant is read once, and a cycle back
+// to the starting contact ends the traversal.
+func TestGetRelatedContacts_SiblingsSharedDescendantAndCycle(t *testing.T) {
+	parent := dal4contactus.NewContactEntry(testSpaceID, "parent")
+	parent.Data.Contacts = map[string]*briefs4contactus.ContactBrief{}
+	for _, id := range []string{"a", "b"} {
+		brief := &briefs4contactus.ContactBrief{}
+		brief.RelatedAs = RelatedAsChild
+		parent.Data.Contacts[id] = brief
+	}
+	tx := &keyedRelatedTx{related: map[string][]string{"a": {"shared", "parent"}, "b": {"shared"}, "shared": {"a"}}}
+
+	related, err := GetRelatedContacts(context.Background(), tx, testSpaceID, RelatedAsChild, 0, -1, []dal4contactus.ContactEntry{parent})
+
+	require.NoError(t, err)
+	var ids []string
+	for _, c := range related {
+		ids = append(ids, c.ID)
+	}
+	require.ElementsMatch(t, []string{"a", "b", "shared"}, ids)
+	require.ElementsMatch(t, []string{"a", "b", "shared"}, tx.reads)
+}

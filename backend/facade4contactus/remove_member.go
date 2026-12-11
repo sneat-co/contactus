@@ -62,6 +62,14 @@ func removeSpaceMemberTx(
 		return err
 	}
 
+	// The user records of everyone the contact binds as a member (its document
+	// and its brief), read before the brief is removed and before any write, so
+	// the hook can tell a holder who still belongs through their own contact
+	// from one who departs.
+	if err = params.ReadMembershipEvidence(ctx, tx); err != nil {
+		return err
+	}
+
 	if params.Contact.Record.Exists() {
 		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
 	}
@@ -71,13 +79,16 @@ func removeSpaceMemberTx(
 		params.MembershipChanged = true
 	}
 
-	removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount)
+	if removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount) {
+		params.AddUserWhoLostAccess(memberUserID)
+	}
 
 	if memberUserID != "" {
 		memberUser := dbo4userus.NewUserEntry(memberUserID)
 		if err = dal4userus.GetUser(ctx, tx, memberUser); err != nil {
 			return
 		}
+		params.NoteUserRecord(memberUserID, memberUser.Data)
 
 		userUpdates := updateUserRecordOnSpaceMemberRemoved(memberUser.Data, request.SpaceID)
 		if err = txUpdate(ctx, tx, memberUser.Record.Key(), userUpdates); err != nil {
@@ -193,12 +204,15 @@ func updateUserRecordOnSpaceMemberRemoved(user *dbo4userus.UserDbo, spaceID core
 	return updates
 }
 
+// removeMemberFromSpaceRecord drops contactUserID from the Space's userIDs and
+// reports whether it was there to drop.
 func removeMemberFromSpaceRecord(
 	params *dal4spaceus.SpaceWorkerParams,
 	contactUserID string,
 	membersCount int,
-) {
+) (removed bool) {
 	if contactUserID != "" && slices.Contains(params.Space.Data.UserIDs, contactUserID) {
+		removed = true
 		params.Space.Data.UserIDs = slice.RemoveInPlaceByValue(params.Space.Data.UserIDs, contactUserID)
 		params.SpaceUpdates = append(params.SpaceUpdates, update.ByFieldName("userIDs", params.Space.Data.UserIDs))
 		// dal4spaceus.applySpaceUpdates has the same "marked as changed" guard
@@ -218,6 +232,7 @@ func removeMemberFromSpaceRecord(
 	//if params.SpaceID.Data.NumberOf[dbo4spaceus.NumberOfMembersFieldName] != membersCount {
 	//	params.SpaceUpdates = append(params.SpaceUpdates, params.SpaceID.Data.SetNumberOf(dbo4spaceus.NumberOfMembersFieldName, membersCount))
 	//}
+	return removed
 }
 
 func removeContactBrief(

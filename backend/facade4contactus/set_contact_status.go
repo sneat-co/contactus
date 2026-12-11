@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -118,6 +119,10 @@ func applyContactsStatusChange(
 	}
 	contactKeys := make([]*record.Key, 0, len(cascade))
 	changedContacts := make([]statusChangedContact, 0, len(cascade))
+	// The briefs as they were before this change: the brief-sync below removes
+	// some, and a removed member brief is a departure the hook must see.
+	briefsBefore := maps.Clone(params.SpaceModuleEntry.Data.Contacts)
+	var holders []string
 	for _, contactToUpdate := range cascade {
 		// A status repair cannot re-enable a reserved role, including when
 		// the directory projection disappeared during an earlier archive.
@@ -126,7 +131,17 @@ func applyContactsStatusChange(
 				return err
 			}
 		}
-		if contactToUpdate.Data.Status != status {
+		briefBefore := briefsBefore[contactToUpdate.ID]
+		// A member brief removed by the brief-sync below ends a membership
+		// even when the document already has the status.
+		endsBriefMembership := status != dbmodels.StatusActive && briefBindsMember(briefBefore)
+		if contactToUpdate.Data.Status != status || endsBriefMembership {
+			if status != dbmodels.StatusActive {
+				if err = authorizeMembershipEnd(params, contactToUpdate, briefBefore); err != nil {
+					return err
+				}
+				holders = append(holders, dal4contactus.MembershipHolders(contactToUpdate.Data.ContactBase, briefBefore)...)
+			}
 			changedContacts = append(changedContacts, statusChangedContact{
 				contact: contactToUpdate,
 				before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
@@ -138,26 +153,6 @@ func applyContactsStatusChange(
 			}
 		}
 	}
-	if len(contactKeys) > 0 {
-		epochs := new(briefs4contactus.ContactBase)
-		epochs.RotateAuthorityGenerations()
-		if err = tx.UpdateMulti(ctx, contactKeys, []update.Update{
-			update.ByFieldName("status", status),
-			update.ByFieldName("membershipGeneration", epochs.MembershipGeneration),
-			update.ByFieldName("bindingGeneration", epochs.BindingGeneration),
-		}); err != nil {
-			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
-		}
-		for _, changed := range changedContacts {
-			changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
-			changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-			transitionKind := contract4contactus.ClassifyContactAuthorityTransition(&changed.before, dal4contactus.NewContactAuthorityState(changed.contact.Data.ContactBase))
-			if err = dal4contactus.InsertContactAuthorityEvent(ctx, tx, params.Space.ID, changed.contact.ID, changed.contact.Data.ContactBase, params.Started, transitionKind); err != nil {
-				return err
-			}
-		}
-	}
-
 	// Keep the space contacts brief in sync with the new status. AddSpaceModuleUpdates
 	// records each update and marks the module record as changed so that
 	// applySpaceModuleUpdates persists it (insert/update/delete-field) after the worker.
@@ -181,5 +176,30 @@ func applyContactsStatusChange(
 			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
 		}
 	}
+
+	if len(contactKeys) > 0 {
+		// Evidence for the member-removal hook, read before the first write.
+		var userContacts dal4contactus.UserSpaceContacts
+		if userContacts, err = dal4contactus.ReadUserSpaceContacts(ctx, tx, params.Space.ID, holders...); err != nil {
+			return err
+		}
+		epochs := new(briefs4contactus.ContactBase)
+		epochs.RotateAuthorityGenerations()
+		if err = tx.UpdateMulti(ctx, contactKeys, []update.Update{
+			update.ByFieldName("status", status),
+			update.ByFieldName("membershipGeneration", epochs.MembershipGeneration),
+			update.ByFieldName("bindingGeneration", epochs.BindingGeneration),
+		}); err != nil {
+			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
+		}
+		for _, changed := range changedContacts {
+			changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
+			changed.contact.Data.BindingGeneration = epochs.BindingGeneration
+			if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, userContacts, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started); err != nil {
+				return err
+			}
+		}
+	}
+
 	return nil
 }

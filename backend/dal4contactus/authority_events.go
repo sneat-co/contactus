@@ -294,13 +294,21 @@ func NewContactAuthorityState(base briefs4contactus.ContactBase) contract4contac
 // optional transition kind is producer-declared provenance; omitting it keeps
 // legacy/unspecified callers explicitly unknown rather than silently native.
 func InsertContactAuthorityEvent(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, base briefs4contactus.ContactBase, at time.Time, transitionKind ...contract4contactus.ContactAuthorityTransitionKind) error {
+	_, err := insertContactAuthorityEvent(ctx, tx, spaceID, contactID, base, at, transitionKind...)
+	return err
+}
+
+func insertContactAuthorityEvent(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, base briefs4contactus.ContactBase, at time.Time, transitionKind ...contract4contactus.ContactAuthorityTransitionKind) (eventID string, err error) {
 	event := contract4contactus.ContactAuthorityEvent{V: 1, SpaceID: string(spaceID), ContactID: contactID, UserID: base.UserID, MembershipGeneration: base.MembershipGeneration, BindingGeneration: base.BindingGeneration, Status: string(base.Status), Member: slices.Contains(base.Roles, const4contactus.SpaceMemberRoleMember), ObservedAt: at.UTC()}
 	if len(transitionKind) > 0 {
 		event.TransitionKind = transitionKind[0]
 	}
 	eventRecord, err := contractdal.NewAuthorityEventRecord(event)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return tx.Insert(ctx, eventRecord)
+	if err = tx.Insert(ctx, eventRecord); err != nil {
+		return "", err
+	}
+	return event.ID(), nil
 }

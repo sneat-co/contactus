@@ -251,6 +251,12 @@ func CreateContactTx(
 		}
 	} else {
 		contactID = request.ContactID
+		// A fixed ID must not replace a brief that binds a member: that would
+		// end the membership without its gate, its evidence or the
+		// member-removal hook.
+		if briefBindsMember(params.SpaceModuleEntry.Data.Contacts[contactID]) {
+			return contact, fmt.Errorf("%w: contact %q already has a brief that binds a member", facade.ErrBadRequest, contactID)
+		}
 	}
 	if contactDbo.CountryID == "" && params.Space.Data.CountryID != "" && params.Space.Data.Type == coretypes.SpaceTypeFamily {
 		contactDbo.CountryID = params.Space.Data.CountryID

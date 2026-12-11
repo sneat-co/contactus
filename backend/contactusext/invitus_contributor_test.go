@@ -259,8 +259,11 @@ func TestSpaceContactsSession_Methods(t *testing.T) {
 	contactA.Data.CreatedBy = invitusUserID
 	contactA.Data.IncreaseVersion(time.Now(), invitusUserID)
 	require.NoError(t, contactA.Data.Validate())
+	contactB := dal4contactus.NewContactEntry(invitusSpaceID, "B")
+	*contactB.Data = *contactA.Data
+	contactB.Data.UserID = "bound_user"
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return tx.Insert(ctx, contactA.Record)
+		return tx.InsertMulti(ctx, []record.Record{contactA.Record, contactB.Record})
 	}))
 
 	access := invitusContactusAccess{}
@@ -290,6 +293,18 @@ func TestSpaceContactsSession_Methods(t *testing.T) {
 
 		_, err = session.LoadMemberContact(ctx, tx, "non_existent")
 		require.Error(t, err)
+
+		// B's document is bound to a user: loadable only while its brief
+		// names the same user.
+		_, err = session.LoadMemberContact(ctx, tx, "B")
+		require.ErrorIs(t, err, facade.ErrForbidden, "no brief")
+		session.Contacts()["B"] = &briefs4contactus.ContactBrief{UserID: "another_user"}
+		_, err = session.LoadMemberContact(ctx, tx, "B")
+		require.ErrorIs(t, err, facade.ErrForbidden, "the brief names someone else")
+		session.Contacts()["B"].UserID = "bound_user"
+		loaded, err = session.LoadMemberContact(ctx, tx, "B")
+		require.NoError(t, err)
+		require.Equal(t, "B", loaded.ID())
 
 		return nil
 	})

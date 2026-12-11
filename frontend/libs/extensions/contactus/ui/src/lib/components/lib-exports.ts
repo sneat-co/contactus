@@ -16,6 +16,7 @@ export * from './contacts-by-type';
 export * from './contacts-checklist';
 export * from './contacts-component.commands';
 export * from './contacts-component/contacts.component';
+export * from './contacts-component/contacts-role-tabs';
 export * from './contacts-list';
 export * from './contacts-selector/lib-exports';
 export * from './contactus-module.base.component';
