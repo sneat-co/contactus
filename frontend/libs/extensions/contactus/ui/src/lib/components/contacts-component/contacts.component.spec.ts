@@ -8,6 +8,10 @@ import { CONTACT_NAV_SERVICE } from '@sneat/extension-contactus-contract';
 
 import { Subject } from 'rxjs';
 import { ContactsComponent } from './contacts.component';
+import {
+  provideContactsRoleTabs,
+  workContactsRoleTabs,
+} from './contacts-role-tabs';
 
 describe('ContactsComponent', () => {
   let component: ContactsComponent;
@@ -234,5 +238,73 @@ describe('ContactsComponent', () => {
         expect.objectContaining({ id: 'a', isChecked: false }),
       ]);
     });
+  });
+
+  describe('role tabs (CONTACTS_ROLE_TABS)', () => {
+    const tabIDs = () => (c().$roles() as { id: string }[]).map((r) => r.id);
+
+    it('keeps the logistics tabs for a company space by default', () => {
+      withContacts([], { id: 's1', type: 'company' });
+      expect(tabIDs()).toEqual([
+        '',
+        'freight_agent',
+        'buyer',
+        'dispatcher',
+        'trucker',
+        'shipping_line',
+      ]);
+    });
+
+    it('shows no tabs for family or team spaces by default', () => {
+      withContacts([], { id: 's1', type: 'family' });
+      expect(tabIDs()).toEqual([]);
+      withContacts([], { id: 's2', type: 'team' });
+      expect(tabIDs()).toEqual([]);
+    });
+  });
+});
+
+describe('ContactsComponent with work role tabs', () => {
+  it('shows work roles for a company space and none for a team', async () => {
+    await TestBed.configureTestingModule({
+      imports: [ContactsComponent, NoopAnimationsModule],
+      providers: [
+        { provide: ClassName, useValue: 'ContactsComponent' },
+        {
+          provide: ErrorLogger,
+          useValue: {
+            logError: vi.fn(),
+            logErrorHandler: vi.fn(() => vi.fn()),
+          },
+        },
+        { provide: SpaceNavService, useValue: {} },
+        { provide: CONTACT_NAV_SERVICE, useValue: {} },
+        provideContactsRoleTabs(workContactsRoleTabs),
+      ],
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+    })
+      .overrideComponent(ContactsComponent, {
+        set: { imports: [], template: '' },
+      })
+      .compileComponents();
+    const fixture = TestBed.createComponent(ContactsComponent);
+    const roles = () =>
+      (
+        fixture.componentInstance as unknown as {
+          $roles(): { id: string; title: string }[];
+        }
+      ).$roles();
+    fixture.componentRef.setInput('$allContacts', []);
+    fixture.componentRef.setInput('$space', { id: 's1', type: 'company' });
+    fixture.detectChanges();
+    expect(roles().map((r) => r.title)).toEqual([
+      'All',
+      'Employees',
+      'Clients',
+      'Suppliers',
+    ]);
+    fixture.componentRef.setInput('$space', { id: 's2', type: 'team' });
+    fixture.detectChanges();
+    expect(roles()).toEqual([]);
   });
 });
