@@ -71,6 +71,9 @@ func deleteContactTxWorker(
 		if candidate.Data.Status == dbmodels.StatusDeleted {
 			continue
 		}
+		if err = authorizeMembershipEnd(params, candidate); err != nil {
+			return err
+		}
 		changedContacts = append(changedContacts, deletedContactChange{
 			contact: candidate,
 			before:  dal4contactus.NewContactAuthorityState(candidate.Data.ContactBase),

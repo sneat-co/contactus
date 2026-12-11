@@ -15,6 +15,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // EnsureSpaceMember idempotently promotes an existing contact to a generic
@@ -235,6 +236,27 @@ func errSpaceMembershipManagementRequired() error {
 func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error {
 	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
 	if targetIsCaller || canManageMembership(callerBrief) {
+		return nil
+	}
+	return errSpaceMembershipManagementRequired()
+}
+
+// authorizeMembershipEnd gates the bulk writers (DeleteContact,
+// SetContactsStatus) when they end a user's active membership through a
+// contact, by the same rule authorizeMembershipChange applies to
+// RemoveSpaceMember and ArchiveContact: the member themself, or a caller who
+// can manage membership. Without it, any member of a Space could delete or
+// archive another member's contact -- the payer's included -- and so trigger
+// every extension's member-removal hook (seat release, payer-left
+// cancellation). A contact that is not an active, user-bound member passes.
+func authorizeMembershipEnd(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) error {
+	if contact.Data.UserID == "" || contact.Data.Status != dbmodels.StatusActive ||
+		!slices.Contains(contact.Data.Roles, const4contactus.SpaceMemberRoleMember) {
+		return nil
+	}
+	callerUserID := params.UserID()
+	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
+	if callerContactID == contact.ID || contact.Data.UserID == callerUserID || canManageMembership(callerBrief) {
 		return nil
 	}
 	return errSpaceMembershipManagementRequired()

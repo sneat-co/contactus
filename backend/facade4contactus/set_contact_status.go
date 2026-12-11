@@ -127,6 +127,11 @@ func applyContactsStatusChange(
 			}
 		}
 		if contactToUpdate.Data.Status != status {
+			if status != dbmodels.StatusActive {
+				if err = authorizeMembershipEnd(params, contactToUpdate); err != nil {
+					return err
+				}
+			}
 			changedContacts = append(changedContacts, statusChangedContact{
 				contact: contactToUpdate,
 				before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
