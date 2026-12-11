@@ -73,10 +73,18 @@ export class NewMemberFormComponent
   extends WithNewContactInput
   implements OnChanges
 {
-  public personRequirements: IPersonRequirements = {
+  // A signal, so $isContactReady and $canSubmit follow requirement changes
+  // under zoneless change detection.
+  private readonly $personRequirements = signal<IPersonRequirements>({
     ageGroup: { required: true },
     gender: { required: true },
-  };
+  });
+  public get personRequirements(): IPersonRequirements {
+    return this.$personRequirements();
+  }
+  public set personRequirements(value: IPersonRequirements) {
+    this.$personRequirements.set(value);
+  }
 
   private readonly navController = inject(NavController);
 

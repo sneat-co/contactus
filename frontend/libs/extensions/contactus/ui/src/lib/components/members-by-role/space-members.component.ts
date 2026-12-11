@@ -7,6 +7,7 @@ import {
 } from '@angular/core';
 import {
   addSpace,
+  contactTitle,
   IContactusSpaceDbo,
   MemberGroupTypeOther,
 } from '@sneat/extension-contactus-contract';
@@ -48,12 +49,11 @@ export class SpaceMembersComponent extends WithSpaceInput {
         ? undefined
         : zipMapBriefsWithIDs(dbo?.contacts)
             .filter((c) => c.brief?.roles?.includes('member'))
+            // By the name the list shows (a person's brief has names, no title).
             .sort((a, b) =>
-              (a.brief?.title || a.id).localeCompare(
-                b.brief?.title || b.id,
-                undefined,
-                { sensitivity: 'base' },
-              ),
+              contactTitle(a).localeCompare(contactTitle(b), undefined, {
+                sensitivity: 'base',
+              }),
             )
             .map(addSpace(space));
     return [

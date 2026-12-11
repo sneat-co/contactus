@@ -37,7 +37,7 @@ import {
 import { ContactusServicesModule, ContactusSpaceService } from '../../services';
 import { SpaceServiceModule } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
-import { EMPTY, map, Subject, switchMap } from 'rxjs';
+import { catchError, EMPTY, map, Subject, switchMap, tap } from 'rxjs';
 
 @Component({
   imports: [
@@ -114,11 +114,18 @@ export class ContactsPageComponent
     // once and left the page empty.)
     this.spaceIDChanged$
       .pipe(
+        // Another space's contacts must not show while this one's load.
+        tap(() => this.$allContacts.set(undefined)),
         switchMap((spaceID) =>
           spaceID
-            ? this.contactusSpaceService
-                .watchContactBriefs(spaceID)
-                .pipe(map((contacts) => ({ spaceID, contacts })))
+            ? this.contactusSpaceService.watchContactBriefs(spaceID).pipe(
+                map((contacts) => ({ spaceID, contacts })),
+                // A failed watch is reported; the next space still loads.
+                catchError((err) => {
+                  this.errorLogger.logError(err, 'Failed to load contacts');
+                  return EMPTY;
+                }),
+              )
             : EMPTY,
         ),
         this.takeUntilDestroyed(),

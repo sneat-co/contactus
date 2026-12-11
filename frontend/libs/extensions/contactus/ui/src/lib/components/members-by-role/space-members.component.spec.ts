@@ -56,6 +56,16 @@ describe('SpaceMembersComponent', () => {
     expect(groups[0].contacts?.[0].space).toEqual(space);
   });
 
+  it('sorts people by the name shown, as their briefs have names, no title', () => {
+    const { groups } = create({
+      contacts: {
+        m1: { type: 'person', names: { firstName: 'Zoe' }, roles: ['member'] },
+        m2: { type: 'person', names: { firstName: 'Adam' }, roles: ['member'] },
+      },
+    } as unknown as IContactusSpaceDbo);
+    expect(groups[0].contacts?.map((c) => c.id)).toEqual(['m2', 'm1']);
+  });
+
   it('shows an empty Members group for a space without a contactus record', () => {
     const { groups } = create(null);
     expect(groups[0].contacts).toEqual([]);

@@ -41,11 +41,15 @@
     @case ("person") {
       <!-- A personal invite only: "mass invite" links carried a PIN that
            only the browser knew, so the join page could never find them. -->
-      <sneat-new-member-form
-        [$space]="$space()"
-        [$contact]="$contact()"
-        (contactChange)="$contact.set($event)"
-      />
+      <!-- The form's steps depend on the space type (family or not), so it
+           waits for it. -->
+      @if ($spaceType()) {
+        <sneat-new-member-form
+          [$space]="$space()"
+          [$contact]="$contact()"
+          (contactChange)="$contact.set($event)"
+        />
+      }
     }
     @case ("animal") {
       <sneat-new-pet-form
