@@ -1,5 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
 
 import { ContactsPageComponent } from './contacts-page.component';
 import { provideContactusMocks } from '../../testing/test-utils';
@@ -97,5 +98,32 @@ describe('ContactsPageComponent', () => {
 
   it('$selectedContacts is undefined before contacts load', () => {
     expect(t().$selectedContacts()).toBeUndefined();
+  });
+
+  it('keeps watching the contacts of the space it shows', async () => {
+    const { mockContactusSpaceService } =
+      await import('../../testing/test-utils');
+    const contacts$ = new Subject<{ id: string; brief: object }[]>();
+    mockContactusSpaceService.watchContactBriefs.mockReturnValue(
+      contacts$ as never,
+    );
+    (
+      component as unknown as {
+        setSpaceContext(s: { id: string; type: string }): void;
+      }
+    ).setSpaceContext({ id: 's1', type: 'company' });
+    TestBed.tick();
+
+    expect(mockContactusSpaceService.watchContactBriefs).toHaveBeenCalledWith(
+      's1',
+    );
+    // A watch ended by the replayed space ID would ignore this emission.
+    contacts$.next([{ id: 'bob', brief: { title: 'Bob' } }]);
+    expect(
+      (component as unknown as { $allContacts(): { id: string }[] })
+        .$allContacts()
+        ?.map((c) => c.id),
+    ).toEqual(['bob']);
+    expect(contacts$.observed).toBe(true);
   });
 });
