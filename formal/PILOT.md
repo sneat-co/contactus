@@ -29,7 +29,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | requirements fix round 3: verify Gemini Neon review r3 (0 blockers, 2 majors, 3 minors); setRoles no-op edits, one rank rule, last-owner wording, signatures, finding references | local Claude Code subagent (claude-opus-5-5) | 1 | 3 | |
 | 2026-12-11 | 1 | model: executable Lean 4 model from the Feature text alone (no Go read); 26/27 ACs fully and 1 partly (M11) as 168 `#guard` checks under today's and non-default policies; `membership-oracle` JSON-lines protocol in `formal/README.md`; 11 model findings (M1-M11) | local Claude Code subagent (claude-opus-5-5) | 23 | 1 | |
 | 2026-12-11 | 1 | harness: merge `origin/main` (#204); differential test (26 ACs + 3 finding cases, seeded random sequences), property tests, CI job; 0 unexplained mismatches; 1 new finding (F13), M3 confirmed in production, 4 pre-#204 divergences verified fixed | local Claude Code subagent (claude-opus-5-5) | 35 | 0 | |
-| 2026-12-11 | 1 | harness fix round 1: Codex Sol review (3 blockers, 4 majors, 2 minors); F13 reclassified and pinned, per-step duplicate-binding exclusion, route decoder, both Lean targets in CI, evidence completeness, quickstart; F13 rule and the two new ACs against Feature `64b56ba` and model `7d6682e`; 1 new finding (F14) | local Claude Code subagent (claude-opus-5-5) | 35 | 1 | |
+| 2026-12-11 | 1 | harness fix round 1: Codex Sol review (3 blockers, 4 majors, 2 minors); F13 reclassified and pinned, per-step duplicate-binding exclusion, route decoder, both Lean targets in CI, evidence completeness, quickstart; F13 rule and the two new ACs against Feature `64b56ba` and model `7d6682e`; 1 new finding (F14) | local Claude Code subagent (claude-opus-5-5) | 40 | 1 | |
 
 ## Findings
 
@@ -65,7 +65,7 @@ Every finding below was found by reading code against the intent the Feature sta
 
 The harness author read the Go code. The model author did not. Code under test: `origin/main` after `sneat-co/contactus#204` (merged into `lean-pilot` as `65c3bcc`; the merge brought the cg-team-mvp membership changes: the member-removal hook, the membership gates on `DeleteContact` and `SetContactsStatus`, the stricter own-contact rule, and descendant briefs). Core-modules is still `v0.142.2`. While the PR was open, `main` moved twice more and was merged in: #208 (`sneat-go-core` v0.90.4, which holds the HTTP error classification used below; merge `b8483dd`, both suites rerun on the CI seed with identical counts) and #211 (frontend dependencies only).
 
-**The Feature's "Known divergences on origin/main" table and the expected-mismatch table in `formal/README.md` were written against `origin/main` before #204 (`2e2c862`).** Neither has been edited here. Running against current main gives:
+**The Feature's "Known divergences on origin/main" table and the expected-mismatch table in `formal/README.md` were written against `origin/main` before #204 (`2e2c862`).** The harness author did not edit them. In review round 1 their authors re-based both on `8048b08`: Feature `64b56ba`, README in `7d6682e`. Running against current main gives:
 
 | key | pre-#204 table | now, by test |
 |---|---|---|
@@ -98,9 +98,10 @@ The harness author read the Go code. The model author did not. Code under test: 
   - F3 and F11 compute the brief re-creation from the document.
   - F4 takes the model's revokeAccess post-state and restores the revoked users' access and records. When the model refused as emptying the Space, it uses a shadow with a phantom Space user.
 - **Domain exclusion, per step.** Go resolves a user's brief by ranging a map (`GetContactBriefByUserID`). It does this for the caller in role edits and membership checks, for the subject in `ensureMember` and `createContact`, and for user records. With two briefs binding one user, Go's answer for that user is non-deterministic, which is model finding M1 seen from the code side. Only F9 creates such states.
-  - Differential: a step is run but not compared when the caller or the op's user is double-bound, or when a contact the op touches (with its cascade) is bound to a double-bound user. The sequence goes on, and later steps are compared from Go's own pre-state. Each excluded step is counted.
-  - Properties: on such a step, no-self-elevation and repeated-remove are not checked. Every other property is checked on every step.
-  - (Before review round 1, a sequence stopped as soon as any user was double-bound.)
+  - Differential: a step is run but not compared when the caller or the op's user is double-bound, or when a contact the op touches (with its cascade) is bound to a double-bound user. Steps before it are compared, even while some user is double-bound. The excluded step still runs in Go, and the sequence ends after it. Each such stop is counted.
+  - Properties: on such a step, no-self-elevation and repeated-remove are not checked. The other properties are checked on it, and the sequence ends after it.
+  - Why the sequence ends: an intermediate version continued past the excluded step. Its counts then varied between runs (7396 or 7397 agree on the CI seed, locally and in CI). The excluded step's own outcome is not deterministic, and it fed the later pre-states and the generator's next choices; ending the sequence after it made the counts stable over repeated runs. A shrunk repro of a sequence containing such a step might not reproduce, which is why none is kept.
+  - (Before review round 1, a sequence stopped before its next op as soon as any user was double-bound, whether or not the op involved that user.)
 - **Gate.** `CONTACTUS_MEMBERSHIP_ORACLE` unset: both tests skip, so plain `go test ./...` and the 100% coverage job are unaffected (test files are not in the coverage profile). Set but empty, missing or not executable: FAIL. `MEMBERSHIP_CASES` must be positive. `MEMBERSHIP_SEED` defaults to the clock locally; CI fixes it (`20261211`, 1500 cases). With `MEMBERSHIP_EVIDENCE=<path>` the tests write conformance JSON. It records the method, the tested SHA (`git rev-parse HEAD`; on a `pull_request` run that is GitHub's merge commit, not the PR head), the reference model, the generator, the seed, counts, per-suite outcomes, listed-divergence counts kept apart from unexplained mismatches, and `result`. `result` is pass only when all three suites (`differential-acceptance`, `differential-random`, `properties`) are recorded and passed, so a run that aborts before a suite records says fail.
 - **Run it locally** (from the repository root):
 
@@ -125,17 +126,19 @@ Figures after review round 1. They were taken against the Feature at `64b56ba` a
     - `role-edit-ending-membership-gated`: C's edit on drifted `cB` is refused with no notice; B's and C's edits on drifted `cC` are allowed and notify (`x`, `S`, `cC`, C). All three must agree, and the notices are pinned as well.
   - F2, F5, F6 and the notices have no rule, so they must agree: a mismatch fails as unexplained.
   - The case "invalid input from outsider D" checks that invalid input outranks missing membership: the route validates the body before check 0.
-- **Random, CI seed 20261211, 1500 sequences:** 8281 compared steps.
-  - 7396 agree; 885 are listed divergences (F4 482, F13 171, F9 130, F11 90, F3 7, F10 5); **0 unexplained**.
-  - 65 steps were run but not compared (ambiguous lookup).
-  - Seeds 1, 2, 3, 11, 12, 13, 14 and 22 (2000 each, about 10.9k compared steps each) also gave 0 unexplained.
-  - Most F13 steps are refusals in both, with different classes. The Feature puts check 5a before check 7, so the model answers Forbidden. Go has no check 5a; it refuses later at its binding check, as BadRequest ("contact is already bound to another user"). The F13 rule computes Go's answer by asking the model the same op on a pre-state without the authority roles.
-  - **One step is not deterministic.** On the CI seed, repeated runs give either 7396 agree with F4 482, or 7397 agree with F4 481, locally and in CI alike. One step flips between agreeing and the F4 rule, so both outcomes are explained and the gate is stable. It shows that some Go path depends on map order beyond the double-brief lookup that `ambiguousLookup` excludes; a user that two documents bind is the likely candidate. Not chased in this round; recorded as an open item.
+- **Random, CI seed 20261211, 1500 sequences:** 8286 compared steps, the same on every repeated run.
+  - 7398 agree; 888 are listed divergences (F4 478, F13 173, F9 135, F11 90, F3 7, F10 5); **0 unexplained**.
+  - 42 sequences ended at a step not compared (ambiguous lookup).
+  - Seeds 1, 2, 3, 11, 12, 13, 14 and 22 (2000 each, about 10.7k compared steps each) also gave 0 unexplained.
+  - **The F13 rule covers more than the listed F13.** Of the 173 F13 steps on the CI seed, only 2 are the listed case, where Go binds the user. In the other 171, both refuse, with different classes (seeds 1-22: 0 or 1 listed case each, 170-222 refusals).
+    - The model answers Forbidden at check 5a. Go has no check 5a; it refuses later at a binding check, as BadRequest ("contact is already bound to another user").
+    - That the model checks 5a before check 7 is the harness author's reading of the model; the model author should confirm it. If confirmed, the expected-mismatch entry for F13 should also name this case.
+    - The rule computes Go's answer by asking the model the same op on a pre-state without the authority roles. The evidence reports the split (`f13ByGoClass`).
   - Mutation check: with the F13 rule disabled, the run reports unexplained mismatches that shrink to one op from the fixture (for example A2 `ensureMember(cE, user A2, by self_join)`), and the F13 acceptance pin fails.
 - **Mutation check:** with the F4 rule disabled, the run fails at once with unexplained mismatches, and the repro shrinks to one op on the standard fixture (`deleteContact(cC)` by B). The tolerance is a rule, not a filter.
-- **Properties (production alone), CI seed, 1500 sequences:** 9618 steps, 1358 repeated removes.
+- **Properties (production alone), CI seed, 1500 sequences:** 9497 steps, 1352 repeated removes; 38 no-self-elevation and 9 repeated-remove checks skipped as lookup-dependent.
   - These held: never-empty-space; projections-consistent items 1, 2, 4 and 6; refused-op-writes-nothing (no committed transaction write, every stored record byte-identical, no notice); repeated-remove. The repeat of a removal gets the same committed-write, raw-record and notice checks, whether it is allowed or refused.
-  - Items 3 and 5 and no-self-elevation broke only in ways attributed to a listed finding or M3: item 3 to F4 (485), F9 (68), M3 (12) and F11 (2); item 5 to F11 (78); no-self-elevation to F3 (3), F9 (4) and F11 (1).
+  - Items 3 and 5 and no-self-elevation broke only in ways attributed to a listed finding or M3: item 3 to F4 (479), F9 (63), M3 (12) and F11 (2); item 5 to F11 (80); no-self-elevation to F3 (3), F9 (3) and F11 (4).
   - **0 unattributed** on the CI seed.
   - F13 on no-self-elevation is attributed only to a self-join that acquires a role already on the contact's document or brief, or on the user's record for the Space.
     - Between the review and `7d6682e`, F13 was not attributed, and seeds 3, 11, 12, 13 and 22 failed on it.
@@ -193,7 +196,7 @@ Both gaps are now closed in the Feature (`64b56ba`) and the model (`7d6682e`). T
 **What a Go-native reference model of the same rules would cost, compared with the Lean model.**
 
 - **Size.** The Lean model is 701 lines of rules, 462 lines of AC examples and 275 lines of oracle protocol. A Go model of the same rules would be about the same size as the rules plus examples (about 1,100 lines). Lean's `Except` monad and pattern matching map onto the Feature's "checks in order, first failure decides" as directly as Go's early returns, so neither is shorter. The oracle (275 lines) would disappear. In the harness, the JSON and process plumbing (about 250 of the roughly 2,700 test lines) would become direct calls, and the per-step shadow questions would be function calls.
-- **Agent time.** Writing the model is about the same either way (23 minutes here). The Go version would save the protocol design and its README section, perhaps 5 minutes. The harness took about 35 minutes including CI; a Go model would save perhaps 5 of them (no subprocess, no protocol errors to handle). Total: about 10 minutes less, out of about 58.
+- **Agent time.** Writing the model is about the same either way (23 minutes here). The Go version would save the protocol design and its README section, perhaps 5 minutes. The harness took about 35 minutes including CI, plus about 40 for review round 1 (much of it re-basing on the updated model). A Go model would save perhaps 5-10 of those minutes (no subprocess, no protocol errors to handle, one fewer re-base). Total: about 15 minutes less, out of about 100.
 - **CI and contributors.** Go needs no toolchain. Lean adds a pinned elan, a Lean toolchain download (cached on `lean-toolchain` plus `lake-manifest.json`), and about 1-2 minutes per cold run. Every reader who wants to run it needs elan.
 - **What Lean buys.**
   1. *Independence.* A Go model in the same module could import `facade4invitus`'s role tables or the DTO validators, and then the differential would compare production with itself on exactly the questions that matter (who is a grantor, what a request may carry). Lean cannot import them, so every rule is restated from the Feature.

@@ -501,9 +501,10 @@ func doubleBoundUsers(s mState) (users []string) {
 // binding one user its answer for that user is not deterministic. A step is
 // not compared when its outcome can depend on such a lookup: the caller or the
 // op's user is double-bound, or a contact the op touches (with its cascade) is
-// bound to a double-bound user. The step still runs in Go and the sequence
-// goes on; later steps are compared from Go's own pre-state. Model finding M1
-// is the same ambiguity in the Feature.
+// bound to a double-bound user. Steps before it are compared even while some
+// user is double-bound; the excluded step still runs in Go, and the sequence
+// ends after it, since its outcome would make later steps vary between runs.
+// Model finding M1 is the same ambiguity in the Feature.
 func ambiguousLookup(pre mState, op mOp) string {
 	users := doubleBoundUsers(pre)
 	if len(users) == 0 {
@@ -708,9 +709,13 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			g := w.runOp(op)
 			ops = append(ops, op)
 			if reason := ambiguousLookup(pre, op); reason != "" {
+				// Run, not compared; and the sequence ends here, because the
+				// step's own outcome is not deterministic and would make every
+				// later pre-state (and the generator's next choices) vary
+				// between runs.
 				excluded[reason]++
-				steps = append(steps, nil) // run, not compared
-				continue
+				steps = append(steps, nil)
+				break
 			}
 			steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
 			all = append(all, steps[len(steps)-1])
@@ -721,6 +726,7 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 	askOracle(t, oracle, all)
 
 	divergences := map[string]int{}
+	f13Kinds := map[string]int{} // F13 steps by Go's class: allowed (the listed binding) or refused at a later check
 	var unexplained []map[string]any
 	agreed := 0
 	for _, run := range runs {
@@ -734,6 +740,9 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 				agreed++
 			case v.divergence != "":
 				divergences[v.divergence]++
+				if v.divergence == "F13" {
+					f13Kinds["go "+r.goStep.class]++
+				}
 			default:
 				repro := shrinkMismatch(t, oracle, run.fixture, run.ops[:i+1])
 				pre, _ := json.Marshal(r.pre)
@@ -752,16 +761,18 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			}
 		}
 	}
-	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v, %d unexplained; steps run but not compared %v",
-		len(runs), len(all), agreed, sumCounts(divergences), divergences, len(unexplained), excluded)
+	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v (F13 by Go's class %v), %d unexplained; sequences ended at a step not compared %v",
+		len(runs), len(all), agreed, sumCounts(divergences), divergences, f13Kinds, len(unexplained), excluded)
 	return map[string]any{
 		"sequences":             len(runs),
 		"steps":                 len(all),
 		"agree":                 agreed,
 		"expectedDivergences":   divergences,
+		"f13ByGoClass":          f13Kinds,
+		"f13Note":               "model refuses at ensureMember.5a; 'go ok' is the listed F13 (Go binds the user); 'go BadRequest' etc. is Go refusing at a later check it has (5a precedes 7 in the Feature's order, the harness author's reading)",
 		"unexplainedMismatches": unexplained,
 		"excludedSteps":         excluded,
-		"exclusionRule":         "a step is run but not compared when its outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1)",
+		"exclusionRule":         "a step is run but not compared when its outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); the sequence ends after it",
 		"failed":                len(unexplained) > 0,
 	}
 }

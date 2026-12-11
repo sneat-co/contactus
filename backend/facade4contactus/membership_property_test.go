@@ -347,9 +347,16 @@ func TestMembershipProperty(t *testing.T) {
 				return g, post
 			}
 			g, post := run(op, pre)
-			if op.Op == "removeMember" && g.class != classPanic && ambiguousLookup(pre, op) != "" {
-				skipped["repeated-remove"]++
-			} else if op.Op == "removeMember" && g.class != classPanic {
+			if ambiguousLookup(pre, op) != "" {
+				// The step's outcome is not deterministic: its lookup-free
+				// properties were checked; the sequence ends here so later
+				// steps do not vary between runs.
+				if op.Op == "removeMember" {
+					skipped["repeated-remove"]++
+				}
+				break
+			}
+			if op.Op == "removeMember" && g.class != classPanic {
 				// repeated-remove: the same call again, at once.
 				repeats++
 				checked["repeated-remove"]++
@@ -397,7 +404,7 @@ func TestMembershipProperty(t *testing.T) {
 		"steps":                  steps,
 		"checks":                 checked,
 		"notCheckedAmbiguous":    skipped,
-		"exclusionRule":          "no-self-elevation and repeated-remove are not checked on a step whose outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); every other property is",
+		"exclusionRule":          "no-self-elevation and repeated-remove are not checked on a step whose outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); every other property is, and the sequence ends after that step",
 		"attributedViolations":   attributed,
 		"unattributedViolations": failures,
 		"claimedProjectionItems": []int{1, 2, 4, 6},
