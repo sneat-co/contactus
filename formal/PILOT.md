@@ -28,7 +28,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | requirements fix round 2: verify Gemini Neon review r2 (2 blockers, 4 majors, 2 minors); operations table to intended semantics only, known-divergences table replaces the mode, rank order and non-default policy branches stated | local Claude Code subagent (claude-opus-5-5) | 3 | 2 | |
 | 2026-12-11 | 1 | requirements fix round 3: verify Gemini Neon review r3 (0 blockers, 2 majors, 3 minors); setRoles no-op edits, one rank rule, last-owner wording, signatures, finding references | local Claude Code subagent (claude-opus-5-5) | 1 | 3 | |
 | 2026-12-11 | 1 | model: executable Lean 4 model from the Feature text alone (no Go read); 26/27 ACs fully and 1 partly (M11) as 168 `#guard` checks under today's and non-default policies; `membership-oracle` JSON-lines protocol in `formal/README.md`; 11 model findings (M1-M11) | local Claude Code subagent (claude-opus-5-5) | 23 | 1 | |
-| 2026-12-11 | 1 | harness: merge `origin/main` (#204); differential test (26 ACs + 3 finding cases, seeded random sequences), property tests, CI job; 0 unexplained mismatches; 1 new finding (F13), M3 confirmed in production, 4 pre-#204 divergences verified fixed | local Claude Code subagent (claude-opus-5-5) | 30 | 0 | |
+| 2026-12-11 | 1 | harness: merge `origin/main` (#204); differential test (26 ACs + 3 finding cases, seeded random sequences), property tests, CI job; 0 unexplained mismatches; 1 new finding (F13), M3 confirmed in production, 4 pre-#204 divergences verified fixed | local Claude Code subagent (claude-opus-5-5) | 35 | 0 | |
 
 ## Findings
 
@@ -62,7 +62,7 @@ Every finding below was found by reading code against the intent the Feature sta
 
 ## Part 1, differential and property tests (harness author)
 
-The harness author read the Go code. The model author did not. Code under test: `origin/main` after `sneat-co/contactus#204` (merged into `lean-pilot` as `65c3bcc`; the merge brought the cg-team-mvp membership changes: the member-removal hook, the membership gates on `DeleteContact` and `SetContactsStatus`, the stricter own-contact rule, and descendant briefs). Core-modules is still `v0.142.2`.
+The harness author read the Go code. The model author did not. Code under test: `origin/main` after `sneat-co/contactus#204` (merged into `lean-pilot` as `65c3bcc`; the merge brought the cg-team-mvp membership changes: the member-removal hook, the membership gates on `DeleteContact` and `SetContactsStatus`, the stricter own-contact rule, and descendant briefs). Core-modules is still `v0.142.2`. While the PR was open, `main` moved twice more and was merged in: #208 (`sneat-go-core` v0.90.4, which holds the HTTP error classification used below; merge `b8483dd`, both suites rerun on the CI seed with identical counts) and #211 (frontend dependencies only).
 
 **The Feature's "Known divergences on origin/main" table and the expected-mismatch table in `formal/README.md` were written against `origin/main` before #204 (`2e2c862`).** Neither has been edited here. Running against current main gives:
 
@@ -130,19 +130,23 @@ Found here, not by reading. None is fixed here.
 | M3 (confirmed) | property | REQ `projections-consistent` item 3 | Model finding M3 happens in production too, and Go agrees with the model. After `archiveContact` removes `member`, an ordinary member may delete or archive the contact, and its user stays a Space user with no brief. | Executed (finding case `finding:M3`): A `archiveContact(cA)`; C `deleteContact(cA)`. Both allowed; A stays in `spaceUsers`, no brief binds A. | spec ambiguity (the Feature's own text) | medium |
 | F3/F11 (consequence) | property | REQ `authority-roles-need-a-grantor` | F4 and F11 combine into a self-restoration. A holder whose own contact is archived keeps access (F4). They can then restore their own authority brief by editing their own contact (F11: `update_contact` re-creates the brief for an archived document) or by `setStatus(active)` on it (F3). The model allows the edit but creates no brief for a non-active document, and refuses the status restore (M4's no-self rule). | Executed (finding case `finding:F4+F11`, pinned on both sides; first seen by the property test on seed 7): A2 `setStatus([cA], archived)` (Go: A keeps access, F4); A `setRoles(cA, add [adult])`. Go re-creates A's brief `cA` with `adult`, `contributor`, `creator`, `member`, `owner`; the model changes the document's roles only. | production bug (F3, F11) | medium |
 
+### Spec hygiene found by CI
+
+`specscore spec lint` (the repository's SpecScore lint job) fails on this branch: `spec/features/space-membership/README.md` line 8 has the Studio toolbar spelled `SpecsCore` instead of `SpecScore` (rule `studio-toolbar#req:toolbar-line-shape`). The harness author may not edit the Feature, so this is recorded and not fixed. The fix is one character on that line.
+
 ## Estimate
 
 **What a Go-native reference model of the same rules would cost, compared with the Lean model.**
 
 - **Size.** The Lean model is 701 lines of rules, 462 lines of AC examples and 275 lines of oracle protocol. A Go model of the same rules would be about the same size as the rules plus examples (about 1,100 lines). Lean's `Except` monad and pattern matching map onto the Feature's "checks in order, first failure decides" as directly as Go's early returns, so neither is shorter. The oracle (275 lines) would disappear. In the harness, the JSON and process plumbing (about 250 of the roughly 2,700 test lines) would become direct calls, and the per-step shadow questions would be function calls.
-- **Agent time.** Writing the model is about the same either way (23 minutes here). The Go version would save the protocol design and its README section, perhaps 5 minutes. The harness took about 30 minutes; a Go model would save perhaps 5 of them (no subprocess, no protocol errors to handle). Total: about 10 minutes less, out of about 55.
+- **Agent time.** Writing the model is about the same either way (23 minutes here). The Go version would save the protocol design and its README section, perhaps 5 minutes. The harness took about 35 minutes including CI; a Go model would save perhaps 5 of them (no subprocess, no protocol errors to handle). Total: about 10 minutes less, out of about 58.
 - **CI and contributors.** Go needs no toolchain. Lean adds a pinned elan, a Lean toolchain download (cached on `lean-toolchain` plus `lake-manifest.json`), and about 1-2 minutes per cold run. Every reader who wants to run it needs elan.
 - **What Lean buys.**
   1. *Independence.* A Go model in the same module could import `facade4invitus`'s role tables or the DTO validators, and then the differential would compare production with itself on exactly the questions that matter (who is a grantor, what a request may carry). Lean cannot import them, so every rule is restated from the Feature.
   2. *A path to proofs.* Part 2 can state never-empty-space, projections-consistent and no-self-elevation as theorems over the same definitions. A Go model can only be tested.
   3. *Examples that fail the build.* A Go model would get the same from tests, so this one is a wash.
 - **Verdict.**
-  - For part 1 alone (testing, no proofs), a Go-native model would have found the same mismatches: F3, F4, F9, F10 and F11 diverge, and F13 comes from a property on production, not from the model. It would have cost about 20% less agent time and no CI toolchain. The condition is a rule that the model package imports nothing from production.
+  - For part 1 alone (testing, no proofs), a Go-native model would have found the same mismatches: F3, F4, F9, F10 and F11 diverge, and F13 comes from a property on production, not from the model. It would have cost about 15-20% less agent time and no CI toolchain. The condition is a rule that the model package imports nothing from production.
   - The Lean model is worth its overhead only if part 2's proofs happen. Its independence advantage is real, but a strict import ban (enforced by a lint rule) gets most of it in Go.
 
 The figures are estimates from this lane's wall-clock and line counts. No Go model was written.

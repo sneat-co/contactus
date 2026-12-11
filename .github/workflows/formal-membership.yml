@@ -62,7 +62,9 @@ jobs:
         working-directory: formal
         run: |
           set -euo pipefail
-          elan toolchain install "$(cat lean-toolchain)"
+          toolchain="$(cat lean-toolchain)"
+          # A cache hit restores ~/.elan with the toolchain already present.
+          elan toolchain list | grep -qF "$toolchain" || elan toolchain install "$toolchain"
           lake build membership-oracle
           test -x .lake/build/bin/membership-oracle
 
