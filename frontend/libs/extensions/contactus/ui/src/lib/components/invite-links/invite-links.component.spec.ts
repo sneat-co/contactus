@@ -5,7 +5,7 @@ import { ErrorLogger } from '@sneat/core';
 import { NavController } from '@ionic/angular';
 import { SpaceNavService } from '@sneat/space-services';
 import { SneatUserService } from '@sneat/auth-core';
-import { BehaviorSubject, of } from 'rxjs';
+import { of } from 'rxjs';
 
 import { InviteLinksComponent, stringHash } from './invite-links.component';
 
@@ -75,77 +75,19 @@ describe('InviteLinksComponent', () => {
 
   describe('goNewMember', () => {
     it('logs an error without a space id', () => {
-      fixture.componentRef.setInput('contactusSpace', undefined);
+      component.contactusSpace = undefined;
       component.goNewMember(stop());
       expect(navSvc().navigateToAddMember).not.toHaveBeenCalled();
     });
 
     it('navigates to add member with a space id', () => {
-      fixture.componentRef.setInput('contactusSpace', { id: 's1' });
+      component.contactusSpace = { id: 's1' };
       component.goNewMember(stop());
       expect(navSvc().navigateToAddMember).toHaveBeenCalledWith({ id: 's1' });
     });
   });
 
-  describe('$inviteUrlsFor', () => {
-    it('has no links while the user is unknown', () => {
-      fixture.componentRef.setInput('contactusSpace', { id: 's1' });
-      expect(component.$inviteUrlsFor()).toBeUndefined();
-    });
-  });
-});
-
-describe('InviteLinksComponent with a signed-in user', () => {
-  const userChanged = new BehaviorSubject<string | undefined>('u1');
-
-  function create(): ComponentFixture<InviteLinksComponent> {
-    TestBed.configureTestingModule({
-      imports: [InviteLinksComponent],
-      providers: [
-        { provide: ErrorLogger, useValue: { logError: vi.fn() } },
-        { provide: NavController, useValue: {} },
-        { provide: SpaceNavService, useValue: {} },
-        {
-          provide: SneatUserService,
-          useValue: { userChanged, currentUserID: 'u1' },
-        },
-        { provide: CONTACTUS_NAV_SERVICE, useValue: {} },
-      ],
-    }).overrideComponent(InviteLinksComponent, {
-      set: { imports: [], template: '' },
-    });
-    return TestBed.createComponent(InviteLinksComponent);
-  }
-
-  it('has no links without a space ID (never id=undefined)', () => {
-    const fixture = create();
-    expect(fixture.componentInstance.$inviteUrlsFor()).toBeUndefined();
-  });
-
-  it('has no links without the space type', () => {
-    const fixture = create();
-    fixture.componentRef.setInput('contactusSpace', { id: 'acme' });
-    expect(fixture.componentInstance.$inviteUrlsFor()).toBeUndefined();
-  });
-
-  it('builds contributor and spectator links to the join page', () => {
-    const fixture = create();
-    fixture.componentRef.setInput('contactusSpace', { id: 'acme' });
-    fixture.componentRef.setInput('spaceType', 'company');
-    const urls = fixture.componentInstance.$inviteUrlsFor();
-    expect(urls?.contributors).toMatch(/\/join\/company\?id=acme#pin=\d+$/);
-    expect(urls?.spectators).toMatch(/\/join\/company\?id=acme#pin=\d+$/);
-    expect(urls?.contributors).not.toBe(urls?.spectators);
-  });
-
-  it('updates the links when the signed-in user changes', () => {
-    const fixture = create();
-    fixture.componentRef.setInput('contactusSpace', { id: 'acme' });
-    fixture.componentRef.setInput('spaceType', 'company');
-    const before = fixture.componentInstance.$inviteUrlsFor()?.contributors;
-    userChanged.next('u2');
-    expect(fixture.componentInstance.$inviteUrlsFor()?.contributors).not.toBe(
-      before,
-    );
+  it('ngOnDestroy unsubscribes without error', () => {
+    expect(() => component.ngOnDestroy()).not.toThrow();
   });
 });

@@ -479,7 +479,11 @@ export class PersonWizardComponent
 
       if (!this.show[nextStep.id]) {
         const nextField = this.$fields()[nextStep.id];
-        const showNextField = nextField ? !nextField.hide : true;
+        // A step the caller's requirements hide (e.g. age group and
+        // "related as" for a company or team member) is skipped like a
+        // hidden field; else the wizard waited on a step it never rendered.
+        const showNextField =
+          !nextField?.hide && !this.isHiddenByRequirements(nextStep.id);
         this.show = { ...this.show, [nextStep.id]: showNextField };
         if (!showNextField) {
           this.openNext(nextStep.id);
@@ -496,6 +500,18 @@ export class PersonWizardComponent
       this.isReadyToSubmit = true;
       this.isReadyToSubmitChange.emit();
     }
+  }
+
+  private isHiddenByRequirements(step: WizardStepID): boolean {
+    const requires = this.requires();
+    switch (step) {
+      case 'ageGroup':
+      case 'gender':
+      case 'relatedAs':
+      case 'roles':
+        return !!requires[step]?.hide;
+    }
+    return false;
   }
 
   private stepHasValue(name: WizardStepID): boolean | undefined {

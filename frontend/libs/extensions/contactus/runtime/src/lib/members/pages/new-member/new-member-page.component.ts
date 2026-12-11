@@ -8,8 +8,6 @@ import {
 import {
   IonBackButton,
   IonButtons,
-  IonCard,
-  IonCardContent,
   IonContent,
   IonHeader,
   IonSegment,
@@ -17,34 +15,23 @@ import {
   IonTitle,
   IonToolbar,
 } from '@ionic/angular';
-import {
-  ContactusServicesModule,
-  ContactusSpaceContextService,
-} from '../../../services';
-import {
-  InviteLinksComponent,
-  NewPetFormComponent,
-} from '@sneat/extension-contactus-ui';
+import { ContactusServicesModule } from '../../../services';
+import { NewPetFormComponent } from '@sneat/extension-contactus-ui';
 import {
   ContactType,
-  IContactusSpaceDboAndID,
   NewContactBaseDboAndSpaceRef,
   RoleSpaceMember,
 } from '@sneat/extension-contactus-contract';
 import { AgeGroupID } from '@sneat/core';
 import { SpacePageBaseComponent } from '@sneat/space-components';
 import { SpaceServiceModule } from '@sneat/space-services';
-import { filter, first, takeUntil } from 'rxjs';
 import { NewMemberFormComponent } from './new-member-form.component';
 import { ClassName } from '@sneat/ui';
-
-type InviteType = 'personal' | 'mass';
 
 @Component({
   imports: [
     ContactusServicesModule,
     NewMemberFormComponent,
-    InviteLinksComponent,
     SpaceServiceModule,
     IonContent,
     IonSegment,
@@ -54,8 +41,6 @@ type InviteType = 'personal' | 'mass';
     IonButtons,
     IonBackButton,
     IonTitle,
-    IonCard,
-    IonCardContent,
     NewPetFormComponent,
   ],
   providers: [{ provide: ClassName, useValue: 'NewMemberPageComponent' }],
@@ -76,8 +61,6 @@ export class NewMemberPageComponent extends SpacePageBaseComponent {
     }));
   }
 
-  protected readonly $inviteType = signal<InviteType>('mass');
-
   protected readonly $contact = signal<NewContactBaseDboAndSpaceRef>({
     space: { id: '' },
     dbo: {
@@ -92,11 +75,6 @@ export class NewMemberPageComponent extends SpacePageBaseComponent {
   public constructor() {
     super();
     this.$defaultBackUrlSpacePath.set('members');
-    const contactusSpaceContextService = new ContactusSpaceContextService(
-      this.destroyed$,
-      this.spaceIDChanged$,
-      this.spaceDboChanged$,
-    );
     effect(() => {
       const space = this.$spaceRef();
       this.$contact.update((contact) => ({
@@ -104,7 +82,6 @@ export class NewMemberPageComponent extends SpacePageBaseComponent {
         space: space || { id: '' },
       }));
     });
-    this.trackFirstSpaceTypeChanged();
     this.route.queryParams.subscribe((params) => {
       const group = params['group'];
       const setContactTypeAndAgeGroup = (
@@ -152,62 +129,5 @@ export class NewMemberPageComponent extends SpacePageBaseComponent {
         }));
       }
     });
-
-    contactusSpaceContextService.contactusSpaceContext$
-      .pipe(this.takeUntilDestroyed())
-      .subscribe({
-        next: (contactusTeam) => {
-          this.$contactusSpace.set(contactusTeam);
-        },
-      });
-  }
-
-  private readonly $contactusSpace = signal<
-    IContactusSpaceDboAndID | undefined
-  >(undefined);
-
-  /**
-   * The space the invite links are for: the contactus record once it loads,
-   * else the space ID from the URL (the links need only the ID), so the
-   * links never carry `id=undefined`.
-   */
-  protected readonly $inviteSpace = computed<
-    IContactusSpaceDboAndID | undefined
-  >(() => {
-    const contactusSpace = this.$contactusSpace();
-    if (contactusSpace?.id) {
-      return contactusSpace;
-    }
-    const spaceID = this.$spaceID();
-    return spaceID ? { id: spaceID } : undefined;
-  });
-
-  private readonly trackFirstSpaceTypeChanged = (): void => {
-    try {
-      this.spaceTypeChanged$
-        .pipe(
-          takeUntil(this.destroyed$),
-          filter((v) => !!v),
-          first(),
-        )
-        .subscribe({
-          next: (spaceType) => {
-            console.log(
-              'NewMemberPageComponent: spaceTypeChanged$ =>',
-              spaceType,
-            );
-            if (spaceType === 'family' && this.$inviteType() === 'mass') {
-              this.$inviteType.set('personal');
-            }
-          },
-          error: this.logErrorHandler('failed to process space type changes'),
-        });
-    } catch (e) {
-      this.logError(e, 'failed to subscribe for first space type change');
-    }
-  };
-
-  protected onTabChanged(event: CustomEvent): void {
-    this.$inviteType.set(event.detail.value as InviteType);
   }
 }
