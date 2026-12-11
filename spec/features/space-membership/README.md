@@ -5,7 +5,7 @@ status: Draft
 
 # Feature: Space Membership
 
-> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=request-change) |
+> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=request-change) |
 
 **Status:** Draft
 **Source Ideas:** —
