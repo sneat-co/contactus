@@ -3,6 +3,7 @@ package memberremoval4contactus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -286,4 +287,45 @@ func TestDeliver_HandlerErrorIsRetriedUntilSuccess(t *testing.T) {
 	h.err = nil
 	require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, departedID, changedAtText))
 	require.Len(t, h.calls, 2)
+}
+
+func TestDeliver_FailuresAreLoggedAndGiveUpNearTheTaskLifetime(t *testing.T) {
+	departed, departedID := authorityEvent(t, testUser, false, string(dbmodels.StatusActive))
+	ctx, _ := newDB(t, departed)
+	register(t, "ext", &recordingHandler{err: errors.New("busy")})
+	changedAt, err := time.Parse(time.RFC3339Nano, changedAtText)
+	require.NoError(t, err)
+
+	var logged []string
+	defer func(f func(context.Context, string, ...any)) { logErrorf = f }(logErrorf)
+	logErrorf = func(_ context.Context, format string, args ...any) {
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}
+	defer func(f func() time.Time) { now = f }(now)
+
+	for _, tc := range []struct {
+		name   string
+		at     time.Time
+		giveUp bool
+	}{
+		{name: "first attempt", at: changedAt.Add(Delay)},
+		{name: "just before the give-up window", at: changedAt.Add(TaskLifetime - GiveUpWindow)},
+		{name: "inside the give-up window", at: changedAt.Add(TaskLifetime - GiveUpWindow + time.Nanosecond), giveUp: true},
+		{name: "past the task lifetime", at: changedAt.Add(TaskLifetime + time.Hour), giveUp: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged = nil
+			now = func() time.Time { return tc.at }
+			require.ErrorContains(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, departedID, changedAtText), "busy",
+				"the task is still retried: Cloud Tasks, not deliver, ends it")
+			require.Len(t, logged, 1)
+			require.Contains(t, logged[0], changedAt.Add(TaskLifetime).Format(time.RFC3339))
+			require.Contains(t, logged[0], "busy")
+			if tc.giveUp {
+				require.Contains(t, logged[0], "GIVES UP")
+			} else {
+				require.Contains(t, logged[0], "will be retried until")
+			}
+		})
+	}
 }

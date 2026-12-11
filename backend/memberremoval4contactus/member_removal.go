@@ -17,17 +17,33 @@
 //     example, release a seat assigned before it, keep one assigned after).
 //   - Delivery is at least once. A handler is called again after any error
 //     and may be called more than once for one departure, so it must be
-//     idempotent. Retries are bounded only by the queue: the host provisions
-//     Queue with unlimited attempts and no maximum retry duration, and Cloud
-//     Tasks still deletes any task 31 days after it was created, so an
-//     extension failing for longer than that misses the departure.
+//     idempotent.
+//   - Retries run until the handler succeeds or the task reaches day 31.
+//     Cloud Tasks deletes every task 31 days after it was created (TaskLifetime),
+//     whatever the queue's retry settings, so an extension that keeps failing
+//     for longer misses the departure. Every failed attempt is logged with the
+//     task's expiry, and a failure inside the last GiveUpWindow is logged as a
+//     give-up. The host provisions Queue with unlimited attempts, no maximum
+//     retry duration and a maximum backoff of at most GiveUpWindow, so the last
+//     attempt before deletion falls inside that window and is logged as such.
+//     If the host stops dispatching before that window, only the earlier
+//     failure logs exist. Nothing else is stored.
+//     Founder ruling, 2026-12-11, verbatim: "Accept 31-day cap (Recommended)".
+//     Retries run until success or day 31, every give-up is logged, and the
+//     handler contract states the cap. No new storage.
 //   - ChangedAt is read from the producing host's clock inside the transaction
 //     attempt, after its reads and just before it commits, so the commit
 //     follows ChangedAt by at most the rest of that attempt. Ordering it
 //     against another host's timestamps (a seat assigned after a rejoin)
-//     relies on synchronised server clocks: the skew between Google Cloud
-//     hosts is far below the time a rejoin and a fresh assignment take, as
-//     each needs the removal committed and a new request after it.
+//     assumes server clocks agree to within milliseconds: the skew between
+//     Google Cloud hosts is far below the time a rejoin and a fresh assignment
+//     take, as each needs the removal committed and a new request after it.
+//     Founder ruling, 2026-12-11, verbatim: "Keep change time (Recommended)".
+//     Keep the Plan's change-time contract and document that it assumes server
+//     clocks agree to within milliseconds.
+//   - A member listed only in the Space's contact briefs, with no contact
+//     document, departs with a synthetic authority event (see dal4contactus);
+//     the call is the same as for any other departure.
 package memberremoval4contactus
 
 import (
@@ -51,8 +67,10 @@ import (
 
 const (
 	// Queue is the Cloud Tasks queue the hook's tasks run on. The host must
-	// provision it without an attempt limit and without a maximum retry
-	// duration, because a task retries until its extension succeeds.
+	// provision it with unlimited attempts (max-attempts -1), no maximum retry
+	// duration and a maximum backoff of at most GiveUpWindow (for example
+	// 3600s), because a task retries until its extension succeeds or the task
+	// reaches TaskLifetime.
 	Queue = "contactus-member-removal"
 
 	// Delay is how long after the removing transaction a task runs. It is
@@ -60,6 +78,15 @@ const (
 	// committed change is visible by then, and an attempt that never committed
 	// is final.
 	Delay = 5 * time.Minute
+
+	// TaskLifetime is how long Cloud Tasks keeps a task after creating it,
+	// whatever its retry settings. A task is created in the removing
+	// transaction, at or just after ChangedAt.
+	TaskLifetime = 31 * 24 * time.Hour
+
+	// GiveUpWindow is the last stretch of TaskLifetime: a failure inside it
+	// may be the task's last attempt, so it is logged as a give-up.
+	GiveUpWindow = 2 * time.Hour
 
 	delayedFuncKey = "delayedContactusMemberRemoval"
 	taskPath       = "ContactusMemberRemoval"
@@ -102,8 +129,9 @@ var (
 	delayer  delaying.Delayer
 
 	// Seams for tests.
-	now   = time.Now
-	getDB = facade.GetSneatDB
+	now       = time.Now
+	getDB     = facade.GetSneatDB
+	logErrorf = logus.Errorf
 )
 
 // RegisterHandler registers an extension for the member-removal hook. It is
@@ -198,7 +226,8 @@ func (d Departure) validate() error {
 //
 // A malformed payload can never become valid, so it is logged and dropped. An
 // unregistered extension, a read failure or a handler error returns an error,
-// so the task is retried.
+// so the task is retried until it reaches TaskLifetime; every such failure is
+// logged, and one inside the last GiveUpWindow is logged as a give-up.
 func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventID, changedAt string) error {
 	removal := MemberRemoval{SpaceID: coretypes.SpaceID(spaceID), UserID: userID, ContactID: contactID}
 	var err error
@@ -214,6 +243,21 @@ func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventI
 		logus.Errorf(ctx, "member-removal task dropped: no extension ID")
 		return nil
 	}
+	if err = deliverValid(ctx, extID, removal, proofEventID); err != nil {
+		expiresAt := removal.ChangedAt.Add(TaskLifetime)
+		if expiresAt.Sub(now()) < GiveUpWindow {
+			logErrorf(ctx, "member-removal task GIVES UP: extension %q, user %q, space %q, change at %s: Cloud Tasks deletes the task by %s, so unless a later attempt succeeds the extension misses this departure: %v",
+				extID, userID, spaceID, changedAt, expiresAt.Format(time.RFC3339), err)
+		} else {
+			logErrorf(ctx, "member-removal task failed and will be retried until %s: extension %q, user %q, space %q, change at %s: %v",
+				expiresAt.Format(time.RFC3339), extID, userID, spaceID, changedAt, err)
+		}
+		return err
+	}
+	return nil
+}
+
+func deliverValid(ctx context.Context, extID string, removal MemberRemoval, proofEventID string) error {
 	// The commit proof first: the task of an aborted change finishes even if
 	// its extension is no longer registered.
 	committed, err := departureCommitted(ctx, removal, proofEventID)
@@ -222,7 +266,7 @@ func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventI
 	}
 	if !committed {
 		logus.Infof(ctx, "member-removal task for extension %q: the change of user %q in space %q at %s did not commit; nothing to do",
-			extID, userID, spaceID, changedAt)
+			extID, removal.UserID, removal.SpaceID, removal.ChangedAt.Format(time.RFC3339Nano))
 		return nil
 	}
 	mu.RLock()

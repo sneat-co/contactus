@@ -198,7 +198,20 @@ func recordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTrans
 // a brief but no document. It inserts an authority event for the contact as
 // gone (unbound, not a member, deleted), with authority epochs drawn fresh for
 // this transaction attempt, so the hook's tasks have the same commit proof as
-// any other departure.
+// any other departure. The event uses the existing authorityEvents collection
+// and schema; no contact document is written, so no stored epoch matches the
+// event's, and a consumer that rereads current authority finds no document,
+// which means no membership through this contact.
+//
+// This amends the event contract in sneat-ext-contracts contract4contactus
+// (ContactAuthorityEvent: "Store in the SAME transaction as the new contact
+// epochs"; ClassifyContactAuthorityTransition: "emit a ContactAuthorityEvent
+// only after a real server-owned epoch write") for this one case: a departure
+// whose contact has no document. Where that wording and this one disagree,
+// this one wins.
+// Founder ruling, 2026-12-11, verbatim: "Synthetic event (Recommended)". Keep
+// the synthetic deleted event in the existing events collection and schema,
+// and amend the event contract to allow a departure with no contact document.
 func recordDepartureWithoutContact(ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactID string, at time.Time, departed []string) error {
 	gone := briefs4contactus.ContactBase{Status: dbmodels.StatusDeleted}
 	gone.RotateAuthorityGenerations()
