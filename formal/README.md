@@ -17,7 +17,8 @@ are in [`PILOT.md`](PILOT.md).
 - `oracle-smoke.jsonl`: sample scenarios.
 
 The model states the **intended** semantics. It does not model the Feature's
-"Known divergences on origin/main"; those are the expected mismatches below.
+"Known divergences on origin/main"; those would be the expected mismatches
+below, and today there are none.
 
 ## Build
 
@@ -89,7 +90,7 @@ Unknown keys anywhere (scenario, policy, op, state) are protocol errors.
 | `contributorManages` | `true`, `false` | `true` |
 | `ownerFlagBy` | `"manager"`, `"grantorNotSelf"` | `"manager"` |
 | `actOnHigherRank` | `true`, `false` | `true` |
-| `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"` (see finding M2: the Feature gives no intended today value) |
+| `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, what production implements since `d6faaaa` (finding M2 resolved) |
 | `memberLabelBy` | `"anySpaceUser"`, `"managerOrSelf"` | `"anySpaceUser"` |
 | `removeUnbindsDocument` | `true`, `false` | `false` |
 
@@ -208,22 +209,25 @@ user only through `setRoles` check 6a (the brief loses `member`).
 
 ## Expected mismatches against origin/main (for the harness author)
 
-The model is the Feature's intended semantics. On these cases the differential
-test is expected to differ from `origin/main` (`8048b08`, which includes #204);
-mark them by key. This list follows the Feature's "Known divergences on
-origin/main" table.
+The model is the Feature's intended semantics. This list follows the Feature's
+"Known divergences on origin/main" table, and it is **empty**: the
+differential test must agree with production on every compared step, and a
+mismatch is a regression or a model error.
 
-| key | where the model and origin/main differ | AC |
+No longer expected to mismatch, because `d6faaaa` (branch `membership-fixes`)
+fixed them in production:
+
+| key | what was fixed | AC |
 |---|---|---|
-| F13 | a self-join (by a user who is not yet a Space user) onto a contact whose document or brief carries an authority-conferring role, or by a user whose `spaces[S].roles` carries one: the model refuses (Forbidden, `ensureMember.5a`); main binds the user, keeps the contact's roles and adds `member`, so the user gains them (with `contributor`, a membership manager) | `self-join-acquires-no-authority` |
-| F13-order | the check-order consequence of F13: a self-join that F13's check 5a covers and that main refuses anyway at its own binding check (for example a contact already bound to another user). The model refuses first (Forbidden, `ensureMember.5a`); main has no check 5a and refuses at check 7 (BadRequest), changing nothing. Counted apart from F13, which counts only the joins main allows | — (random runs; harness case `finding:F13-order`) |
-| F14 | `setStatus` with an unknown status: the model refuses at the request (BadRequest, `setStatus.1`); main's request validation checks only that the status is non-blank, so main answers Unauthorized for an outsider (check 0) and Other for a Space user (record validation on write), changing nothing | — (harness case `finding:F14`; the random generator sends known statuses only) |
-| F3 | `setStatus(active)` re-creating a brief with authority roles for a caller without a grantor role: the model refuses (`setStatus.3`); main re-creates it | `contact-edit-cannot-restore-briefs` |
-| F4 | `deleteContact` / `setStatus` archived/deleted of a membership holder: the model refuses (`refuse`) or ends the user's access (`revokeAccess`); main removes the brief and keeps the access, so it mismatches under **both** values | `membership-ending-keeps-projections` |
-| F9 | `createMember` / `createContact` naming a `user`: the model refuses (BadRequest, `.0a`); main binds that user | `created-contact-binds-no-user` |
-| F10 | `ensureMember` binding a user whose old document still binds them: the model refuses (`ensureMember.7`); main looks only at briefs and binds a second contact | `binding-is-unique` (c) |
-| F11 | `setRoles` / `editContact` re-creating an absent brief: the model applies the grantor check (`.8`) and creates no brief for a non-`active` document; main re-creates it without the check, whatever the status | `contact-edit-cannot-restore-briefs` |
-| D-delete-missing-doc | `deleteContact` with a missing cascade document: both answer `Other`; main fails at the write, the model up front. No mismatch in class or state | — |
+| F13, F13-order | a self-join onto a contact (or with user-record roles) that confers authority is refused (Forbidden, `ensureMember.5a`), before the binding checks | `self-join-acquires-no-authority`; harness case `finding:F13-order` |
+| F14 | an unknown `setStatus` status is BadRequest at the request (`setStatus.1`) | harness case `finding:F14` |
+| F3 | `setStatus(active)` re-creating a brief takes the grantor check (`setStatus.3`) | `contact-edit-cannot-restore-briefs` |
+| F4 | `deleteContact` / `setStatus` archived/deleted end the user's access (`revokeAccess`) | `membership-ending-keeps-projections` |
+| M3 | the same writers gate and revoke a contact whose brief binds a Space user without `member` (`endsAccess`, `revokedBy`; a Feature fix) | harness case `finding:M3` |
+| F9 | `createMember` / `createContact` naming a `user` are BadRequest (`.0a`) at the route | `created-contact-binds-no-user` |
+| F10 | `ensureMember` sees a binding held by another contact's document (`ensureMember.7`) | `binding-is-unique` (c) |
+| F11 | `setRoles` / `editContact` re-creating a brief take the grantor check (`.8`), and only for an `active` document | `contact-edit-cannot-restore-briefs` |
+| D-delete-missing-doc | `deleteContact` refuses a missing cascade document up front (Other) | harness case `finding:D-delete-missing-doc` |
 
 No longer expected to mismatch, because #204 (`4171d88`) fixed them on main: F2
 (the own-contact rule for a drifted contact), F5 (the membership gate on
@@ -239,6 +243,6 @@ model), F12 (any Space user adding `member` is today's `memberLabelBy`). Under a
 non-default policy every scenario that reaches that branch is expected to differ
 from main, which implements today's values only.
 
-Model findings M3 (a non-holder contact's ending leaves its user a Space user
-with no brief) is the Feature's own text, so main may agree with the model there;
-where it does, both break REQ `projections-consistent`.
+Model finding M3 (a non-holder contact's ending left its user a Space user with
+no brief) was the Feature's own text; the Feature, the model and production now
+gate and revoke such a contact, so REQ `projections-consistent` holds.
