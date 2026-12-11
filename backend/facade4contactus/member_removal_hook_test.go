@@ -540,6 +540,9 @@ func TestMemberRemovalHook_StaleDuplicateContact(t *testing.T) {
 		"archived": func(ctx context.Context) error {
 			return ArchiveContact(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateOtherContactID))
 		},
+		"removed": func(ctx context.Context) error {
+			return RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateOtherContactID))
+		},
 	}
 	for name, endDuplicate := range end {
 		t.Run(name, func(t *testing.T) {
@@ -684,6 +687,9 @@ func TestMemberRemovalHook_EvidenceReadFailureFailsTheChange(t *testing.T) {
 		"archive status": func(ctx context.Context) error {
 			return SetContactsStatus(userCtx(ctx, membershipManagerID), statusRequest(string(dbmodels.StatusArchived), membershipContactID))
 		},
+		"remove": func(ctx context.Context) error {
+			return RemoveSpaceMember(userCtx(ctx, membershipManagerID), targetContactRequest())
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, db, queue, _ := newHookFixture(t)
@@ -692,4 +698,48 @@ func TestMemberRemovalHook_EvidenceReadFailureFailsTheChange(t *testing.T) {
 			require.Empty(t, queue.tasks)
 		})
 	}
+}
+
+// Copying a document's roles onto its brief can strip a member role the
+// request never named. That ends a membership and triggers the hook, so it
+// takes the membership-ending authority like every other route.
+func TestMemberRemovalHook_RoleEditThatEndsAMembership(t *testing.T) {
+	t.Run("an ordinary member is refused", func(t *testing.T) {
+		ctx, db := newRoleGateFixture(t)
+		queue, _ := installHook(t)
+		writeContactDoc(t, db, roleGateOwnerContactID, update.ByFieldName("roles", []string{}))
+
+		_, _, _, err := UpdateContact(userCtx(facade.WithSneatDB(ctx, readsBeforeWritesDB{DB: db}), roleGateMemberUserID),
+			setRolesRequest(roleGateOwnerContactID, []string{"volunteer"}, nil))
+
+		require.ErrorIs(t, err, facade.ErrForbidden)
+		require.ErrorContains(t, err, "manage space membership")
+		require.Contains(t, readRoleGateBriefRoles(t, db, roleGateOwnerContactID), const4contactus.SpaceMemberRoleMember)
+		require.Empty(t, queue.tasks)
+	})
+	t.Run("a manager's edit ends it and the call arrives", func(t *testing.T) {
+		ctx, db := newRoleGateFixture(t)
+		queue, ext := installHook(t, roleGateMemberUserID)
+		writeContactDoc(t, db, roleGateMemberContactID, update.ByFieldName("roles", []string{}))
+
+		_, _, _, err := UpdateContact(userCtx(facade.WithSneatDB(ctx, readsBeforeWritesDB{DB: db}), roleGateOwnerUserID),
+			setRolesRequest(roleGateMemberContactID, []string{"volunteer"}, nil))
+
+		require.NoError(t, err)
+		require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID), const4contactus.SpaceMemberRoleMember)
+		require.Len(t, queue.tasks, 1)
+		require.Equal(t, roleGateMemberUserID, queue.tasks[0].args[3])
+		require.NoError(t, queue.run(ctx, queue.tasks[0]))
+		require.Equal(t, 1, ext.releases)
+	})
+	t.Run("an edit that keeps the member role needs no extra authority", func(t *testing.T) {
+		ctx, _ := newRoleGateFixture(t)
+		queue, _ := installHook(t)
+
+		_, _, _, err := UpdateContact(userCtx(ctx, roleGateMemberUserID),
+			setRolesRequest(roleGateMemberContactID, []string{"volunteer"}, nil))
+
+		require.NoError(t, err)
+		require.Empty(t, queue.tasks)
+	})
 }

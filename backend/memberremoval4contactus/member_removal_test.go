@@ -329,3 +329,19 @@ func TestDeliver_FailuresAreLoggedAndGiveUpNearTheTaskLifetime(t *testing.T) {
 		})
 	}
 }
+
+func TestDeliver_HandlerPanicIsAFailure(t *testing.T) {
+	departed, departedID := authorityEvent(t, testUser, false, string(dbmodels.StatusActive))
+	ctx, _ := newDB(t, departed)
+	t.Cleanup(RegisterHandler("ext", func(context.Context, MemberRemoval) error { panic("boom") }))
+	var logged []string
+	defer func(f func(context.Context, string, ...any)) { logErrorf = f }(logErrorf)
+	logErrorf = func(_ context.Context, format string, args ...any) {
+		logged = append(logged, fmt.Sprintf(format, args...))
+	}
+
+	err := deliver(ctx, "ext", string(testSpace), testContact, testUser, departedID, changedAtText)
+
+	require.ErrorContains(t, err, "handler panicked: boom")
+	require.Len(t, logged, 1, "the panic is logged like any other failure")
+}

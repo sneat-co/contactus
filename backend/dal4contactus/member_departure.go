@@ -58,10 +58,12 @@ func ReadUserSpaceContacts(ctx context.Context, tx dal.ReadSession, spaceID core
 	evidence := make(UserSpaceContacts, len(userIDs))
 	var users []dbo4userus.UserEntry
 	var records []record.Record
+	seen := make(map[string]bool, len(userIDs))
 	for _, userID := range userIDs {
-		if userID == "" || slices.ContainsFunc(users, func(u dbo4userus.UserEntry) bool { return u.ID == userID }) {
+		if userID == "" || seen[userID] {
 			continue
 		}
+		seen[userID] = true
 		user := dbo4userus.NewUserEntry(userID)
 		users = append(users, user)
 		records = append(records, user.Record)

@@ -26,8 +26,12 @@
 //     give-up. The host provisions Queue with unlimited attempts, no maximum
 //     retry duration and a maximum backoff of at most GiveUpWindow, so the last
 //     attempt before deletion falls inside that window and is logged as such.
-//     If the host stops dispatching before that window, only the earlier
-//     failure logs exist. Nothing else is stored.
+//     A handler panic counts as a failure. A failure logged as a give-up still
+//     returns an error, so a later attempt inside the window may yet succeed.
+//     If the host stops dispatching before that window (a paused queue), no
+//     attempt runs to log the give-up and only the earlier failure logs exist;
+//     the host's monitoring of the queue's oldest task covers that case.
+//     Nothing else is stored.
 //     Founder ruling, 2026-12-11, verbatim: "Accept 31-day cap (Recommended)".
 //     Retries run until success or day 31, every give-up is logged, and the
 //     handler contract states the cap. No new storage.
@@ -275,10 +279,22 @@ func deliverValid(ctx context.Context, extID string, removal MemberRemoval, proo
 	if reg == nil {
 		return fmt.Errorf("no member-removal handler is registered for extension %q", extID)
 	}
-	if err = reg.handler(ctx, removal); err != nil {
+	if err = callHandler(ctx, reg.handler, removal); err != nil {
 		return fmt.Errorf("member-removal handler of extension %q failed: %w", extID, err)
 	}
 	return nil
+}
+
+// callHandler turns a handler panic into an error, so the attempt is logged
+// (as a give-up near the end of the task's lifetime) and retried like any
+// other failure.
+func callHandler(ctx context.Context, handler Handler, removal MemberRemoval) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("handler panicked: %v", r)
+		}
+	}()
+	return handler(ctx, removal)
 }
 
 // departureCommitted reports whether the removing transaction committed: the

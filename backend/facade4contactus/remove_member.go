@@ -62,6 +62,14 @@ func removeSpaceMemberTx(
 		return err
 	}
 
+	// The user records of everyone the contact binds as a member (its document
+	// and its brief), read before the brief is removed and before any write, so
+	// the hook can tell a holder who still belongs through their own contact
+	// from one who departs.
+	if err = params.ReadMembershipEvidence(ctx, tx); err != nil {
+		return err
+	}
+
 	if params.Contact.Record.Exists() {
 		params.ContactUpdates = append(params.ContactUpdates, params.Contact.Data.RemoveRole(const4contactus.SpaceMemberRoleMember)...)
 	}

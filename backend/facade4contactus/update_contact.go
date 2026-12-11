@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
@@ -10,6 +11,7 @@ import (
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -167,12 +169,29 @@ func updateContactTxWorker(
 	}
 
 	if request.Roles != nil {
+		// Read before updateContactRoles edits the document's roles in place.
+		holdersBefore := dal4contactus.MembershipHolders(contact.Data.ContactBase, contactBrief)
 		var contactFieldsUpdated []string
 		if contactFieldsUpdated, err = updateContactRoles(params, *request.Roles); err != nil {
 			return err
 		}
 		if len(contactFieldsUpdated) > 0 {
 			updatedContactFields = append(updatedContactFields, contactFieldsUpdated...)
+			// Copying the document's roles onto the brief can end a membership
+			// the request never named: a brief that carries member while its
+			// document does not loses it. When a contact that bound a member
+			// ends without member, the change takes the membership-ending
+			// authority (every bound user is the caller, or the caller manages
+			// membership), since it triggers the member-removal hook.
+			if len(holdersBefore) > 0 && !slices.Contains(contact.Data.Roles, const4contactus.SpaceMemberRoleMember) {
+				var briefUserID string
+				if contactBrief != nil {
+					briefUserID = contactBrief.UserID
+				}
+				if err = authorizeActingOnMembers(params.ContactusSpaceWorkerParams, contact.Data.UserID, briefUserID); err != nil {
+					return err
+				}
+			}
 			if contactBrief != nil {
 				if err = facade4invitus.CheckPreservedServerRoles(params.Space.ID, contactBrief.Roles, contact.Data.Roles); err != nil {
 					return err
