@@ -2,6 +2,8 @@ package facade4contactus
 
 import (
 	"errors"
+
+	"github.com/dal-go/record/update"
 	"testing"
 
 	"github.com/sneat-co/contactus/backend/dto4contactus"
@@ -36,9 +38,11 @@ func TestMembershipEndGate_OrdinaryMemberCannotEndAnotherMembership(t *testing.T
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, db := newRoleGateFixture(t)
+			queue, _ := installHook(t)
 			err := act(userCtx(ctx, roleGateMemberUserID))
 			require.True(t, errors.Is(err, facade.ErrForbidden), "expected forbidden, got %v", err)
 			require.Equal(t, dbmodels.StatusActive, readRoleGateContact(t, db, roleGateOwnerContactID).Data.Status)
+			require.Empty(t, queue.tasks, "a refused change enqueues nothing")
 		})
 	}
 }
@@ -53,6 +57,11 @@ func TestMembershipEndGate_Allowed(t *testing.T) {
 		ctx, db := newRoleGateFixture(t)
 		require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateMemberUserID), statusRequest(string(dbmodels.StatusArchived), roleGateOtherContactID)))
 		require.Equal(t, dbmodels.StatusArchived, readRoleGateContact(t, db, roleGateOtherContactID).Data.Status)
+	})
+	t.Run("a member archives their own contact bound only by its brief", func(t *testing.T) {
+		ctx, db := newRoleGateFixture(t)
+		writeContactDoc(t, db, roleGateMemberContactID, update.ByFieldName("userID", ""))
+		require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateMemberUserID), statusRequest(string(dbmodels.StatusArchived), roleGateMemberContactID)))
 	})
 	t.Run("the owner archives a member", func(t *testing.T) {
 		ctx, db := newRoleGateFixture(t)

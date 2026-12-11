@@ -242,24 +242,34 @@ func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error 
 }
 
 // authorizeMembershipEnd gates the bulk writers (DeleteContact,
-// SetContactsStatus) when they end a user's active membership through a
-// contact, by the same rule authorizeMembershipChange applies to
-// RemoveSpaceMember and ArchiveContact: the member themself, or a caller who
-// can manage membership. Without it, any member of a Space could delete or
-// archive another member's contact -- the payer's included -- and so trigger
-// every extension's member-removal hook (seat release, payer-left
-// cancellation). A contact that is not an active, user-bound member passes.
-func authorizeMembershipEnd(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry) error {
-	if contact.Data.UserID == "" || contact.Data.Status != dbmodels.StatusActive ||
-		!slices.Contains(contact.Data.Roles, const4contactus.SpaceMemberRoleMember) {
+// SetContactsStatus) when they end a user's membership through a contact --
+// an active, user-bound member document, or a brief (briefBefore, as it was
+// before the change) that binds a user with the member role -- by the same
+// rule authorizeMembershipChange applies to RemoveSpaceMember and
+// ArchiveContact: the member themself, or a caller who can manage membership.
+// Without it, any member of a Space could delete or archive another member's
+// contact -- the payer's included -- and so trigger every extension's
+// member-removal hook (seat release, payer-left cancellation). Any other
+// contact passes.
+func authorizeMembershipEnd(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry, briefBefore *briefs4contactus.ContactBrief) error {
+	docBindsMember := contact.Data.UserID != "" && contact.Data.Status == dbmodels.StatusActive &&
+		slices.Contains(contact.Data.Roles, const4contactus.SpaceMemberRoleMember)
+	if !docBindsMember && !briefBindsMember(briefBefore) {
 		return nil
 	}
 	callerUserID := params.UserID()
 	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
-	if callerContactID == contact.ID || contact.Data.UserID == callerUserID || canManageMembership(callerBrief) {
+	if callerContactID == contact.ID || contact.Data.UserID == callerUserID ||
+		(briefBefore != nil && briefBefore.UserID == callerUserID) || canManageMembership(callerBrief) {
 		return nil
 	}
 	return errSpaceMembershipManagementRequired()
+}
+
+// briefBindsMember reports whether a Space brief binds a user with the member
+// role.
+func briefBindsMember(brief *briefs4contactus.ContactBrief) bool {
+	return brief != nil && brief.UserID != "" && slices.Contains(brief.Roles, const4contactus.SpaceMemberRoleMember)
 }
 
 func updateContactMembershipRoles(

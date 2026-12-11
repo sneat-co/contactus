@@ -7,6 +7,10 @@ package facade4contactus
 import (
 	"context"
 	"errors"
+	"github.com/dal-go/record/update"
+	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"slices"
 	"testing"
 	"time"
@@ -90,19 +94,31 @@ func (e *seatExtension) handle(_ context.Context, removal memberremoval4contactu
 	return nil
 }
 
+// installHook registers the fake extension, holding a seat for each of
+// seatedUserIDs assigned long before anything else happens, and the fake
+// queue.
+func installHook(t *testing.T, seatedUserIDs ...string) (*hookQueue, *seatExtension) {
+	t.Helper()
+	queue := &hookQueue{}
+	memberremoval4contactus.InitDelays(func(key string, fn any) delaying.Delayer {
+		queue.deliver = fn.(func(context.Context, string, string, string, string, string, string) error)
+		return queue
+	})
+	ext := &seatExtension{seats: map[string]time.Time{}}
+	for _, userID := range seatedUserIDs {
+		ext.seats[userID] = time.Now().Add(-time.Hour)
+	}
+	t.Cleanup(memberremoval4contactus.RegisterHandler(hookTestExtID, ext.handle))
+	return queue, ext
+}
+
 // newHookFixture registers the fake extension and the fake queue, and joins
 // the target user to the membership fixture's Space, with a seat assigned
 // long before anything else happens.
 func newHookFixture(t *testing.T) (context.Context, dal.DB, *hookQueue, *seatExtension) {
 	t.Helper()
 	ctx, db := newMembershipFixture(t, true)
-	queue := &hookQueue{}
-	memberremoval4contactus.InitDelays(func(key string, fn any) delaying.Delayer {
-		queue.deliver = fn.(func(context.Context, string, string, string, string, string, string) error)
-		return queue
-	})
-	ext := &seatExtension{seats: map[string]time.Time{membershipTargetID: time.Now().Add(-time.Hour)}}
-	t.Cleanup(memberremoval4contactus.RegisterHandler(hookTestExtID, ext.handle))
+	queue, ext := installHook(t, membershipTargetID)
 
 	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), membershipRequest(dto4contactus.SpaceMembershipBySelfJoin, membershipTargetID)))
 	require.Empty(t, queue.tasks, "joining enqueues nothing")
@@ -292,4 +308,112 @@ func TestMemberRemovalHook_EnqueueFailureFailsTheRemoval(t *testing.T) {
 	require.ErrorContains(t, removeTarget(ctx), "cloud tasks unavailable")
 	requireTargetIsMember(t, db, true)
 	require.Contains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+}
+
+// writeContactDoc changes a contact document directly, to set up drift.
+func writeContactDoc(t *testing.T, db dal.DB, contactID string, updates ...update.Update) {
+	t.Helper()
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Update(ctx, dal4contactus.NewContactKey(testSpaceID, contactID), updates)
+	}))
+}
+
+func roleGateRemoval(contactID string) dto4contactus.ContactRequest {
+	return dto4contactus.ContactRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID}, ContactID: contactID}
+}
+
+// A member bound only by a brief (the contact document is missing) and
+// removed from the Space gets the call even after rejoining before dispatch;
+// an aborted attempt still calls nothing.
+func TestMemberRemovalHook_BriefOnlyRemoval(t *testing.T) {
+	setUp := func(t *testing.T) (context.Context, dal.DB, *hookQueue, *seatExtension) {
+		ctx, db := newRemoveMemberFixture(t)
+		require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Delete(ctx, dal4contactus.NewContactKey(testSpaceID, roleGateMemberContactID))
+		}))
+		queue, ext := installHook(t, roleGateMemberUserID)
+		return ctx, db, queue, ext
+	}
+	t.Run("committed, then rejoined before dispatch", func(t *testing.T) {
+		ctx, db, queue, ext := setUp(t)
+		require.NoError(t, RemoveSpaceMember(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateMemberContactID)))
+		require.NotContains(t, readSpaceUserIDs(t, db), roleGateMemberUserID)
+		require.Len(t, queue.tasks, 1)
+		require.Equal(t, []string{hookTestExtID, string(testSpaceID), roleGateMemberContactID, roleGateMemberUserID}, queue.tasks[0].args[:4])
+
+		require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Update(ctx, dbo4spaceus.NewSpaceKey(testSpaceID), []update.Update{
+				update.ByFieldName("userIDs", []string{roleGateOwnerUserID, roleGateMemberUserID})})
+		}))
+		require.NoError(t, queue.run(ctx, queue.tasks[0]))
+		require.Len(t, ext.calls, 1, "the rejoin does not hide the committed departure")
+		require.Equal(t, 1, ext.releases)
+	})
+	t.Run("aborted", func(t *testing.T) {
+		ctx, db, queue, ext := setUp(t)
+		require.ErrorIs(t, RemoveSpaceMember(userCtx(facade.WithSneatDB(ctx, abortingDB{DB: db}), roleGateOwnerUserID), roleGateRemoval(roleGateMemberContactID)), errCommitFailed)
+		require.Contains(t, readSpaceUserIDs(t, db), roleGateMemberUserID)
+		require.Len(t, queue.tasks, 1)
+		requireNoAuthorityEvent(t, db, queue.tasks[0])
+		require.NoError(t, queue.run(ctx, queue.tasks[0]))
+		require.Empty(t, ext.calls)
+	})
+}
+
+// Archiving a stale duplicate contact still bound to a user does not end the
+// membership that user holds through their current contact.
+func TestMemberRemovalHook_StaleDuplicateContactIsNotADeparture(t *testing.T) {
+	ctx, db := newRoleGateFixture(t)
+	queue, _ := installHook(t, roleGateMemberUserID)
+	writeContactDoc(t, db, roleGateOtherContactID, update.ByFieldName("userID", roleGateMemberUserID))
+
+	require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(string(dbmodels.StatusArchived), roleGateOtherContactID)))
+
+	require.Equal(t, dbmodels.StatusArchived, readRoleGateContact(t, db, roleGateOtherContactID).Data.Status)
+	require.Empty(t, queue.tasks, "the member still holds membership through their own contact")
+}
+
+// A member bound by the brief's role alone (the document lacks it) loses
+// membership when the role is stripped, and the call arrives.
+func TestMemberRemovalHook_BriefOnlyRoleLoss(t *testing.T) {
+	ctx, db := newRoleGateFixture(t)
+	queue, ext := installHook(t, roleGateMemberUserID)
+	writeContactDoc(t, db, roleGateMemberContactID, update.ByFieldName("roles", []string{}))
+
+	require.NoError(t, ArchiveContact(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateMemberContactID)))
+
+	require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID), const4contactus.SpaceMemberRoleMember)
+	require.Len(t, queue.tasks, 1)
+	require.Equal(t, roleGateMemberUserID, queue.tasks[0].args[3])
+	require.NoError(t, queue.run(ctx, queue.tasks[0]))
+	require.Equal(t, 1, ext.releases)
+}
+
+// Archiving a contact whose document is already archived still removes its
+// member brief, which ends the membership the brief held.
+func TestMemberRemovalHook_StatusCascadeRemovesAMemberBrief(t *testing.T) {
+	ctx, db := newRoleGateFixture(t)
+	queue, ext := installHook(t, roleGateMemberUserID)
+	writeContactDoc(t, db, roleGateMemberContactID, update.ByFieldName("status", dbmodels.StatusArchived))
+
+	require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(string(dbmodels.StatusArchived), roleGateMemberContactID)))
+
+	require.Len(t, queue.tasks, 1)
+	require.Equal(t, roleGateMemberUserID, queue.tasks[0].args[3])
+	require.NoError(t, queue.run(ctx, queue.tasks[0]))
+	require.Equal(t, 1, ext.releases)
+}
+
+// Deleting a contact whose document is already deleted still removes its
+// member brief, which ends the membership the brief held.
+func TestMemberRemovalHook_DeleteRemovesAMemberBriefOfADeletedDocument(t *testing.T) {
+	ctx, db := newRoleGateFixture(t)
+	queue, ext := installHook(t, roleGateMemberUserID)
+	writeContactDoc(t, db, roleGateMemberContactID, update.ByFieldName("status", dbmodels.StatusDeleted))
+
+	require.NoError(t, DeleteContact(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateMemberContactID)))
+
+	require.Len(t, queue.tasks, 1)
+	require.NoError(t, queue.run(ctx, queue.tasks[0]))
+	require.Equal(t, 1, ext.releases)
 }

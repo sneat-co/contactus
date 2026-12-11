@@ -20,14 +20,19 @@ type ContactWorkerParams struct {
 	InitializeAuthority bool
 	MembershipChanged   bool
 	authorityBefore     *contract4contactus.ContactAuthorityState
-	departedUserIDs     []string
+	briefBefore         *briefMembership
+	lostAccessUserIDs   []string
 }
 
-// AddDepartedUser declares that userID loses access to the Space through this
-// contact in the current transaction, so the member-removal hook is enqueued
-// for them even if the contact record does not name them or does not exist.
-func (v *ContactWorkerParams) AddDepartedUser(userID string) {
-	v.departedUserIDs = append(v.departedUserIDs, userID)
+// AddUserWhoLostAccess declares that the worker removed userID from the
+// Space's userIDs in the current transaction, so the member-removal hook is
+// enqueued for them whatever the contact document or briefs say.
+func (v *ContactWorkerParams) AddUserWhoLostAccess(userID string) {
+	v.lostAccessUserIDs = append(v.lostAccessUserIDs, userID)
+}
+
+func (v *ContactWorkerParams) currentBrief() briefMembership {
+	return newBriefMembership(v.SpaceModuleEntry.Data.Contacts[v.Contact.ID])
 }
 
 func (v *ContactWorkerParams) authority() contract4contactus.ContactAuthorityState {
@@ -40,6 +45,11 @@ func (v *ContactWorkerParams) GetRecords(ctx context.Context, tx dal.ReadSession
 	if v.authorityBefore == nil && v.Contact.Record.Exists() {
 		before := v.authority()
 		v.authorityBefore = &before
+	}
+	if v.briefBefore == nil {
+		// A copy: workers mutate the brief, including its roles, in place.
+		brief := v.currentBrief()
+		v.briefBefore = &brief
 	}
 	return nil
 }
@@ -72,6 +82,26 @@ func RunContactWorker(
 }
 
 func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *ContactWorkerParams) (err error) {
+	departure := contactDeparture{
+		contactID:  params.Contact.ID,
+		docAfter:   params.authority(),
+		briefAfter: params.currentBrief(),
+		lostAccess: params.lostAccessUserIDs,
+	}
+	if params.Contact.Record.Exists() {
+		departure.docBefore = params.authorityBefore
+	}
+	if params.briefBefore != nil {
+		departure.briefBefore = *params.briefBefore
+	}
+	departed := departure.departedUsers(params.SpaceModuleEntry.Data)
+	if len(departed) > 0 && params.Contact.Record.Exists() {
+		// A departure is always recorded by an authority event, which is the
+		// member-removal hook's commit proof, even when the contact document
+		// itself did not change (a brief-only role loss).
+		params.MembershipChanged = true
+	}
+
 	authorityChanged := false
 	if params.Contact.Record.Exists() && (params.InitializeAuthority || params.MembershipChanged || (params.authorityBefore != nil && *params.authorityBefore != params.authority())) {
 		params.Contact.Data.RotateAuthorityGenerations()
@@ -85,25 +115,26 @@ func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, param
 			return err
 		}
 		if authorityChanged {
-			if err = recordContactAuthorityTransition(ctx, tx, params.Space.ID, params.Contact.ID, params.authorityBefore, params.Contact.Data.ContactBase, params.Started, params.departedUserIDs); err != nil {
+			if err = recordContactAuthorityTransition(ctx, tx, params.Space.ID, params.Contact.ID, params.authorityBefore, params.Contact.Data.ContactBase, params.Started, departed); err != nil {
 				return err
 			}
-			params.departedUserIDs = nil
 		}
 		params.ContactUpdates = nil
 		params.InitializeAuthority = false
 		params.MembershipChanged = false
 		current := params.authority()
 		params.authorityBefore = &current
-	}
-	if len(params.departedUserIDs) > 0 {
-		// No authority event was written (there is no contact record), so the
-		// hook checks the Space's user list instead of an event.
-		if err = enqueueMemberRemovals(ctx, params.Space.ID, params.Contact.ID, departedUserIDs(nil, contract4contactus.ContactAuthorityState{}, params.departedUserIDs), ""); err != nil {
+	} else if len(departed) > 0 {
+		// No contact document: only its brief bound the departing user.
+		if err = recordDepartureWithoutContact(ctx, tx, params.Space.ID, params.Contact.ID, params.Started, departed); err != nil {
 			return err
 		}
-		params.departedUserIDs = nil
 	}
+	// A second flush in the same transaction must not report the same
+	// departure again.
+	params.lostAccessUserIDs = nil
+	briefNow := params.currentBrief()
+	params.briefBefore = &briefNow
 	return err
 }
 

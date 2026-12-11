@@ -9,7 +9,6 @@ import (
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	contractdal "github.com/sneat-co/sneat-ext-contracts/contactus/dal4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -87,7 +86,15 @@ func TestRegisterHandler(t *testing.T) {
 	unregister := RegisterHandler("ext", noop)
 	require.PanicsWithValue(t, `memberremoval4contactus.RegisterHandler: extension "ext" is already registered`, func() { RegisterHandler("ext", noop) })
 	unregister()
-	RegisterHandler("ext", noop)() // registrable again after unregistering
+	unregisterAgain := RegisterHandler("ext", noop) // registrable again after unregistering
+	unregister()                                    // a stale unregister leaves the new registration alone
+	mu.RLock()
+	require.NotNil(t, handlers["ext"])
+	mu.RUnlock()
+	unregisterAgain()
+	mu.RLock()
+	require.Nil(t, handlers["ext"])
+	mu.RUnlock()
 }
 
 func TestInitDelays(t *testing.T) {
@@ -116,6 +123,7 @@ func TestEnqueue_RefusesInvalidDeparture(t *testing.T) {
 		"space":   func(d *Departure) { d.SpaceID = "" },
 		"contact": func(d *Departure) { d.ContactID = " " },
 		"user":    func(d *Departure) { d.UserID = "" },
+		"proof":   func(d *Departure) { d.ProofEventID = " " },
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := validDeparture()
@@ -193,37 +201,26 @@ func authorityEvent(t *testing.T, userID string, member bool, status string) (re
 	return r, event.ID()
 }
 
-func spaceRecord(t *testing.T, userIDs ...string) record.Record {
-	t.Helper()
-	space := dbo4spaceus.NewSpaceEntry(testSpace)
-	space.Data.Type = coretypes.SpaceTypeCompany
-	space.Data.Title = "Acme"
-	space.Data.Status = dbmodels.StatusActive
-	space.Data.CreatedAt = time.Now()
-	space.Data.CreatedBy = "seed"
-	space.Data.IncreaseVersion(time.Now(), "seed")
-	space.Data.UserIDs = userIDs
-	return space.Record
-}
-
 func TestDeliver_DropsMalformedPayload(t *testing.T) {
 	h := &recordingHandler{}
 	register(t, "ext", h)
 	ctx, _ := newDB(t)
-	require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "", "not-a-time"))
-	require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, "", "", changedAtText))
+	require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "proof", "not-a-time"))
+	require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, "", "proof", changedAtText))
+	require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "", changedAtText), "no proof")
+	require.NoError(t, deliver(ctx, " ", string(testSpace), testContact, testUser, "proof", changedAtText), "no extension")
 	require.Empty(t, h.calls)
 }
 
 func TestDeliver_UnregisteredExtensionIsRetried(t *testing.T) {
 	ctx, _ := newDB(t)
-	require.ErrorContains(t, deliver(ctx, "gone", string(testSpace), testContact, testUser, "", changedAtText), `no member-removal handler is registered for extension "gone"`)
+	require.ErrorContains(t, deliver(ctx, "gone", string(testSpace), testContact, testUser, "proof", changedAtText), `no member-removal handler is registered for extension "gone"`)
 }
 
 func TestDeliver_DBUnavailableIsRetried(t *testing.T) {
 	register(t, "ext", &recordingHandler{})
 	ctx := facade.WithSneatDBProvider(context.Background(), func(context.Context) (dal.DB, error) { return nil, errors.New("no db") })
-	require.ErrorContains(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "", changedAtText), "no db")
+	require.ErrorContains(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "proof", changedAtText), "no db")
 }
 
 type failingGetDB struct {
@@ -236,9 +233,7 @@ func TestDeliver_ReadFailureIsRetried(t *testing.T) {
 	h := &recordingHandler{}
 	register(t, "ext", h)
 	ctx := facade.WithSneatDB(context.Background(), failingGetDB{DB: sneatcoretesting.NewMemoryDB()})
-	for _, proof := range []string{"proof", ""} {
-		require.ErrorContains(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, proof, changedAtText), "get failed")
-	}
+	require.ErrorContains(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "proof", changedAtText), "get failed")
 	require.Empty(t, h.calls)
 }
 
@@ -270,25 +265,6 @@ func TestDeliver_ProofEvent(t *testing.T) {
 			}
 			require.Equal(t, []MemberRemoval{{SpaceID: testSpace, UserID: testUser, ContactID: testContact,
 				ChangedAt: time.Date(2026, 12, 11, 8, 0, 0, 500000000, time.UTC)}}, h.calls)
-		})
-	}
-}
-
-func TestDeliver_NoProofChecksSpaceUsers(t *testing.T) {
-	for name, tc := range map[string]struct {
-		records  func(t *testing.T) []record.Record
-		wantCall bool
-	}{
-		"space gone":          {records: func(*testing.T) []record.Record { return nil }, wantCall: true},
-		"user not in space":   {records: func(t *testing.T) []record.Record { return []record.Record{spaceRecord(t, "other")} }, wantCall: true},
-		"user still in space": {records: func(t *testing.T) []record.Record { return []record.Record{spaceRecord(t, "other", testUser)} }},
-	} {
-		t.Run(name, func(t *testing.T) {
-			ctx, _ := newDB(t, tc.records(t)...)
-			h := &recordingHandler{}
-			register(t, "ext", h)
-			require.NoError(t, deliver(ctx, "ext", string(testSpace), testContact, testUser, "", changedAtText))
-			require.Equal(t, tc.wantCall, len(h.calls) == 1, "calls: %v", h.calls)
 		})
 	}
 }

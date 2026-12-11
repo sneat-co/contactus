@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -50,6 +51,9 @@ func deleteContactTxWorker(
 	// AddSpaceModuleUpdates both records the update and marks the space module
 	// record as changed, which applySpaceModuleUpdates requires before it will
 	// persist the update (a raw append to SpaceModuleUpdates fails that guard).
+	// The briefs as they were before this change, for the member-removal
+	// hook: removing a member brief is a departure.
+	briefsBefore := maps.Clone(params.SpaceModuleEntry.Data.Contacts)
 	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactID))
 
 	if err := params.Space.Data.Validate(); err != nil {
@@ -68,10 +72,13 @@ func deleteContactTxWorker(
 	changedContacts := make([]deletedContactChange, 0, len(subContacts)+1)
 	contactKeysToDelete := make([]*record.Key, 0, len(subContacts)+1)
 	for _, candidate := range append(subContacts, contact) {
-		if candidate.Data.Status == dbmodels.StatusDeleted {
+		// An already deleted document is skipped unless this deletion removes
+		// a brief that still binds a member (only the top contact's brief is
+		// removed here).
+		if candidate.Data.Status == dbmodels.StatusDeleted && (candidate.ID != contactID || !briefBindsMember(briefsBefore[contactID])) {
 			continue
 		}
-		if err = authorizeMembershipEnd(params, candidate); err != nil {
+		if err = authorizeMembershipEnd(params, candidate, briefsBefore[candidate.ID]); err != nil {
 			return err
 		}
 		changedContacts = append(changedContacts, deletedContactChange{
@@ -93,7 +100,7 @@ func deleteContactTxWorker(
 		changed.contact.Data.Status = dbmodels.StatusDeleted
 		changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
 		changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-		if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.Space.ID, changed.contact.ID, &changed.before, changed.contact.Data.ContactBase, params.Started); err != nil {
+		if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started); err != nil {
 			return err
 		}
 	}

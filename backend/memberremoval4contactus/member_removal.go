@@ -6,7 +6,8 @@
 // Space, archived, deleted, loses the member role, or is rebound to another
 // user), the writing transaction enqueues one delayed Cloud Task per
 // registered extension BEFORE it commits. The task runs Delay later, checks
-// that the change really committed, and only then calls the handler.
+// that the change really committed (the authority event the same transaction
+// inserted exists), and only then calls the handler.
 //
 // Contract for handlers:
 //
@@ -15,25 +16,30 @@
 //     since; a handler must act only on what existed before ChangedAt (for
 //     example, release a seat assigned before it, keep one assigned after).
 //   - Delivery is at least once. A handler is called again after any error
-//     (the task is retried until it succeeds) and may be called more than once
-//     for one departure, so it must be idempotent.
-//   - ChangedAt is read from the clock inside the transaction attempt, after
-//     its reads and just before it commits, so the commit follows ChangedAt by
-//     at most the rest of that attempt.
+//     and may be called more than once for one departure, so it must be
+//     idempotent. Retries are bounded only by the queue: the host provisions
+//     Queue with unlimited attempts and no maximum retry duration, and Cloud
+//     Tasks still deletes any task 31 days after it was created, so an
+//     extension failing for longer than that misses the departure.
+//   - ChangedAt is read from the producing host's clock inside the transaction
+//     attempt, after its reads and just before it commits, so the commit
+//     follows ChangedAt by at most the rest of that attempt. Ordering it
+//     against another host's timestamps (a seat assigned after a rejoin)
+//     relies on synchronised server clocks: the skew between Google Cloud
+//     hosts is far below the time a rejoin and a fresh assignment take, as
+//     each needs the removal committed and a new request after it.
 package memberremoval4contactus
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dal-go/record"
-	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
@@ -80,15 +86,19 @@ type Departure struct {
 	// ProofEventID is the ID of the contact authority event the same
 	// transaction inserts. The event is immutable and its ID depends on
 	// authority epochs drawn fresh for each transaction attempt, so it exists
-	// if and only if this attempt committed. Empty only when the transaction
-	// has no contact record to write an event for; the task then checks the
-	// Space's user list instead.
+	// if and only if this attempt committed.
 	ProofEventID string
+}
+
+// registration is one RegisterHandler call, so that its unregister removes
+// that registration and never a later one for the same extension.
+type registration struct {
+	handler Handler
 }
 
 var (
 	mu       sync.RWMutex
-	handlers = map[coretypes.ExtID]Handler{}
+	handlers = map[coretypes.ExtID]*registration{}
 	delayer  delaying.Delayer
 
 	// Seams for tests.
@@ -113,11 +123,14 @@ func RegisterHandler(extID coretypes.ExtID, handler Handler) (unregister func())
 	if _, exists := handlers[extID]; exists {
 		panic(fmt.Sprintf("memberremoval4contactus.RegisterHandler: extension %q is already registered", extID))
 	}
-	handlers[extID] = handler
+	reg := &registration{handler: handler}
+	handlers[extID] = reg
 	return func() {
 		mu.Lock()
 		defer mu.Unlock()
-		delete(handlers, extID)
+		if handlers[extID] == reg {
+			delete(handlers, extID)
+		}
 	}
 }
 
@@ -174,6 +187,9 @@ func (d Departure) validate() error {
 	if strings.TrimSpace(d.UserID) == "" {
 		return errors.New("user ID is required")
 	}
+	if strings.TrimSpace(d.ProofEventID) == "" {
+		return errors.New("proof event ID is required")
+	}
 	return nil
 }
 
@@ -190,14 +206,18 @@ func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventI
 		logus.Errorf(ctx, "member-removal task dropped: invalid change time %q: %v", changedAt, err)
 		return nil
 	}
-	if err = (Departure{SpaceID: removal.SpaceID, ContactID: contactID, UserID: userID}).validate(); err != nil {
+	if err = (Departure{SpaceID: removal.SpaceID, ContactID: contactID, UserID: userID, ProofEventID: proofEventID}).validate(); err != nil {
 		logus.Errorf(ctx, "member-removal task dropped: %v", err)
 		return nil
 	}
+	if strings.TrimSpace(extID) == "" {
+		logus.Errorf(ctx, "member-removal task dropped: no extension ID")
+		return nil
+	}
 	mu.RLock()
-	handler := handlers[coretypes.ExtID(extID)]
+	reg := handlers[coretypes.ExtID(extID)]
 	mu.RUnlock()
-	if handler == nil {
+	if reg == nil {
 		return fmt.Errorf("no member-removal handler is registered for extension %q", extID)
 	}
 	committed, err := departureCommitted(ctx, removal, proofEventID)
@@ -209,40 +229,31 @@ func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventI
 			extID, userID, spaceID, changedAt)
 		return nil
 	}
-	if err = handler(ctx, removal); err != nil {
+	if err = reg.handler(ctx, removal); err != nil {
 		return fmt.Errorf("member-removal handler of extension %q failed: %w", extID, err)
 	}
 	return nil
 }
 
-// departureCommitted reports whether the removing transaction committed.
+// departureCommitted reports whether the removing transaction committed: the
+// authority event it inserted exists.
 func departureCommitted(ctx context.Context, removal MemberRemoval, proofEventID string) (bool, error) {
 	db, err := getDB(ctx)
 	if err != nil {
 		return false, err
 	}
-	if proofEventID != "" {
-		event := new(contract4contactus.ContactAuthorityEvent)
-		eventRecord := record.NewRecordWithData(AuthorityEventKey(removal.SpaceID, proofEventID), event)
-		if err = db.Get(ctx, eventRecord); err != nil {
-			if record.IsNotFound(err) {
-				return false, nil
-			}
-			return false, err
-		}
-		// The event is the departing contact's, and through it the user is no
-		// longer an active member.
-		stillMember := event.UserID == removal.UserID && event.Member && event.Status == string(dbmodels.StatusActive)
-		return event.ContactID == removal.ContactID && !stillMember, nil
-	}
-	space := dbo4spaceus.NewSpaceEntry(removal.SpaceID)
-	if err = db.Get(ctx, space.Record); err != nil {
+	event := new(contract4contactus.ContactAuthorityEvent)
+	eventRecord := record.NewRecordWithData(AuthorityEventKey(removal.SpaceID, proofEventID), event)
+	if err = db.Get(ctx, eventRecord); err != nil {
 		if record.IsNotFound(err) {
-			return true, nil // the Space is gone, so is the user's membership
+			return false, nil
 		}
 		return false, err
 	}
-	return !slices.Contains(space.Data.UserIDs, removal.UserID), nil
+	// The event is the departing contact's, and through it the user is no
+	// longer an active member.
+	stillMember := event.UserID == removal.UserID && event.Member && event.Status == string(dbmodels.StatusActive)
+	return event.ContactID == removal.ContactID && !stillMember, nil
 }
 
 // AuthorityEventKey is the key of a contact authority event, by ID. It is the
