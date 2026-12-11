@@ -732,6 +732,50 @@ func TestMemberRemovalHook_RoleEditThatEndsAMembership(t *testing.T) {
 		require.NoError(t, queue.run(ctx, queue.tasks[0]))
 		require.Equal(t, 1, ext.releases)
 	})
+	// A stale contact whose brief binds the member (its document lacks the
+	// role) loses member when a manager edits its roles; the member still
+	// belongs through their own contact when their user record says so.
+	staleBrief := func(t *testing.T) (context.Context, dal.DB) {
+		ctx, db := newRoleGateFixture(t)
+		moduleKey := dbo4spaceus.NewSpaceModuleKey(testSpaceID, const4contactus.ExtensionID)
+		require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+			return tx.Update(ctx, moduleKey, []update.Update{update.ByFieldPath([]string{"contacts", roleGateOtherContactID, "userID"}, roleGateMemberUserID)})
+		}))
+		writeContactDoc(t, db, roleGateOtherContactID, update.ByFieldName("roles", []string{}))
+		return ctx, db
+	}
+	for _, ownRecord := range []bool{true, false} {
+		t.Run(fmt.Sprintf("a stale brief, own record %v", ownRecord), func(t *testing.T) {
+			ctx, db := staleBrief(t)
+			queue, _ := installHook(t)
+			if ownRecord {
+				seedUserRecord(t, db, roleGateMemberUserID, roleGateMemberContactID)
+			}
+
+			_, _, _, err := UpdateContact(userCtx(facade.WithSneatDB(ctx, readsBeforeWritesDB{DB: db}), roleGateOwnerUserID),
+				setRolesRequest(roleGateOtherContactID, []string{"volunteer"}, nil))
+
+			require.NoError(t, err)
+			require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateOtherContactID), const4contactus.SpaceMemberRoleMember)
+			if ownRecord {
+				require.Empty(t, queue.tasks, "the member still holds membership through their own contact")
+				return
+			}
+			require.Len(t, queue.tasks, 1, "no evidence: the departure is emitted")
+			require.Equal(t, roleGateMemberUserID, queue.tasks[0].args[3])
+		})
+	}
+	t.Run("an evidence read failure fails the edit", func(t *testing.T) {
+		ctx, db := staleBrief(t)
+		queue, _ := installHook(t)
+
+		_, _, _, err := UpdateContact(userCtx(facade.WithSneatDB(ctx, failingUserReadsDB{DB: db}), roleGateOwnerUserID),
+			setRolesRequest(roleGateOtherContactID, []string{"volunteer"}, nil))
+
+		require.ErrorContains(t, err, "user records unavailable")
+		require.Contains(t, readRoleGateBriefRoles(t, db, roleGateOtherContactID), const4contactus.SpaceMemberRoleMember)
+		require.Empty(t, queue.tasks)
+	})
 	t.Run("an edit that keeps the member role needs no extra authority", func(t *testing.T) {
 		ctx, _ := newRoleGateFixture(t)
 		queue, _ := installHook(t)

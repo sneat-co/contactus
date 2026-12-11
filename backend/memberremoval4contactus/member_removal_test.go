@@ -340,8 +340,14 @@ func TestDeliver_HandlerPanicIsAFailure(t *testing.T) {
 		logged = append(logged, fmt.Sprintf(format, args...))
 	}
 
-	err := deliver(ctx, "ext", string(testSpace), testContact, testUser, departedID, changedAtText)
+	changedAt, err := time.Parse(time.RFC3339Nano, changedAtText)
+	require.NoError(t, err)
+	defer func(f func() time.Time) { now = f }(now)
+	now = func() time.Time { return changedAt.Add(TaskLifetime - time.Hour) }
+
+	err = deliver(ctx, "ext", string(testSpace), testContact, testUser, departedID, changedAtText)
 
 	require.ErrorContains(t, err, "handler panicked: boom")
 	require.Len(t, logged, 1, "the panic is logged like any other failure")
+	require.Contains(t, logged[0], "GIVES UP", "inside the give-up window a panic is a give-up too")
 }

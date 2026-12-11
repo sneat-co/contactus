@@ -38,8 +38,15 @@ func (v *ContactWorkerParams) NoteUserRecord(userID string, user *dbo4userus.Use
 // ReadMembershipEvidence reads the user records of the contact's
 // MembershipHolders, for workers that end a membership without reading them
 // otherwise. Call it after GetRecords and before the first write.
-func (v *ContactWorkerParams) ReadMembershipEvidence(ctx context.Context, tx dal.ReadSession) (err error) {
-	v.userContacts, err = ReadUserSpaceContacts(ctx, tx, v.Space.ID, MembershipHolders(v.Contact.Data.ContactBase, v.SpaceModuleEntry.Data.Contacts[v.Contact.ID])...)
+func (v *ContactWorkerParams) ReadMembershipEvidence(ctx context.Context, tx dal.ReadSession) error {
+	return v.ReadUsersEvidence(ctx, tx, MembershipHolders(v.Contact.Data.ContactBase, v.SpaceModuleEntry.Data.Contacts[v.Contact.ID])...)
+}
+
+// ReadUsersEvidence reads the user records of userIDs as membership evidence,
+// for a worker that captured the holders before it started editing the
+// contact. Call it before the first write.
+func (v *ContactWorkerParams) ReadUsersEvidence(ctx context.Context, tx dal.ReadSession, userIDs ...string) (err error) {
+	v.userContacts, err = ReadUserSpaceContacts(ctx, tx, v.Space.ID, userIDs...)
 	return err
 }
 

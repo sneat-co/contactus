@@ -191,6 +191,12 @@ func updateContactTxWorker(
 				if err = authorizeActingOnMembers(params.ContactusSpaceWorkerParams, contact.Data.UserID, briefUserID); err != nil {
 					return err
 				}
+				// The holders' own user records, read before the first write,
+				// tell a holder who still belongs through their own contact
+				// from one who departs.
+				if err = params.ReadUsersEvidence(ctx, tx, holdersBefore...); err != nil {
+					return err
+				}
 			}
 			if contactBrief != nil {
 				if err = facade4invitus.CheckPreservedServerRoles(params.Space.ID, contactBrief.Roles, contact.Data.Roles); err != nil {
