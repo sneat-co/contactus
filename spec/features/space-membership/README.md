@@ -22,7 +22,7 @@ This Feature states the rules as intent, so that an executable model (SpecScore 
 
 ## Behavior
 
-Code citations are against `sneat-co/contactus` `origin/main` at `2e2c862` and `sneat-co/sneat-core-modules` `v0.142.2`, the version contactus pins. That version's files cited here are identical on core-modules `origin/main` (`8415392`).
+Code citations are against `sneat-co/contactus` `origin/main` at `2e2c862` and `sneat-co/sneat-core-modules` `v0.142.2`, the version contactus pins. The cited core-modules files (`spaceus/dal4spaceus/`, `invitus/facade4invitus/grantable_member_role.go`, `server_assigned_space_role.go`, `claim_personal_invite.go`) are identical on core-modules `origin/main` (`8415392`). The statuses under each AC were judged by reading the code, not by running tests.
 
 ### Domain
 
@@ -30,9 +30,9 @@ Code citations are against `sneat-co/contactus` `origin/main` at `2e2c862` and `
 
 - `spaceUsers`: the Space's user list (`spaces/{S}.userIDs`). Being in it is **access**: every write to the Space requires it (core-modules `spaceus/dal4spaceus/space_worker.go:126-137`).
 - `moduleUsers`: the Contactus module record's own user list (`spaces/{S}/ext/contactus.userIDs`), a second read gate.
-- `briefs`: contact ID → brief. A brief has an optional bound `user` and a set of `roles`. It is the authority record: every role gate reads the caller's roles from the caller's brief.
+- `briefs`: contact ID → brief. A brief has an optional bound `user` and a set of `roles`. Every Contactus role gate reads the caller's roles from the caller's brief. Core-modules' owner and admin checks (Space delete, invite revoke) read the caller's user record (`spaces[S].roles`) instead (core-modules `spaceus/dal4spaceus/space_owner_authority.go:83-92`); see Open Question 8.
 - `docs`: contact ID → contact document, with an optional bound `user`, a set of `roles` and a `status` (`active`, `archived` or `deleted`).
-- `userRecords`: user → that user's own list of Spaces (`spaceIDs`), with one entry per Space (`spaces[S]`: the user's contact ID in `S` and roles), and an optional default Space.
+- `userRecords`: user → that user's own list of Spaces (`spaceIDs`), with one entry per Space (`spaces[S]`: the user's contact ID in `S` and roles), and an optional default Space. `spaces[S].roles` is written when a user joins (`ensureMember`, invite claim) and is not touched by `setRoles` or `archiveContact`.
 
 **Vocabulary.**
 
@@ -86,7 +86,7 @@ Whether a caller is a membership manager MUST be decided by the one shared table
 
 #### REQ: unbound-member-by-any-user
 
-Any Space user MUST be able to create a member contact that is bound to no user, with ordinary roles. Doing so MUST NOT change `spaceUsers`, `moduleUsers` or any user record.
+Any Space user whose own brief has the `member` role MUST be able to create a member contact that is bound to no user, with ordinary roles. Doing so MUST NOT change `spaceUsers`, `moduleUsers` or any user record.
 
 #### REQ: access-grant-channels
 
@@ -94,7 +94,7 @@ A user MUST be bound to a contact of `S` and added to `spaceUsers` only by:
 
 1. a membership manager (`ensureMember` with `by = manager`);
 2. the user themself, through `ensureMember` with `by = self_join`, after the calling extension has applied its own join policy. A self-join MUST bind only the authenticated caller and MUST NOT grant `owner`;
-3. claiming an invite (Invitus).
+3. claiming an invite, under Invitus's rules, which include a Space's invite gate (core-modules `invite-product-gate` Feature).
 
 #### REQ: one-binding-per-user
 
@@ -102,7 +102,7 @@ In `S`, a user MUST be bound by at most one contact, and a contact MUST be bound
 
 #### REQ: authority-roles-need-a-grantor
 
-Adding an authority-conferring role to any contact, by any path (role edit, contact creation, `ensureMember`'s `owner?`, status restore, invite), MUST require a caller who holds a grantor role in `S`. No caller, not even an owner, may add an authority-conferring role to their own contact.
+Adding an authority-conferring role to any contact, by any client path (role edit, contact creation, status restore, invite), MUST require a caller who holds a grantor role in `S`. No caller, not even an owner, may add an authority-conferring role to their own contact through these paths. `ensureMember`'s `owner?` is not covered: its rule is Open Question 2.
 
 #### REQ: authority-roles-revoked-by-a-grantor
 
@@ -114,11 +114,11 @@ A role edit MUST NOT remove the `member` role. Ending a membership MUST go throu
 
 #### REQ: server-assigned-roles-trusted-only
 
-No client operation in this Feature, by any caller, MUST add or remove a server-assigned role, or restore a contact that carries one.
+No client operation in this Feature, by any caller, MUST be allowed to add or remove a server-assigned role, or to restore a contact that carries one.
 
 #### REQ: remove-member-authority
 
-`removeMember(contact)` MUST be allowed only when the caller is a membership manager, or the contact is the caller's own ("leave the Space"). A contact is the caller's own only when every user it binds, through its document and through its brief, is the caller. Otherwise it MUST be refused as forbidden.
+`removeMember(contact)` MUST be allowed only when the caller is a membership manager, or the contact is the caller's own ("leave the Space"). A contact is the caller's own only when every user it binds, through its document and through its brief, is the caller (*pending `cg-team-mvp`*: on `main` a binding through either one is enough). Otherwise it MUST be refused as forbidden.
 
 #### REQ: remove-member-effects
 
@@ -133,7 +133,7 @@ For a contact that binds no user, it MUST remove the brief and the document's `m
 
 #### REQ: never-empty-space
 
-No operation MUST leave `spaceUsers` empty. Removing the last Space user MUST be refused; the way to end such a Space is deleting it (core-modules `space-delete-and-invite-revoke` Feature).
+An operation MUST NOT leave `spaceUsers` empty. Removing the last Space user MUST be refused; the way to end such a Space is deleting it (core-modules `space-delete-and-invite-revoke` Feature).
 
 #### REQ: projections-consistent
 
@@ -197,7 +197,7 @@ It does not change what `deleteContact` and `setStatus` do to `spaceUsers` (see 
 **When** outsider D calls `createMember`, `setRoles(cC, add [adult])`, `removeMember(cC)`, `archiveContact(cC)`, `setStatus([cC], archived)` or `deleteContact(cC)`
 **Then** each is refused as "not a member of the space", and the Space state and every user record are unchanged.
 
-**Implemented on origin/main:** yes. Every route runs through `RunModuleSpaceWorkerWithUserCtx`, which calls `authorizeSpaceAccess` (core-modules `spaceus/dal4spaceus/module_space_worker.go:308`, `space_worker.go:126-137`).
+**Implemented on origin/main:** yes. Every route reaches `RunModuleSpaceWorkerWithUserCtx`: `RunContactWorker` and `RunContactusSpaceWorker` through `backend/dal4contactus/contact_worker.go:63` and `contactus_space_worker.go:39`; `createMember` through `CreateSpaceItem` (`create_contact.go:62`, core-modules `space_worker.go:400`). It refuses a caller not in `spaceUsers` before the transaction (core-modules `module_space_worker.go:308`, `space_worker.go:126-137`).
 
 ### AC: manager-table
 
@@ -217,7 +217,7 @@ It does not change what `deleteContact` and `setStatus` do to `spaceUsers` (see 
 **When** C calls `createMember` for a new contact `cN` with roles `[child]`
 **Then** `cN` exists with roles `child` and `member` on its document and brief, bound to no user; `spaceUsers` and `moduleUsers` stay `[A, B, E, C]`; no user record changes.
 
-**Implemented on origin/main:** yes. `backend/facade4contactus/create_member.go:34-36`; role gate `create_contact.go:120-128`.
+**Implemented on origin/main:** yes. `backend/facade4contactus/create_member.go:34-36`; caller's `member` role `create_contact.go:96-100`; role gate `create_contact.go:120-128`.
 
 ### AC: member-cannot-create-authority-contact
 
@@ -288,16 +288,6 @@ It does not change what `deleteContact` and `setStatus` do to `spaceUsers` (see 
 **Then** both are refused as forbidden ("may not write an elevated space member role onto their own contact") and nothing changes.
 
 **Implemented on origin/main:** yes. Core-modules `grantable_member_role.go:200-202`, via `backend/facade4contactus/update_contact_roles.go:44-52`.
-
-### AC: owner-flag-needs-a-grantor
-
-**Requirements:** space-membership#req:authority-roles-need-a-grantor
-
-**Given** the fixture
-**When** E (contributor, not a grantor) calls `ensureMember(cK, user D, owner, by manager)`; separately, E calls `ensureMember(cE, user E, owner, by manager)`
-**Then** both are refused as forbidden and nothing changes.
-
-**Implemented on origin/main:** no. `ensureSpaceMemberTx` checks only that the caller is a manager (`backend/facade4contactus/ensure_space_member.go:92-97`), then adds `owner` and `contributor` (`121-129`). The first call makes D an owner; the second makes E an owner of their own contact. See finding F1 in `formal/PILOT.md`, and Open Question 2 on the contributor's tier.
 
 ### AC: grantor-revokes-authority-roles
 
@@ -452,12 +442,13 @@ It does not change what `deleteContact` and `setStatus` do to `spaceUsers` (see 
 ## Open Questions
 
 1. **May the last owner leave, or step down, while other users remain?** Today A may `removeMember(cA)` or `setRoles(cA, remove [owner])` when B, E and C remain (`backend/facade4contactus/remove_member.go:114-117` says this is deliberately left to the founder). The Space is then left with no owner. The same question applies to the last membership manager.
-2. **Which tier is `contributor`?** It counts as a membership manager (`ensure_space_member.go:200-202`), so a contributor may add and remove any member, including owners. Yet `grantable_member_role.go:117-121` says the founder has not ratified its tier for invites, and a contributor may not write an authority-conferring role directly.
+2. **Which tier is `contributor`, and who may use `ensureMember`'s `owner?`?** A contributor counts as a membership manager (`backend/facade4contactus/ensure_space_member.go:200-202`), so it may add and remove any member, owners included. `grantable_member_role.go:117-121` says the founder has not ratified its tier for invites, and a contributor may not write an authority-conferring role directly. `ensureMember` with `owner?` checks only that the actor is a manager (`ensure_space_member.go:92-97`, `121-129`), so today a contributor may make another user, or themself, an owner. Two stated intents conflict here: `ensure_space_member.go:187-189` and `grantable_member_role.go:41-48` say a manager may mint owners, while `grantable_member_role.go:171-181` says only a grantor may write an elevated role and nobody may elevate their own contact. A production flow relies on the self case (sneat-go `pkg/modules/sportius/core_port.go:91`: actor equals user with `owner?` goes down the manager path). See finding F1.
 3. **May a manager evict, or strip the roles of, a higher-ranked member?** Today E (contributor) may `removeMember(cA)` and evict the owner, and B (admin) may remove `owner` from A, because `removeMember` checks only "is a manager" (`ensure_space_member.go:235-241`) and role removal only "holds a grantor role".
 4. **Should `deleteContact` and `setStatus` archived/deleted of a user-bound member contact revoke that user's access, as `removeMember` does, or be refused in favour of `removeMember`?** Either satisfies AC `delete-leaves-no-ghost`; today they do neither.
 5. **Should a brief that binds a user and carries `member` always imply that the user is a Space user?** Every binding path in scope grants access with `member`, and `customer` is the documented exception. No REQ states this yet.
 6. **What should refusing to join do?** Invitus already records an invite's decline. Retire the `RefuseToJoinSpace` stub, or give it a defined effect?
 7. **Should `removeMember` unbind the contact's document (clear its user and `joined`) and drop its other roles?** Today it drops only `member` (`remove_member.go:65-67`), which is what lets finding F3 re-create an owner's brief.
+8. **Must a user's own `spaces[S].roles` mirror the roles of the brief that binds them, and which one is authoritative?** `setRoles` and `archiveContact` change only the document and the brief (`update_contact_roles.go:78-117`, `154-177`), while core-modules' owner and admin checks read `spaces[S].roles` (`space_owner_authority.go:83-92`). Today an owner demoted by `setRoles(cA, remove [owner])` can still delete the Space or revoke its invites, and a member promoted to owner by `setRoles` cannot. See finding F8.
 
 ---
 *This document follows the https://specscore.md/feature-specification*
