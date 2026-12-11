@@ -37,7 +37,7 @@ import {
 import { ContactusServicesModule, ContactusSpaceService } from '../../services';
 import { SpaceServiceModule } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
-import { Subject } from 'rxjs';
+import { catchError, EMPTY, map, Subject, switchMap, tap } from 'rxjs';
 
 @Component({
   imports: [
@@ -108,25 +108,39 @@ export class ContactsPageComponent
         this.$group.set(q.get('group') || undefined);
       },
     });
-    this.spaceIDChanged$.subscribe({
-      next: (spaceID) => {
-        if (!spaceID) {
-          return;
-        }
-        this.contactusSpaceService
-          .watchContactBriefs(this.space.id)
-          .pipe(this.takeUntilDestroyed(), this.takeUntilSpaceIdChanged())
-          .subscribe({
-            next: (contacts) => {
-              const space = this.$space();
-              if (space.id !== spaceID) {
-                return;
-              }
-              this.setSpaceContacts(contacts.map(addSpace(space)) || []);
-            },
-          });
-      },
-    });
+    // One contacts watch per space: switchMap ends the previous space's watch
+    // when the space changes, clears the old space's contacts first, and a
+    // failed watch does not stop the next space's. It is correct with any
+    // @sneat/space-components version, including those before the
+    // spaceIDChanged$ replay fix (sneat-libs#226).
+    this.spaceIDChanged$
+      .pipe(
+        // Another space's contacts must not show while this one's load.
+        tap(() => this.$allContacts.set(undefined)),
+        switchMap((spaceID) =>
+          spaceID
+            ? this.contactusSpaceService.watchContactBriefs(spaceID).pipe(
+                map((contacts) => ({ spaceID, contacts })),
+                // A failed watch is reported; the next space still loads.
+                catchError((err) => {
+                  this.errorLogger.logError(err, 'Failed to load contacts');
+                  return EMPTY;
+                }),
+              )
+            : EMPTY,
+        ),
+        this.takeUntilDestroyed(),
+      )
+      .subscribe({
+        next: ({ spaceID, contacts }) => {
+          const space = this.$space();
+          if (space.id !== spaceID) {
+            return;
+          }
+          this.setSpaceContacts(contacts.map(addSpace(space)) || []);
+        },
+        error: this.errorLogger.logErrorHandler('Failed to load contacts'),
+      });
   }
 
   protected $titleIcon = computed(() => {

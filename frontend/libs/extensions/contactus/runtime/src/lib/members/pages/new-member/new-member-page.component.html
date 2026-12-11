@@ -39,42 +39,16 @@
 <ion-content class="cardy">
   @switch ($contactType()) {
     @case ("person") {
-      @if (space.id && space.type !== "family") {
-        <ion-segment [value]="$inviteType()" (ionChange)="onTabChanged($event)">
-          <ion-segment-button value="mass">
-            Mass invite [{{ space.id }} - {{ space.type }}]
-          </ion-segment-button>
-          <ion-segment-button value="personal"
-            >Personal invite</ion-segment-button
-          >
-        </ion-segment>
-      }
-
-      @switch ($inviteType()) {
-        @case ("personal") {
-          <sneat-new-member-form
-            [$space]="$space()"
-            [$contact]="$contact()"
-            (contactChange)="$contact.set($event)"
-          />
-        }
-        @case ("mass") {
-          <ion-card>
-            <ion-card-content>
-              <sneat-invite-links [contactusSpace]="contactusSpace" />
-
-              <p>
-                <b>Or</b> you can send
-                <a
-                  href=""
-                  (click)="$inviteType.set('personal'); $event.preventDefault()"
-                  >personal invite</a
-                >
-                by email.
-              </p>
-            </ion-card-content>
-          </ion-card>
-        }
+      <!-- A personal invite only: "mass invite" links carried a PIN that
+           only the browser knew, so the join page could never find them. -->
+      <!-- The form's steps depend on the space type (family or not), so it
+           waits for it. -->
+      @if ($spaceType()) {
+        <sneat-new-member-form
+          [$space]="$space()"
+          [$contact]="$contact()"
+          (contactChange)="$contact.set($event)"
+        />
       }
     }
     @case ("animal") {

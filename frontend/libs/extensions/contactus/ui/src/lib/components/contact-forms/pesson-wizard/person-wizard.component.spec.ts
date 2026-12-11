@@ -72,7 +72,9 @@ describe('PersonWizardComponent', () => {
     const emit = vi.spyOn(component.contactChange, 'emit');
     c().onGenderChanged('male');
     expect(emit).toHaveBeenCalledWith(
-      expect.objectContaining({ dbo: expect.objectContaining({ gender: 'male' }) }),
+      expect.objectContaining({
+        dbo: expect.objectContaining({ gender: 'male' }),
+      }),
     );
   });
 
@@ -91,7 +93,9 @@ describe('PersonWizardComponent', () => {
     const emit = vi.spyOn(component.contactChange, 'emit');
     c().onAgeGroupChanged('pet');
     expect(emit).toHaveBeenCalledWith(
-      expect.objectContaining({ dbo: expect.objectContaining({ type: 'animal' }) }),
+      expect.objectContaining({
+        dbo: expect.objectContaining({ type: 'animal' }),
+      }),
     );
   });
 
@@ -112,15 +116,15 @@ describe('PersonWizardComponent', () => {
   });
 
   it('nextFromName throws without a names form component', () => {
-    expect(() =>
-      c().nextFromName({ stopPropagation: vi.fn() }),
-    ).toThrow('!namesFormComponent');
+    expect(() => c().nextFromName({ stopPropagation: vi.fn() })).toThrow(
+      '!namesFormComponent',
+    );
   });
 
   it('onRelatedAsChanged throws without a user contact id', () => {
-    expect(() =>
-      c().onRelatedAsChanged({ parent: { created: {} } }),
-    ).toThrow('!$userContactID()');
+    expect(() => c().onRelatedAsChanged({ parent: { created: {} } })).toThrow(
+      '!$userContactID()',
+    );
   });
 
   it('onPhoneChanged emits the contact with the channels step', () => {
@@ -147,5 +151,48 @@ describe('PersonWizardComponent', () => {
     c().nextFromName({ stopPropagation: vi.fn() });
     expect(openNext).toHaveBeenCalledWith('name');
     expect(component.show.nameNext).toBe(false);
+  });
+
+  describe('for a company member (requirements hide age group and relation)', () => {
+    beforeEach(() => {
+      fixture.componentRef.setInput('$space', { id: 'acme', type: 'company' });
+      fixture.componentRef.setInput('$contact', {
+        id: '',
+        space: { id: 'acme', type: 'company' },
+        dbo: { type: 'person' },
+      });
+      fixture.componentRef.setInput('requires', {
+        ageGroup: { hide: true },
+        relatedAs: { hide: true },
+        roles: { required: true },
+      });
+      fixture.detectChanges();
+      component.show = {};
+    });
+
+    it('skips the age group and opens gender', () => {
+      c().openNext('contactType');
+      expect(component.show.ageGroup).toBeFalsy();
+      expect(component.show.gender).toBe(true);
+    });
+
+    it('after gender, skips "related as" and opens the name', () => {
+      c().openNext('gender');
+      expect(component.show.relatedAs).toBeFalsy();
+      expect(component.show.name).toBe(true);
+      expect(c().$wizardStep()).toBe('name');
+    });
+  });
+
+  it('still walks a family member through age group and relation', () => {
+    fixture.componentRef.setInput('$space', { id: 'fam', type: 'family' });
+    fixture.componentRef.setInput('requires', {
+      ageGroup: { required: true },
+      relatedAs: { required: true },
+    });
+    fixture.detectChanges();
+    component.show = {};
+    c().openNext('contactType');
+    expect(component.show.ageGroup).toBe(true);
   });
 });

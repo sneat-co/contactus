@@ -1,5 +1,7 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ErrorLogger } from '@sneat/core';
+import { Subject, throwError } from 'rxjs';
 
 import { ContactsPageComponent } from './contacts-page.component';
 import { provideContactusMocks } from '../../testing/test-utils';
@@ -97,5 +99,75 @@ describe('ContactsPageComponent', () => {
 
   it('$selectedContacts is undefined before contacts load', () => {
     expect(t().$selectedContacts()).toBeUndefined();
+  });
+
+  it('keeps watching the contacts of the space it shows, one space at a time', async () => {
+    const { mockContactusSpaceService } =
+      await import('../../testing/test-utils');
+    const contacts1$ = new Subject<{ id: string; brief: object }[]>();
+    const contacts2$ = new Subject<{ id: string; brief: object }[]>();
+    // Once-only, so the shared mock is left as other tests expect it.
+    mockContactusSpaceService.watchContactBriefs
+      .mockReturnValueOnce(contacts1$ as never)
+      .mockReturnValueOnce(contacts2$ as never);
+    const setSpace = (id: string) => {
+      (
+        component as unknown as {
+          setSpaceContext(s: { id: string; type: string }): void;
+        }
+      ).setSpaceContext({ id, type: 'company' });
+      TestBed.tick();
+    };
+    const shownIDs = () =>
+      (component as unknown as { $allContacts(): { id: string }[] })
+        .$allContacts()
+        ?.map((c) => c.id);
+
+    setSpace('s1');
+    expect(mockContactusSpaceService.watchContactBriefs).toHaveBeenCalledWith(
+      's1',
+    );
+    // A watch ended by the replayed space ID would ignore this emission.
+    contacts1$.next([{ id: 'bob', brief: { title: 'Bob' } }]);
+    expect(shownIDs()).toEqual(['bob']);
+    expect(contacts1$.observed).toBe(true);
+
+    setSpace('s2');
+    // The first space's watch ends, and its contacts are not shown for s2.
+    expect(contacts1$.observed).toBe(false);
+    expect(shownIDs()).toBeUndefined();
+    contacts2$.next([{ id: 'carol', brief: { title: 'Carol' } }]);
+    expect(shownIDs()).toEqual(['carol']);
+  });
+
+  it('reports a failed contacts watch and still loads the next space', async () => {
+    const { mockContactusSpaceService } =
+      await import('../../testing/test-utils');
+    const contacts2$ = new Subject<{ id: string; brief: object }[]>();
+    mockContactusSpaceService.watchContactBriefs
+      .mockReturnValueOnce(throwError(() => new Error('denied')) as never)
+      .mockReturnValueOnce(contacts2$ as never);
+    const setSpace = (id: string) => {
+      (
+        component as unknown as {
+          setSpaceContext(s: { id: string; type: string }): void;
+        }
+      ).setSpaceContext({ id, type: 'company' });
+      TestBed.tick();
+    };
+    const errorLogger = TestBed.inject(ErrorLogger);
+    setSpace('s1');
+    expect(errorLogger.logError).toHaveBeenCalledWith(
+      expect.any(Error),
+      'Failed to load contacts',
+    );
+    setSpace('s2');
+    expect(contacts2$.observed).toBe(true);
+    contacts2$.next([{ id: 'carol', brief: { title: 'Carol' } }]);
+    expect(
+      (component as unknown as { $allContacts(): { id: string }[] })
+        .$allContacts()
+        ?.map((c) => c.id),
+    ).toEqual(['carol']);
   });
 });

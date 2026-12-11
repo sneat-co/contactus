@@ -73,10 +73,18 @@ export class NewMemberFormComponent
   extends WithNewContactInput
   implements OnChanges
 {
-  public personRequirements: IPersonRequirements = {
+  // A signal, so $isContactReady and $canSubmit follow requirement changes
+  // under zoneless change detection.
+  private readonly $personRequirements = signal<IPersonRequirements>({
     ageGroup: { required: true },
     gender: { required: true },
-  };
+  });
+  public get personRequirements(): IPersonRequirements {
+    return this.$personRequirements();
+  }
+  public set personRequirements(value: IPersonRequirements) {
+    this.$personRequirements.set(value);
+  }
 
   private readonly navController = inject(NavController);
 
@@ -108,7 +116,8 @@ export class NewMemberFormComponent
       url += '&ageGroup=' + ageGroup;
     }
     url += namesToUrlParams(contact.dbo.names);
-    url += '&utm_source=sneat.app&utm_medium=share_link&utm_campaign=new_member';
+    url +=
+      '&utm_source=sneat.app&utm_medium=share_link&utm_campaign=new_member';
     return url;
   });
 
@@ -232,6 +241,11 @@ export class NewMemberFormComponent
 
     const request: ICreateSpaceMemberRequest = {
       ...contact.dbo,
+      // The API requires an age group; a company or team member is not asked
+      // for one (the step is hidden), so it is sent as unknown.
+      ageGroup:
+        contact.dbo.ageGroup ||
+        (this.personRequirements.ageGroup?.hide ? 'unknown' : undefined),
       type: contact.dbo.type as MemberContactType,
       status: 'active',
       countryID: '--',

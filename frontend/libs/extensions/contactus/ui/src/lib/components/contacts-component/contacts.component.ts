@@ -46,6 +46,7 @@ import { IContactAddEventArgs } from '../contact-events';
 import { ContactsByTypeComponent } from '../contacts-by-type';
 import { ICheckChangedArgs } from '../contacts-checklist';
 import { ContactsComponentCommand } from '../contacts-component.commands';
+import { CONTACTS_ROLE_TABS } from './contacts-role-tabs';
 import { ContactsListItemComponent } from '../contacts-list-item/contacts-list-item.component';
 import { OptionalContactRoleIdAndBrief } from '../contact-forms/new-contact';
 
@@ -181,14 +182,15 @@ export class ContactsComponent extends SneatBaseComponent implements OnInit {
     return contactsByRole;
   });
 
-  readonly roles: readonly ISelectItem[] = [
-    { id: '', title: 'All', iconName: 'people-outline' },
-    { id: 'freight_agent', title: 'Agents', iconName: 'body-outline' },
-    { id: 'buyer', title: 'Buyers', iconName: 'cash-outline' },
-    { id: 'dispatcher', title: 'Dispatchers', iconName: 'business-outline' },
-    { id: 'trucker', title: 'Truckers', iconName: 'bus-outline' },
-    { id: 'shipping_line', title: 'Shipping lines', iconName: 'boat-outline' },
-  ];
+  private readonly roleTabs = inject(CONTACTS_ROLE_TABS);
+
+  // The role filter tabs for this space's type (CONTACTS_ROLE_TABS); none
+  // when the app configures fewer than two for it.
+  protected readonly $roles = computed<readonly ISelectItem[]>(() => {
+    const spaceType = this.$space().type;
+    const tabs = (spaceType && this.roleTabs[spaceType]) || [];
+    return tabs.length > 1 ? tabs : [];
+  });
 
   protected $canAdd = computed<boolean>(() => {
     const role = this.$roleID();

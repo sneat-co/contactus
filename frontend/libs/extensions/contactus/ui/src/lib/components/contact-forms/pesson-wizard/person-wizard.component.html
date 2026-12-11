@@ -6,7 +6,7 @@
 <!--<p>contact: {{ $contact() | json }}</p>-->
 <!--<p>wizardStep: {{wizardStep}}</p>-->
 
-@if (show.ageGroup) {
+@if (!requires().ageGroup?.hide && show.ageGroup) {
   <sneat-age-group-form
     [spaceType]="$contact().space.type"
     [hidePetOption]="hidePetOption()"
@@ -16,7 +16,7 @@
   />
 }
 
-@if (show.gender) {
+@if (!requires().gender?.hide && show.gender) {
   <ion-card>
     <sneat-gender-form
       [disabled]="disabled()"

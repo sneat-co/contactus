@@ -1,9 +1,9 @@
 @let space = $space();
 @let role = $roleID();
 
-@if (space.type === 'company') {
+@let roles = $roles();
+@if (roles.length) {
   <ion-segment [value]="role" (ionChange)="onRoleChanged($event)">
-    <!--		<ion-segment-button>All</ion-segment-button>-->
     @for (r of roles; track r.id) {
       <ion-segment-button [value]="r.id">
         @if (r.iconName) {
