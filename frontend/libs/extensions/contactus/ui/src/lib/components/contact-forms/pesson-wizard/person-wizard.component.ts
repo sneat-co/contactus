@@ -486,7 +486,9 @@ export class PersonWizardComponent
           !nextField?.hide && !this.isHiddenByRequirements(nextStep.id);
         this.show = { ...this.show, [nextStep.id]: showNextField };
         if (!showNextField) {
-          this.openNext(nextStep.id);
+          // Move past the hidden step; the active step must be one shown.
+          currentStepID = nextStep.id;
+          continue;
         }
         this.$wizardStep.set(nextStep.id);
         if (this.stepHasValue(nextStep.id)) {

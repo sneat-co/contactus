@@ -180,6 +180,7 @@ describe('PersonWizardComponent', () => {
       c().openNext('gender');
       expect(component.show.relatedAs).toBeFalsy();
       expect(component.show.name).toBe(true);
+      expect(c().$wizardStep()).toBe('name');
     });
   });
 

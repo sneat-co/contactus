@@ -63,9 +63,7 @@ describe('NewMemberFormComponent', () => {
           imports: [],
           schemas: [CUSTOM_ELEMENTS_SCHEMA],
           template: '',
-          providers: [
-            { provide: IonicNavController, useValue: navController },
-          ],
+          providers: [{ provide: IonicNavController, useValue: navController }],
         },
       })
       .compileComponents();
@@ -187,6 +185,22 @@ describe('NewMemberFormComponent', () => {
       expect(spaceNav.navigateBackToSpacePage).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'fam1' }),
         'members',
+      );
+    });
+
+    it('sends an unknown age group for a company member, who is not asked', () => {
+      setInputs(
+        { id: 'co1', type: 'company' },
+        { type: 'person', gender: 'female', names: { firstName: 'Erin' } },
+      );
+      testable.personRequirements = {
+        ageGroup: { hide: true },
+        gender: { required: true },
+      };
+      testable.contactusSpace = { dbo: { contacts: {} } };
+      testable.submit();
+      expect(memberService.createMember).toHaveBeenCalledWith(
+        expect.objectContaining({ spaceID: 'co1', ageGroup: 'unknown' }),
       );
     });
 
