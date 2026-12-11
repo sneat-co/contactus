@@ -60,7 +60,7 @@ Each **policy parameter** is a founder decision that has not been made. Today's 
 | `contributorManages` | Does `contributor` make its holder a membership manager? (Open Question 2) | `true`, `false` | `true` |
 | `ownerFlagBy` | Who may use `ensureMember`'s `owner`? (Open Question 2) | `manager`, `grantorNotSelf` | `manager` |
 | `actOnHigherRank` | May a manager remove, demote or out-grant a member of higher rank? (Open Question 3) | `true`, `false` | `true` |
-| `endingByStatusOrDelete` | What do `deleteContact` and `setStatus` archived/deleted do to the user whose access they end? (Open Question 4) | `refuse`, `revokeAccess` | `revokeAccess` (`membership_ending.go`, since `d6faaaa`, finding F4) |
+| `endingByStatusOrDelete` | What do `deleteContact` and `setStatus` archived/deleted do to the user whose access they end? (Open Question 4) | `refuse`, `revokeAccess` | `revokeAccess` (`membership_ending.go`, since #213 (`d6faaaa`), finding F4) |
 | `memberLabelBy` | Who may add `member` to an existing contact by a role edit? (Open Question 8) | `anySpaceUser`, `managerOrSelf` | `anySpaceUser` |
 | `removeUnbindsDocument` | Does `removeMember` clear the document's user and other roles? (Open Question 6) | `true`, `false` | `false` |
 
@@ -95,7 +95,7 @@ Joining through an invite (Invitus claim) also binds a user and grants access; i
 
 Where `origin/main` differs from the operations above. The differential test is expected to mismatch on these cases; the harness marks them by finding id (`formal/PILOT.md`).
 
-None are open. Fixed by `d6faaaa` (PR `membership-fixes`), and no longer divergences:
+None are open. Fixed by #213 (`d6faaaa`), and no longer divergences:
 
 | Former divergence | REQ / AC | Finding | Fix |
 |---|---|---|---|
@@ -271,7 +271,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** C calls `createMember(roles [], user A)`, or `createMember(roles [], user D)`
 **Then** both are refused as BadRequest and nothing is created.
 
-**Implemented on origin/main:** yes, since `d6faaaa`: both routes refuse a client-supplied binding at request validation (`backend/dto4contactus/create_contact.go`, `ClientCreateContactRequest`; `backend/dal4contactus/create_member.go`). Finding F9, now fixed.
+**Implemented on origin/main:** yes, since #213 (`d6faaaa`): both routes refuse a client-supplied binding at request validation (`backend/dto4contactus/create_contact.go`, `ClientCreateContactRequest`; `backend/dal4contactus/create_member.go`). Finding F9, now fixed.
 
 ### AC: member-cannot-create-authority-contact
 
@@ -321,7 +321,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** D calls `ensureMember(cM, user D, by self_join)`; separately, A calls `ensureMember(cA, user A, by self_join)`
 **Then** D's call is refused as Forbidden and changes nothing: `cM` stays unbound with roles `[contributor]`, D is not in `spaceUsers` or `moduleUsers`, and D's record does not list `S`. A's call is allowed and changes nothing: A is already a Space user and `cA` already binds A, so it confers nothing new.
 
-**Implemented on origin/main:** yes, since `d6faaaa`: `backend/facade4contactus/ensure_space_member.go` check 5a. Finding F13, now fixed.
+**Implemented on origin/main:** yes, since #213 (`d6faaaa`): `backend/facade4contactus/ensure_space_member.go` check 5a. Finding F13, now fixed.
 
 ### AC: binding-is-unique
 
@@ -331,7 +331,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** (a) B calls `ensureMember(cK, user C, by manager)`; (b) B calls `ensureMember(cC, user D, by manager)`; (c) after A2 has called `removeMember(cA)` (A's brief is gone, `cA`'s document still binds A), A2 calls `ensureMember(cK, user A, by manager)`
 **Then** each is refused as BadRequest and changes nothing.
 
-**Implemented on origin/main:** yes. (a) and (b) in `backend/facade4contactus/ensure_space_member.go`; (c) since `d6faaaa`, which also searches contact documents for another binding. Finding F10, now fixed.
+**Implemented on origin/main:** yes. (a) and (b) in `backend/facade4contactus/ensure_space_member.go`; (c) since #213 (`d6faaaa`), which also searches contact documents for another binding. Finding F10, now fixed.
 
 ### AC: grantor-grants-authority-roles
 
@@ -461,7 +461,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** C calls `deleteContact(cB)` or `setStatus([cB], archived)`; separately, B calls `deleteContact(cC)`, C calls `deleteContact(cC)`, and C calls `deleteContact(cK)`
 **Then** C's calls on `cB` are refused as Forbidden and change nothing. The other three pass the gate; what they then do to C's access is AC `membership-ending-keeps-projections`, and `deleteContact(cK)` (no user) proceeds as in the operations table.
 
-**Implemented on origin/main:** yes, since #204 (`4171d88`); since `d6faaaa` the gate is `membershipEnding.gate` (`backend/facade4contactus/membership_ending.go`), called from `delete_contact.go` and `set_contact_status.go`. Finding F5, now fixed.
+**Implemented on origin/main:** yes, since #204 (`4171d88`); since #213 (`d6faaaa`) the gate is `membershipEnding.gate` (`backend/facade4contactus/membership_ending.go`), called from `delete_contact.go` and `set_contact_status.go`. Finding F5, now fixed.
 
 ### AC: membership-ending-keeps-projections
 
@@ -471,7 +471,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** B calls `deleteContact(cC)`, or `setStatus([cC], archived)`
 **Then** with `endingByStatusOrDelete = refuse`, the call is refused as BadRequest and nothing changes. With `revokeAccess`, `cC` gets the new status and loses its brief, and C's access ends as in AC `manager-removes-member` (`spaceUsers = moduleUsers = [A, A2, B, E]`, C's record without `S`). Either way no Space user is left without a brief.
 
-**Implemented on origin/main:** yes, for `revokeAccess`, since `d6faaaa` (`backend/facade4contactus/membership_ending.go`). Finding F4, now fixed.
+**Implemented on origin/main:** yes, for `revokeAccess`, since #213 (`d6faaaa`) (`backend/facade4contactus/membership_ending.go`). Finding F4, now fixed.
 
 ### AC: delete-removes-descendant-briefs
 
@@ -491,7 +491,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** C calls `setStatus([cA], active)`; separately, C calls `setRoles(cA, add [adult])`; separately, B calls `setRoles(cZ, add [adult])`
 **Then** C's two calls are refused as Forbidden and change nothing, because re-creating `cA`'s brief would write `creator`, `owner` and `contributor` for a caller with no grantor role. B's call sets `cZ`'s document roles to `[member, adult]` and creates no brief, because `cZ` is not `active`.
 
-**Implemented on origin/main:** yes, since `d6faaaa`: re-creating a brief takes the grantor check (`authorizeBriefRecreation`, from `set_contact_status.go` and `update_contact.go`), and `update_contact` re-creates one only for an `active` document. Findings F3 and F11, now fixed.
+**Implemented on origin/main:** yes, since #213 (`d6faaaa`): re-creating a brief takes the grantor check (`authorizeBriefRecreation`, from `set_contact_status.go` and `update_contact.go`), and `update_contact` re-creates one only for an `active` document. Findings F3 and F11, now fixed.
 
 ### AC: departure-notified-once-committed
 
@@ -520,7 +520,7 @@ Each is a policy parameter above unless it says otherwise.
 1. **May the last owner leave, or step down, while other users remain?** (`lastOwnerMayStepDown`.) Today A may `removeMember(cA)` or `setRoles(cA, remove [owner])` when A is the only owner and others remain (`backend/facade4contactus/remove_member.go:114-117` leaves this to the founder). The Space is then left with no owner. The same question applies to the last membership manager.
 2. **Which tier is `contributor`, and who may use `ensureMember`'s `owner`?** (`contributorManages`, `ownerFlagBy`.) A contributor counts as a membership manager (`ensure_space_member.go:200-202`), so it may add and remove any member, owners included; `grantable_member_role.go:117-121` says the founder has not ratified its tier for invites. `ensureMember` with `owner` checks only that the actor is a manager (`ensure_space_member.go:92-97`, `121-129`), so today a contributor may make another user, or themself, an owner. Two stated intents conflict: `ensure_space_member.go:187-189` and `grantable_member_role.go:41-48` say a manager may mint owners; `grantable_member_role.go:171-181` says only a grantor may write an elevated role and nobody may elevate their own contact. A production flow relies on the self case (sneat-go `pkg/modules/sportius/core_port.go:91`). A manager can also give a user `owner` without the flag, by binding them to a contact that already carries it; `ownerFlagBy = grantorNotSelf` does not yet say whether that path follows the same rule. See finding F1.
 3. **May a manager remove, demote or out-grant a member of higher rank?** (`actOnHigherRank`.) Today E (contributor) may `removeMember(cA)`, B (admin) may remove `owner` from A or grant `owner` to C. No code or spec states a rank order; the Feature uses a proposed one for `false` (Policy parameters), which the founder should confirm with this answer.
-4. **What should `deleteContact` and `setStatus` archived/deleted do to a membership holder's user?** (`endingByStatusOrDelete`.) Refuse in favour of `removeMember`, or revoke access as `removeMember` does. Today they revoke access (`d6faaaa`, closing finding F4); the founder may still choose `refuse`.
+4. **What should `deleteContact` and `setStatus` archived/deleted do to a membership holder's user?** (`endingByStatusOrDelete`.) Refuse in favour of `removeMember`, or revoke access as `removeMember` does. Today they revoke access (#213, `d6faaaa`, closing finding F4); the founder may still choose `refuse`.
 5. **Should a brief that binds a user and carries `member` always imply that the user is a Space user?** Not a parameter yet: every binding path in scope grants access with `member`, `customer` is the documented exception, and `setRoles(add [member])` on a `customer` brief breaks it today (see Open Question 8).
 6. **Should `removeMember` unbind the contact's document and drop its other roles?** (`removeUnbindsDocument`.) Today it drops only `member` (`remove_member.go:65-67`), which is what let findings F3, F10 and F11 work (all three now fixed). Since the F10 fix, a removed user whose old document still binds them cannot be bound to a new contact; the way back is the old contact (its brief re-created, then `ensureMember`). With `false`, may a grantor restore a removed owner's brief (A2 calling `setStatus([cA], active)` re-creates a brief binding A with `owner`; a later self-join by A is then refused, REQ `access-grant-channels`, but a manager's `ensureMember(cA, user A, by manager)` would reactivate it)?
 7. **Must a user's `spaces[S].roles` mirror the roles of the brief that binds them, and which is authoritative?** Not a parameter: it concerns core-modules operations outside this model. `setRoles` and `archiveContact` change only the document and brief (`update_contact_roles.go:78-117`, `154-177`), while core-modules' owner/admin checks read `spaces[S].roles` (`space_owner_authority.go:83-92`). See finding F8.

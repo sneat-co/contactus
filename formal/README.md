@@ -90,7 +90,7 @@ Unknown keys anywhere (scenario, policy, op, state) are protocol errors.
 | `contributorManages` | `true`, `false` | `true` |
 | `ownerFlagBy` | `"manager"`, `"grantorNotSelf"` | `"manager"` |
 | `actOnHigherRank` | `true`, `false` | `true` |
-| `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, what production implements since `d6faaaa` (finding M2 resolved) |
+| `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, what production implements since #213 (`d6faaaa`) (finding M2 resolved) |
 | `memberLabelBy` | `"anySpaceUser"`, `"managerOrSelf"` | `"anySpaceUser"` |
 | `removeUnbindsDocument` | `true`, `false` | `false` |
 
@@ -214,7 +214,7 @@ The model is the Feature's intended semantics. This list follows the Feature's
 differential test must agree with production on every compared step, and a
 mismatch is a regression or a model error.
 
-No longer expected to mismatch, because `d6faaaa` (branch `membership-fixes`)
+No longer expected to mismatch, because #213 (`d6faaaa`)
 fixed them in production:
 
 | key | what was fixed | AC |
