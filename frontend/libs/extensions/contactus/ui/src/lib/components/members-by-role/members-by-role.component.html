@@ -21,15 +21,15 @@
           <ion-spinner name="lines-small" color="medium" />
           <ion-label color="medium">Loading...</ion-label>
         </ion-item>
+      } @else {
+        <!-- Only once loaded, so "No members" never shows under "Loading...". -->
+        <sneat-members-list
+          [$space]="$space()"
+          [$members]="group.contacts"
+          [contactsByMember]="contactsByMember"
+          [hideRoles]="[group.role, 'member']"
+        />
       }
-
-      <!--			<ion-item>group.members: {{ group.members|json }}</ion-item>-->
-      <sneat-members-list
-        [$space]="$space()"
-        [$members]="group.contacts || []"
-        [contactsByMember]="contactsByMember"
-        [hideRoles]="[group.role, 'member']"
-      />
     }
   </ion-item-group>
 }

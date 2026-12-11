@@ -21,7 +21,8 @@
   <ion-card>
     <ion-grid>
       <ion-row>
-        <ion-col size="5">
+        <!-- Full width when no self-add column follows. -->
+        <ion-col [size]="$spaceRef().type === 'family' ? 5 : 12">
           <!--					personRequirements: {{personRequirements|json}}-->
           <!--					$isContactReady: {{$isContactReady()}}-->
           <ion-button

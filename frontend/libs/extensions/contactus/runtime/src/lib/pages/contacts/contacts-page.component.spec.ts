@@ -1,5 +1,6 @@
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ErrorLogger } from '@sneat/core';
 import { Subject, throwError } from 'rxjs';
 
 import { ContactsPageComponent } from './contacts-page.component';
@@ -154,8 +155,19 @@ describe('ContactsPageComponent', () => {
       ).setSpaceContext({ id, type: 'company' });
       TestBed.tick();
     };
+    const errorLogger = TestBed.inject(ErrorLogger);
     setSpace('s1');
+    expect(errorLogger.logError).toHaveBeenCalledWith(
+      expect.any(Error),
+      'Failed to load contacts',
+    );
     setSpace('s2');
     expect(contacts2$.observed).toBe(true);
+    contacts2$.next([{ id: 'carol', brief: { title: 'Carol' } }]);
+    expect(
+      (component as unknown as { $allContacts(): { id: string }[] })
+        .$allContacts()
+        ?.map((c) => c.id),
+    ).toEqual(['carol']);
   });
 });
