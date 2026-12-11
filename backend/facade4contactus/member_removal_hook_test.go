@@ -30,6 +30,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/require"
 	"github.com/strongo/delaying"
+	"github.com/strongo/strongoapp/person"
 )
 
 const hookTestExtID = "seatext"
@@ -774,6 +775,7 @@ func TestMemberRemovalHook_RoleEditThatEndsAMembership(t *testing.T) {
 
 		require.ErrorContains(t, err, "user records unavailable")
 		require.Contains(t, readRoleGateBriefRoles(t, db, roleGateOtherContactID), const4contactus.SpaceMemberRoleMember)
+		require.NotContains(t, readRoleGateContact(t, db, roleGateOtherContactID).Data.Roles, "volunteer")
 		require.Empty(t, queue.tasks)
 	})
 	t.Run("an edit that keeps the member role needs no extra authority", func(t *testing.T) {
@@ -786,4 +788,39 @@ func TestMemberRemovalHook_RoleEditThatEndsAMembership(t *testing.T) {
 		require.NoError(t, err)
 		require.Empty(t, queue.tasks)
 	})
+}
+
+// Creating a contact at a fixed ID must not replace a brief that binds a
+// member (its document missing): that would end the membership without its
+// gate, its evidence or the hook.
+func TestMemberRemovalHook_FixedIDCreateCannotReplaceAMemberBrief(t *testing.T) {
+	ctx, db := newRoleGateFixture(t)
+	queue, _ := installHook(t)
+	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return tx.Delete(ctx, dal4contactus.NewContactKey(testSpaceID, roleGateMemberContactID))
+	}))
+	request := dto4contactus.CreateContactRequest{
+		SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID},
+		Status:       dbmodels.StatusActive,
+		Type:         briefs4contactus.ContactTypePerson,
+		Person: &dto4contactus.CreatePersonRequest{
+			ContactBase: briefs4contactus.ContactBase{
+				Status: dbmodels.StatusActive,
+				ContactBrief: briefs4contactus.ContactBrief{
+					Type:     briefs4contactus.ContactTypePerson,
+					Gender:   dbmodels.GenderFemale,
+					AgeGroup: dbmodels.AgeGroupAdult,
+					Names:    &person.NameFields{FirstName: "Anna"},
+				},
+			},
+		},
+		ContactID: roleGateMemberContactID,
+	}
+
+	_, err := CreateContact(userCtx(ctx, roleGateOwnerUserID), false, request)
+
+	require.ErrorIs(t, err, facade.ErrBadRequest)
+	require.ErrorContains(t, err, "already has a brief that binds a member")
+	require.Contains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID), const4contactus.SpaceMemberRoleMember)
+	require.Empty(t, queue.tasks)
 }
