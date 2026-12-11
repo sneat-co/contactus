@@ -122,6 +122,7 @@ func applyContactsStatusChange(
 	// The briefs as they were before this change: the brief-sync below removes
 	// some, and a removed member brief is a departure the hook must see.
 	briefsBefore := maps.Clone(params.SpaceModuleEntry.Data.Contacts)
+	var holders []string
 	for _, contactToUpdate := range cascade {
 		// A status repair cannot re-enable a reserved role, including when
 		// the directory projection disappeared during an earlier archive.
@@ -139,6 +140,7 @@ func applyContactsStatusChange(
 				if err = authorizeMembershipEnd(params, contactToUpdate, briefBefore); err != nil {
 					return err
 				}
+				holders = append(holders, dal4contactus.MembershipHolders(contactToUpdate.Data.ContactBase, briefBefore)...)
 			}
 			changedContacts = append(changedContacts, statusChangedContact{
 				contact: contactToUpdate,
@@ -176,6 +178,11 @@ func applyContactsStatusChange(
 	}
 
 	if len(contactKeys) > 0 {
+		// Evidence for the member-removal hook, read before the first write.
+		var userContacts dal4contactus.UserSpaceContacts
+		if userContacts, err = dal4contactus.ReadUserSpaceContacts(ctx, tx, params.Space.ID, holders...); err != nil {
+			return err
+		}
 		epochs := new(briefs4contactus.ContactBase)
 		epochs.RotateAuthorityGenerations()
 		if err = tx.UpdateMulti(ctx, contactKeys, []update.Update{
@@ -188,7 +195,7 @@ func applyContactsStatusChange(
 		for _, changed := range changedContacts {
 			changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
 			changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-			if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started); err != nil {
+			if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, userContacts, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started); err != nil {
 				return err
 			}
 		}

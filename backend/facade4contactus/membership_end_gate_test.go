@@ -69,3 +69,35 @@ func TestMembershipEndGate_Allowed(t *testing.T) {
 		require.Equal(t, dbmodels.StatusArchived, readRoleGateContact(t, db, roleGateMemberContactID).Data.Status)
 	})
 }
+
+// A contact whose document and brief name different users is not the caller's
+// to revoke just because one of them names the caller: every route that ends
+// membership refuses it to an ordinary member, before anything is written or
+// enqueued.
+func TestMembershipEndGate_DocumentAndBriefNameDifferentUsers(t *testing.T) {
+	for name, act := range map[string]func(ctx facade.ContextWithUser) error{
+		"remove": func(ctx facade.ContextWithUser) error {
+			return RemoveSpaceMember(ctx, contactRequest(roleGateMemberContactID))
+		},
+		"archive": func(ctx facade.ContextWithUser) error {
+			return ArchiveContact(ctx, contactRequest(roleGateMemberContactID))
+		},
+		"delete": func(ctx facade.ContextWithUser) error {
+			return DeleteContact(ctx, contactRequest(roleGateMemberContactID))
+		},
+		"archive status": func(ctx facade.ContextWithUser) error {
+			return SetContactsStatus(ctx, statusRequest(string(dbmodels.StatusArchived), roleGateMemberContactID))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, db := newRoleGateFixture(t)
+			queue, _ := installHook(t)
+			// The brief still names the caller; the document names the owner.
+			writeContactDoc(t, db, roleGateMemberContactID, update.ByFieldName("userID", roleGateOwnerUserID))
+			err := act(userCtx(ctx, roleGateMemberUserID))
+			require.True(t, errors.Is(err, facade.ErrForbidden), "expected forbidden, got %v", err)
+			require.Equal(t, dbmodels.StatusActive, readRoleGateContact(t, db, roleGateMemberContactID).Data.Status)
+			require.Empty(t, queue.tasks, "a refused change enqueues nothing")
+		})
+	}
+}

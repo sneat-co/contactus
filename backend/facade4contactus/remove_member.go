@@ -69,16 +69,18 @@ func removeSpaceMemberTx(
 	memberUserID, membersCount := removeContactBrief(params)
 	if memberUserID != "" {
 		params.MembershipChanged = true
-		params.AddUserWhoLostAccess(memberUserID)
 	}
 
-	removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount)
+	if removeMemberFromSpaceRecord(params.SpaceWorkerParams, memberUserID, membersCount) {
+		params.AddUserWhoLostAccess(memberUserID)
+	}
 
 	if memberUserID != "" {
 		memberUser := dbo4userus.NewUserEntry(memberUserID)
 		if err = dal4userus.GetUser(ctx, tx, memberUser); err != nil {
 			return
 		}
+		params.NoteUserRecord(memberUserID, memberUser.Data)
 
 		userUpdates := updateUserRecordOnSpaceMemberRemoved(memberUser.Data, request.SpaceID)
 		if err = txUpdate(ctx, tx, memberUser.Record.Key(), userUpdates); err != nil {
@@ -194,12 +196,15 @@ func updateUserRecordOnSpaceMemberRemoved(user *dbo4userus.UserDbo, spaceID core
 	return updates
 }
 
+// removeMemberFromSpaceRecord drops contactUserID from the Space's userIDs and
+// reports whether it was there to drop.
 func removeMemberFromSpaceRecord(
 	params *dal4spaceus.SpaceWorkerParams,
 	contactUserID string,
 	membersCount int,
-) {
+) (removed bool) {
 	if contactUserID != "" && slices.Contains(params.Space.Data.UserIDs, contactUserID) {
+		removed = true
 		params.Space.Data.UserIDs = slice.RemoveInPlaceByValue(params.Space.Data.UserIDs, contactUserID)
 		params.SpaceUpdates = append(params.SpaceUpdates, update.ByFieldName("userIDs", params.Space.Data.UserIDs))
 		// dal4spaceus.applySpaceUpdates has the same "marked as changed" guard
@@ -219,6 +224,7 @@ func removeMemberFromSpaceRecord(
 	//if params.SpaceID.Data.NumberOf[dbo4spaceus.NumberOfMembersFieldName] != membersCount {
 	//	params.SpaceUpdates = append(params.SpaceUpdates, params.SpaceID.Data.SetNumberOf(dbo4spaceus.NumberOfMembersFieldName, membersCount))
 	//}
+	return removed
 }
 
 func removeContactBrief(

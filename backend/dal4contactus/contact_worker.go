@@ -7,6 +7,7 @@ import (
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
@@ -22,11 +23,30 @@ type ContactWorkerParams struct {
 	authorityBefore     *contract4contactus.ContactAuthorityState
 	briefBefore         *briefMembership
 	lostAccessUserIDs   []string
+	userContacts        UserSpaceContacts
 }
 
-// AddUserWhoLostAccess declares that the worker removed userID from the
-// Space's userIDs in the current transaction, so the member-removal hook is
-// enqueued for them whatever the contact document or briefs say.
+// NoteUserRecord gives the member-removal hook what a user record the worker
+// has read says about the Space (see UserSpaceContacts).
+func (v *ContactWorkerParams) NoteUserRecord(userID string, user *dbo4userus.UserDbo) {
+	if v.userContacts == nil {
+		v.userContacts = make(UserSpaceContacts)
+	}
+	v.userContacts.Note(v.Space.ID, userID, user)
+}
+
+// ReadMembershipEvidence reads the user records of the contact's
+// MembershipHolders, for workers that end a membership without reading them
+// otherwise. Call it after GetRecords and before the first write.
+func (v *ContactWorkerParams) ReadMembershipEvidence(ctx context.Context, tx dal.ReadSession) (err error) {
+	v.userContacts, err = ReadUserSpaceContacts(ctx, tx, v.Space.ID, MembershipHolders(v.Contact.Data.ContactBase, v.SpaceModuleEntry.Data.Contacts[v.Contact.ID])...)
+	return err
+}
+
+// AddUserWhoLostAccess declares that the worker actually removed userID from
+// the Space's userIDs in the current transaction, so the member-removal hook
+// is enqueued for them whatever the contact document, briefs or user record
+// say.
 func (v *ContactWorkerParams) AddUserWhoLostAccess(userID string) {
 	v.lostAccessUserIDs = append(v.lostAccessUserIDs, userID)
 }
@@ -83,10 +103,11 @@ func RunContactWorker(
 
 func applyContactUpdates(ctx context.Context, tx dal.ReadwriteTransaction, params *ContactWorkerParams) (err error) {
 	departure := contactDeparture{
-		contactID:  params.Contact.ID,
-		docAfter:   params.authority(),
-		briefAfter: params.currentBrief(),
-		lostAccess: params.lostAccessUserIDs,
+		contactID:    params.Contact.ID,
+		docAfter:     params.authority(),
+		briefAfter:   params.currentBrief(),
+		lostAccess:   params.lostAccessUserIDs,
+		userContacts: params.userContacts,
 	}
 	if params.Contact.Record.Exists() {
 		departure.docBefore = params.authorityBefore

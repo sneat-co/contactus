@@ -15,7 +15,6 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
-	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // EnsureSpaceMember idempotently promotes an existing contact to a generic
@@ -224,21 +223,23 @@ func errSpaceMembershipManagementRequired() error {
 // contact's space membership: archive_contact (drops the member label) and
 // remove_space_member (drops the label AND the access).
 //
-// Either you manage membership in this space, or the contact is your own. The
-// caller is resolved through callerAuthorityOverContact, the same helper
-// validateContactRoleWrite uses, so no surface can develop its own subtly
-// different idea of who the caller is.
+// Either you manage membership in this space, or every user the contact binds
+// -- through its document or through its brief -- is you. Checking both
+// bindings matters when they have drifted apart: remove_space_member evicts
+// the brief's user and archive_contact strips the document's member role, so a
+// contact whose document names the caller while its brief names someone else
+// is not the caller's to revoke (see authorizeActingOnMembers).
 //
 // The two callers wrap this rather than inlining it because the SELF branch
 // means different things to each -- self-archive drops a label and leaves
 // access untouched, self-removal is genuinely "leave the space" -- and each
 // wrapper documents its own. The rule itself must stay single.
 func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error {
-	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
-	if targetIsCaller || canManageMembership(callerBrief) {
-		return nil
+	var briefUserID string
+	if brief := params.SpaceModuleEntry.Data.Contacts[params.Contact.ID]; brief != nil {
+		briefUserID = brief.UserID
 	}
-	return errSpaceMembershipManagementRequired()
+	return authorizeActingOnMembers(params.ContactusSpaceWorkerParams, params.Contact.Data.UserID, briefUserID)
 }
 
 // authorizeMembershipEnd gates the bulk writers (DeleteContact,
@@ -246,21 +247,42 @@ func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error 
 // an active, user-bound member document, or a brief (briefBefore, as it was
 // before the change) that binds a user with the member role -- by the same
 // rule authorizeMembershipChange applies to RemoveSpaceMember and
-// ArchiveContact: the member themself, or a caller who can manage membership.
-// Without it, any member of a Space could delete or archive another member's
-// contact -- the payer's included -- and so trigger every extension's
-// member-removal hook (seat release, payer-left cancellation). Any other
-// contact passes.
+// ArchiveContact. Without it, any member of a Space could delete or archive
+// another member's contact -- the payer's included -- and so trigger every
+// extension's member-removal hook (seat release, payer-left cancellation).
+// Any other contact passes. Call it before the writer removes any brief: the
+// caller's own authority is read from the briefs.
 func authorizeMembershipEnd(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry, briefBefore *briefs4contactus.ContactBrief) error {
-	docBindsMember := contact.Data.UserID != "" && contact.Data.Status == dbmodels.StatusActive &&
-		slices.Contains(contact.Data.Roles, const4contactus.SpaceMemberRoleMember)
-	if !docBindsMember && !briefBindsMember(briefBefore) {
+	if len(dal4contactus.MembershipHolders(contact.Data.ContactBase, briefBefore)) == 0 {
 		return nil
 	}
+	var briefUserID string
+	if briefBefore != nil {
+		briefUserID = briefBefore.UserID
+	}
+	return authorizeActingOnMembers(params, contact.Data.UserID, briefUserID)
+}
+
+// authorizeActingOnMembers passes when the caller can manage membership in the
+// Space, or when every one of boundUserIDs that is set is the caller (and at
+// least one is). It is the single SELF rule of the membership-ending gates.
+func authorizeActingOnMembers(params *dal4contactus.ContactusSpaceWorkerParams, boundUserIDs ...string) error {
 	callerUserID := params.UserID()
-	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
-	if callerContactID == contact.ID || contact.Data.UserID == callerUserID ||
-		(briefBefore != nil && briefBefore.UserID == callerUserID) || canManageMembership(callerBrief) {
+	self := false
+	for _, userID := range boundUserIDs {
+		if userID == "" {
+			continue
+		}
+		if userID != callerUserID {
+			self = false
+			break
+		}
+		self = true
+	}
+	if self {
+		return nil
+	}
+	if _, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID); canManageMembership(callerBrief) {
 		return nil
 	}
 	return errSpaceMembershipManagementRequired()

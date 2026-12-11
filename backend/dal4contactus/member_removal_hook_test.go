@@ -68,22 +68,26 @@ func TestContactDeparture_DepartedUsers(t *testing.T) {
 		others    map[string]*briefs4contactus.ContactBrief
 		want      []string
 	}{
-		"no before":                        {departure: contactDeparture{docAfter: member}},
-		"still a member":                   {departure: contactDeparture{docBefore: &member, docAfter: member, briefBefore: bound, briefAfter: bound}},
-		"document loses the role":          {departure: contactDeparture{docBefore: &member, docAfter: notMember}, want: []string{"u1"}},
-		"archived":                         {departure: contactDeparture{docBefore: &member, docAfter: contract4contactus.ContactAuthorityState{UserID: "u1", Status: "archived", Member: true}}, want: []string{"u1"}},
-		"rebound":                          {departure: contactDeparture{docBefore: &member, docAfter: contract4contactus.ContactAuthorityState{UserID: "u2", Status: active, Member: true}}, want: []string{"u1"}},
-		"was not a member":                 {departure: contactDeparture{docBefore: &notMember, docAfter: contract4contactus.ContactAuthorityState{UserID: "u1", Status: "deleted"}}},
-		"was unbound":                      {departure: contactDeparture{docBefore: &contract4contactus.ContactAuthorityState{Status: active, Member: true}, docAfter: contract4contactus.ContactAuthorityState{Status: "deleted", Member: true}}},
-		"brief loses the role":             {departure: contactDeparture{briefBefore: bound, briefAfter: briefMembership{userID: "u1"}}, want: []string{"u1"}},
-		"brief removed":                    {departure: contactDeparture{briefBefore: bound}, want: []string{"u1"}},
-		"brief rebound":                    {departure: contactDeparture{briefBefore: bound, briefAfter: briefMembership{userID: "u2", member: true}}, want: []string{"u1"}},
-		"brief was not a member":           {departure: contactDeparture{briefBefore: briefMembership{userID: "u1"}}},
-		"document and brief disagree":      {departure: contactDeparture{docBefore: &member, docAfter: notMember, briefBefore: briefMembership{userID: "u2", member: true}}, want: []string{"u1", "u2"}},
-		"still a member elsewhere":         {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, briefBefore: bound}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", true)}},
-		"elsewhere without the role":       {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", false), "c3": nil}, want: []string{"u1"}},
-		"own stale brief is not elsewhere": {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember}, others: map[string]*briefs4contactus.ContactBrief{"c1": memberBrief("u1", true)}, want: []string{"u1"}},
-		"lost access despite another brief, deduplicated": {departure: contactDeparture{contactID: "c1", lostAccess: []string{"u1", "", "u3", "u3"}, docBefore: &member, docAfter: notMember}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", true)}, want: []string{"u1", "u3"}},
+		"no before":                   {departure: contactDeparture{docAfter: member}},
+		"still a member":              {departure: contactDeparture{docBefore: &member, docAfter: member, briefBefore: bound, briefAfter: bound}},
+		"document loses the role":     {departure: contactDeparture{docBefore: &member, docAfter: notMember}, want: []string{"u1"}},
+		"archived":                    {departure: contactDeparture{docBefore: &member, docAfter: contract4contactus.ContactAuthorityState{UserID: "u1", Status: "archived", Member: true}}, want: []string{"u1"}},
+		"rebound":                     {departure: contactDeparture{docBefore: &member, docAfter: contract4contactus.ContactAuthorityState{UserID: "u2", Status: active, Member: true}}, want: []string{"u1"}},
+		"was not a member":            {departure: contactDeparture{docBefore: &notMember, docAfter: contract4contactus.ContactAuthorityState{UserID: "u1", Status: "deleted"}}},
+		"was unbound":                 {departure: contactDeparture{docBefore: &contract4contactus.ContactAuthorityState{Status: active, Member: true}, docAfter: contract4contactus.ContactAuthorityState{Status: "deleted", Member: true}}},
+		"brief loses the role":        {departure: contactDeparture{briefBefore: bound, briefAfter: briefMembership{userID: "u1"}}, want: []string{"u1"}},
+		"brief removed":               {departure: contactDeparture{briefBefore: bound}, want: []string{"u1"}},
+		"brief rebound":               {departure: contactDeparture{briefBefore: bound, briefAfter: briefMembership{userID: "u2", member: true}}, want: []string{"u1"}},
+		"brief was not a member":      {departure: contactDeparture{briefBefore: briefMembership{userID: "u1"}}},
+		"document and brief disagree": {departure: contactDeparture{docBefore: &member, docAfter: notMember, briefBefore: briefMembership{userID: "u2", member: true}}, want: []string{"u1", "u2"}},
+		"own record names another member contact":      {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, briefBefore: bound, userContacts: UserSpaceContacts{"u1": "c2"}}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", true)}},
+		"another member brief alone never suppresses":  {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, briefBefore: bound}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", true)}, want: []string{"u1"}},
+		"own record names this contact":                {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, userContacts: UserSpaceContacts{"u1": "c1"}}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", true)}, want: []string{"u1"}},
+		"own record names no contact":                  {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, userContacts: UserSpaceContacts{"u1": ""}}, want: []string{"u1"}},
+		"own contact without the role":                 {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, userContacts: UserSpaceContacts{"u1": "c2"}}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", false)}, want: []string{"u1"}},
+		"own contact bound to someone else":            {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, userContacts: UserSpaceContacts{"u1": "c2"}}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u9", true)}, want: []string{"u1"}},
+		"own contact has no brief":                     {departure: contactDeparture{contactID: "c1", docBefore: &member, docAfter: notMember, userContacts: UserSpaceContacts{"u1": "c2"}}, others: map[string]*briefs4contactus.ContactBrief{"c2": nil}, want: []string{"u1"}},
+		"lost access despite own record, deduplicated": {departure: contactDeparture{contactID: "c1", lostAccess: []string{"u1", "", "u3", "u3"}, docBefore: &member, docAfter: notMember, userContacts: UserSpaceContacts{"u1": "c2"}}, others: map[string]*briefs4contactus.ContactBrief{"c2": memberBrief("u1", true)}, want: []string{"u1", "u3"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			module := &dbo4contactus.ContactusSpaceDbo{}
@@ -105,7 +109,7 @@ func TestRecordContactAuthorityTransition_DepartureEnqueuedWithEventProof(t *tes
 	module := &dbo4contactus.ContactusSpaceDbo{}
 
 	require.NoError(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
-		return RecordContactAuthorityTransition(ctx, tx, module, spaceID, "c1", &before, memberBrief("u1", true), base, time.Now())
+		return RecordContactAuthorityTransition(ctx, tx, module, nil, spaceID, "c1", &before, memberBrief("u1", true), base, time.Now())
 	}))
 
 	require.Len(t, hook.tasks, 1)
@@ -118,7 +122,7 @@ func TestRecordContactAuthorityTransition_DepartureEnqueuedWithEventProof(t *tes
 	hook.err = errors.New("enqueue failed")
 	require.ErrorContains(t, db.RunReadwriteTransaction(context.Background(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
 		base.RotateAuthorityGenerations()
-		return RecordContactAuthorityTransition(ctx, tx, module, spaceID, "c1", &before, nil, base, time.Now())
+		return RecordContactAuthorityTransition(ctx, tx, module, nil, spaceID, "c1", &before, nil, base, time.Now())
 	}), "enqueue failed")
 }
 

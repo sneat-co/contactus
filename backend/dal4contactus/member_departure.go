@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/memberremoval4contactus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
@@ -33,6 +35,65 @@ func (b briefMembership) bindsMember() bool {
 	return b.userID != "" && b.member
 }
 
+// UserSpaceContacts is the member-removal hook's evidence about duplicate
+// bindings: for each user whose record a writer read before its first write,
+// the contact that user's own record names as theirs in the Space ("" when it
+// names none). A user with no entry has no evidence: their departure is
+// emitted.
+type UserSpaceContacts map[string]string
+
+// Note records what userID's own user record says about the Space.
+func (u UserSpaceContacts) Note(spaceID coretypes.SpaceID, userID string, user *dbo4userus.UserDbo) {
+	if brief := user.GetUserSpaceInfoByID(spaceID); brief != nil {
+		u[userID] = brief.UserContactID
+		return
+	}
+	u[userID] = ""
+}
+
+// ReadUserSpaceContacts reads the user records of userIDs ("" and repeats
+// skipped) and returns what each existing one says about the Space. Firestore
+// refuses a read after a write, so writers call it before their first write.
+func ReadUserSpaceContacts(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, userIDs ...string) (UserSpaceContacts, error) {
+	evidence := make(UserSpaceContacts, len(userIDs))
+	var users []dbo4userus.UserEntry
+	var records []record.Record
+	for _, userID := range userIDs {
+		if userID == "" || slices.ContainsFunc(users, func(u dbo4userus.UserEntry) bool { return u.ID == userID }) {
+			continue
+		}
+		user := dbo4userus.NewUserEntry(userID)
+		users = append(users, user)
+		records = append(records, user.Record)
+	}
+	if len(records) == 0 {
+		return evidence, nil
+	}
+	if err := tx.GetMulti(ctx, records); err != nil {
+		return nil, err
+	}
+	for _, user := range users {
+		if user.Record.Exists() {
+			evidence.Note(spaceID, user.ID, user.Data)
+		}
+	}
+	return evidence, nil
+}
+
+// MembershipHolders lists the users a contact binds as a member: the user of
+// its document when that document is an active member, and the user of its
+// brief when the brief carries the member role. The users whose membership a
+// change to the contact can end.
+func MembershipHolders(doc briefs4contactus.ContactBase, brief *briefs4contactus.ContactBrief) (userIDs []string) {
+	if state := NewContactAuthorityState(doc); isActiveMember(state) {
+		userIDs = append(userIDs, state.UserID)
+	}
+	if b := newBriefMembership(brief); b.bindsMember() && !slices.Contains(userIDs, b.userID) {
+		userIDs = append(userIDs, b.userID)
+	}
+	return userIDs
+}
+
 // contactDeparture is what one contact transition says about who leaves.
 type contactDeparture struct {
 	contactID   string
@@ -40,9 +101,11 @@ type contactDeparture struct {
 	docAfter    contract4contactus.ContactAuthorityState
 	briefBefore briefMembership
 	briefAfter  briefMembership
-	// lostAccess are users the writer removed from the Space's userIDs in the
-	// same transaction. They have left the Space whatever any brief says.
-	lostAccess []string
+	// lostAccess are users the writer actually removed from the Space's
+	// userIDs in the same transaction. They have left the Space whatever any
+	// brief or user record says.
+	lostAccess   []string
+	userContacts UserSpaceContacts
 }
 
 // departedUsers lists, once each, the users whose membership of the Space
@@ -53,10 +116,14 @@ type contactDeparture struct {
 //   - the user the contact's brief bound with the member role before, unless
 //     it still does after.
 //
-// A document or brief candidate is dropped while another contact's brief in
-// the Space (module, after the transition's in-memory changes) still binds
-// them with the member role: cleaning up a stale or duplicate contact does not
-// end the membership the user holds through their current one.
+// When the document and the brief name different users, both are listed.
+//
+// The default is to list a user. A document or brief candidate is dropped
+// only on the user's own evidence: their user record names a different
+// contact as theirs in the Space, and that contact's brief (module, after the
+// transition's in-memory changes) still binds them as a member. Cleaning up a
+// stale duplicate contact does not end the membership the user holds through
+// the contact their own record points to; a brief alone never suppresses.
 func (d contactDeparture) departedUsers(module *dbo4contactus.ContactusSpaceDbo) (userIDs []string) {
 	add := func(userID string) {
 		if userID != "" && !slices.Contains(userIDs, userID) {
@@ -74,7 +141,7 @@ func (d contactDeparture) departedUsers(module *dbo4contactus.ContactusSpaceDbo)
 		candidates = append(candidates, d.briefBefore.userID)
 	}
 	for _, userID := range candidates {
-		if !bindsMemberElsewhere(module, d.contactID, userID) {
+		if !d.memberThroughOwnContact(module, userID) {
 			add(userID)
 		}
 	}
@@ -85,13 +152,15 @@ func isActiveMember(state contract4contactus.ContactAuthorityState) bool {
 	return state.UserID != "" && state.Member && state.Status == string(dbmodels.StatusActive)
 }
 
-func bindsMemberElsewhere(module *dbo4contactus.ContactusSpaceDbo, contactID, userID string) bool {
-	for id, brief := range module.Contacts {
-		if id != contactID && brief != nil && brief.UserID == userID && slices.Contains(brief.Roles, const4contactus.SpaceMemberRoleMember) {
-			return true
-		}
+// memberThroughOwnContact reports whether userID's own user record names
+// another contact as theirs and that contact's brief binds them as a member.
+func (d contactDeparture) memberThroughOwnContact(module *dbo4contactus.ContactusSpaceDbo, userID string) bool {
+	own := d.userContacts[userID]
+	if own == "" || own == d.contactID {
+		return false
 	}
-	return false
+	brief := newBriefMembership(module.Contacts[own])
+	return brief.bindsMember() && brief.userID == userID
 }
 
 // RecordContactAuthorityTransition is for bulk writers that update contact
@@ -102,14 +171,17 @@ func bindsMemberElsewhere(module *dbo4contactus.ContactusSpaceDbo, contactID, us
 // the event as the proof that the change committed. briefBefore is the
 // contact's brief as it was before the transaction changed anything; module
 // is the Space's contacts module record with the transaction's in-memory
-// changes already applied. It performs no reads.
-func RecordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTransaction, module *dbo4contactus.ContactusSpaceDbo, spaceID coretypes.SpaceID, contactID string, before *contract4contactus.ContactAuthorityState, briefBefore *briefs4contactus.ContactBrief, base briefs4contactus.ContactBase, at time.Time) error {
+// changes already applied; userContacts is what the writer read, before its
+// first write, from the user records of the contact's MembershipHolders. It
+// performs no reads.
+func RecordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTransaction, module *dbo4contactus.ContactusSpaceDbo, userContacts UserSpaceContacts, spaceID coretypes.SpaceID, contactID string, before *contract4contactus.ContactAuthorityState, briefBefore *briefs4contactus.ContactBrief, base briefs4contactus.ContactBase, at time.Time) error {
 	departure := contactDeparture{
-		contactID:   contactID,
-		docBefore:   before,
-		docAfter:    NewContactAuthorityState(base),
-		briefBefore: newBriefMembership(briefBefore),
-		briefAfter:  newBriefMembership(module.Contacts[contactID]),
+		contactID:    contactID,
+		userContacts: userContacts,
+		docBefore:    before,
+		docAfter:     NewContactAuthorityState(base),
+		briefBefore:  newBriefMembership(briefBefore),
+		briefAfter:   newBriefMembership(module.Contacts[contactID]),
 	}
 	return recordContactAuthorityTransition(ctx, tx, spaceID, contactID, before, base, at, departure.departedUsers(module))
 }

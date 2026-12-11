@@ -7,6 +7,7 @@ package facade4contactus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -16,13 +17,17 @@ import (
 	"time"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/dalgo/recordset"
 	"github.com/dal-go/record"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/contactus/backend/memberremoval4contactus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dto4spaceus"
+	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contract4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
 	"github.com/stretchr/testify/require"
 	"github.com/strongo/delaying"
 )
@@ -40,6 +45,8 @@ type hookQueue struct {
 	deliver func(ctx context.Context, extID, spaceID, contactID, userID, proofEventID, changedAt string) error
 	tasks   []hookTask
 	err     error
+	failAt  int // when set, the failAt-th enqueue fails
+	calls   int
 }
 
 func (q *hookQueue) ID() string          { return "hook-queue" }
@@ -47,6 +54,9 @@ func (q *hookQueue) Implementation() any { return nil }
 func (q *hookQueue) EnqueueWork(_ context.Context, params delaying.Params, args ...any) error {
 	if q.err != nil {
 		return q.err
+	}
+	if q.calls++; q.calls == q.failAt {
+		return fmt.Errorf("enqueue %d failed", q.calls)
 	}
 	task := hookTask{params: params}
 	for _, arg := range args {
@@ -177,7 +187,7 @@ func TestMemberRemovalHook_EveryWayOfLeaving(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, db, queue, ext := newHookFixture(t)
 			before := time.Now()
-			require.NoError(t, leave(ctx))
+			require.NoError(t, leave(facade.WithSneatDB(ctx, readsBeforeWritesDB{DB: db})))
 			after := time.Now()
 			requireTargetIsMember(t, db, false)
 			task := requireOneHookTask(t, queue, before, after)
@@ -214,6 +224,161 @@ func (db abortingDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWork
 		}
 		return errCommitFailed
 	}, options...)
+}
+
+// readsBeforeWritesDB fails any read that follows a write in the same
+// read-write transaction, as Firestore does. The memory DB does not.
+type readsBeforeWritesDB struct {
+	dal.DB
+}
+
+var errReadAfterWrite = errors.New("read after write in a transaction")
+
+func (db readsBeforeWritesDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return f(ctx, &readsBeforeWritesTx{ReadwriteTransaction: tx})
+	}, options...)
+}
+
+type readsBeforeWritesTx struct {
+	dal.ReadwriteTransaction
+	wrote bool
+}
+
+func (tx *readsBeforeWritesTx) read() error {
+	if tx.wrote {
+		return errReadAfterWrite
+	}
+	return nil
+}
+
+func (tx *readsBeforeWritesTx) Get(ctx context.Context, r record.Record) error {
+	if err := tx.read(); err != nil {
+		return err
+	}
+	return tx.ReadwriteTransaction.Get(ctx, r)
+}
+
+func (tx *readsBeforeWritesTx) Exists(ctx context.Context, key *record.Key) (bool, error) {
+	if err := tx.read(); err != nil {
+		return false, err
+	}
+	return tx.ReadwriteTransaction.Exists(ctx, key)
+}
+
+func (tx *readsBeforeWritesTx) GetMulti(ctx context.Context, records []record.Record) error {
+	if err := tx.read(); err != nil {
+		return err
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
+}
+
+func (tx *readsBeforeWritesTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
+	if err := tx.read(); err != nil {
+		return nil, err
+	}
+	return tx.ReadwriteTransaction.ExecuteQueryToRecordsReader(ctx, query)
+}
+
+func (tx *readsBeforeWritesTx) ExecuteQueryToRecordsetReader(ctx context.Context, query dal.Query, options ...recordset.Option) (dal.RecordsetReader, error) {
+	if err := tx.read(); err != nil {
+		return nil, err
+	}
+	return tx.ReadwriteTransaction.ExecuteQueryToRecordsetReader(ctx, query, options...)
+}
+
+func (tx *readsBeforeWritesTx) Set(ctx context.Context, r record.Record) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.Set(ctx, r)
+}
+
+func (tx *readsBeforeWritesTx) SetMulti(ctx context.Context, records []record.Record) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.SetMulti(ctx, records)
+}
+
+func (tx *readsBeforeWritesTx) Insert(ctx context.Context, r record.Record, opts ...dal.InsertOption) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.Insert(ctx, r, opts...)
+}
+
+func (tx *readsBeforeWritesTx) InsertMulti(ctx context.Context, records []record.Record, opts ...dal.InsertOption) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.InsertMulti(ctx, records, opts...)
+}
+
+func (tx *readsBeforeWritesTx) Update(ctx context.Context, key *record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.Update(ctx, key, updates, preconditions...)
+}
+
+func (tx *readsBeforeWritesTx) UpdateRecord(ctx context.Context, r record.Record, updates []update.Update, preconditions ...dal.Precondition) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.UpdateRecord(ctx, r, updates, preconditions...)
+}
+
+func (tx *readsBeforeWritesTx) UpdateMulti(ctx context.Context, keys []*record.Key, updates []update.Update, preconditions ...dal.Precondition) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.UpdateMulti(ctx, keys, updates, preconditions...)
+}
+
+func (tx *readsBeforeWritesTx) Delete(ctx context.Context, key *record.Key) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.Delete(ctx, key)
+}
+
+func (tx *readsBeforeWritesTx) DeleteMulti(ctx context.Context, keys []*record.Key) error {
+	tx.wrote = true
+	return tx.ReadwriteTransaction.DeleteMulti(ctx, keys)
+}
+
+func TestReadsBeforeWritesDB(t *testing.T) {
+	db := readsBeforeWritesDB{DB: sneatcoretesting.NewMemoryDB()}
+	key := dal4contactus.NewContactKey(testSpaceID, "guard")
+	r := func() record.Record { return dal4contactus.NewContactEntry(testSpaceID, "guard").Record }
+	ctx := context.Background()
+	writes := map[string]func(tx dal.ReadwriteTransaction) error{
+		"set":          func(tx dal.ReadwriteTransaction) error { return tx.Set(ctx, r()) },
+		"set multi":    func(tx dal.ReadwriteTransaction) error { return tx.SetMulti(ctx, []record.Record{r()}) },
+		"insert":       func(tx dal.ReadwriteTransaction) error { return tx.Insert(ctx, r()) },
+		"insert multi": func(tx dal.ReadwriteTransaction) error { return tx.InsertMulti(ctx, []record.Record{r()}) },
+		"update":       func(tx dal.ReadwriteTransaction) error { return tx.Update(ctx, key, nil) },
+		"update record": func(tx dal.ReadwriteTransaction) error {
+			return tx.UpdateRecord(ctx, r(), nil)
+		},
+		"update multi": func(tx dal.ReadwriteTransaction) error { return tx.UpdateMulti(ctx, []*record.Key{key}, nil) },
+		"delete":       func(tx dal.ReadwriteTransaction) error { return tx.Delete(ctx, key) },
+		"delete multi": func(tx dal.ReadwriteTransaction) error { return tx.DeleteMulti(ctx, []*record.Key{key}) },
+	}
+	reads := map[string]func(tx dal.ReadwriteTransaction) error{
+		"get":       func(tx dal.ReadwriteTransaction) error { return tx.Get(ctx, r()) },
+		"get multi": func(tx dal.ReadwriteTransaction) error { return tx.GetMulti(ctx, []record.Record{r()}) },
+		"exists": func(tx dal.ReadwriteTransaction) error {
+			_, err := tx.Exists(ctx, key)
+			return err
+		},
+		"records reader": func(tx dal.ReadwriteTransaction) error {
+			_, err := tx.ExecuteQueryToRecordsReader(ctx, nil)
+			return err
+		},
+		"recordset reader": func(tx dal.ReadwriteTransaction) error {
+			_, err := tx.ExecuteQueryToRecordsetReader(ctx, nil)
+			return err
+		},
+	}
+	for writeName, write := range writes {
+		t.Run(writeName, func(t *testing.T) {
+			require.NoError(t, db.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+				_ = tx.Get(ctx, r())
+				_, _ = tx.Exists(ctx, key)
+				_ = write(tx)
+				for readName, read := range reads {
+					require.ErrorIs(t, read(tx), errReadAfterWrite, readName)
+				}
+				return nil
+			}))
+		})
+	}
 }
 
 func requireNoAuthorityEvent(t *testing.T, db dal.DB, task hookTask) {
@@ -360,17 +525,47 @@ func TestMemberRemovalHook_BriefOnlyRemoval(t *testing.T) {
 	})
 }
 
-// Archiving a stale duplicate contact still bound to a user does not end the
-// membership that user holds through their current contact.
-func TestMemberRemovalHook_StaleDuplicateContactIsNotADeparture(t *testing.T) {
-	ctx, db := newRoleGateFixture(t)
-	queue, _ := installHook(t, roleGateMemberUserID)
-	writeContactDoc(t, db, roleGateOtherContactID, update.ByFieldName("userID", roleGateMemberUserID))
+// Ending a stale duplicate contact still bound to a user does not end the
+// membership that user holds through the contact their own user record names,
+// whichever writer ends it. Without that record the departure is emitted: a
+// brief alone never suppresses one.
+func TestMemberRemovalHook_StaleDuplicateContact(t *testing.T) {
+	end := map[string]func(ctx context.Context) error{
+		"status archived": func(ctx context.Context) error {
+			return SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(string(dbmodels.StatusArchived), roleGateOtherContactID))
+		},
+		"deleted": func(ctx context.Context) error {
+			return DeleteContact(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateOtherContactID))
+		},
+		"archived": func(ctx context.Context) error {
+			return ArchiveContact(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateOtherContactID))
+		},
+	}
+	for name, endDuplicate := range end {
+		t.Run(name, func(t *testing.T) {
+			for _, ownRecord := range []bool{true, false} {
+				t.Run(fmt.Sprintf("own record %v", ownRecord), func(t *testing.T) {
+					ctx, db := newRoleGateFixture(t)
+					queue, _ := installHook(t, roleGateMemberUserID)
+					writeContactDoc(t, db, roleGateOtherContactID,
+						update.ByFieldName("userID", roleGateMemberUserID),
+						update.ByFieldName("roles", []string{const4contactus.SpaceMemberRoleMember}))
+					if ownRecord {
+						seedUserRecord(t, db, roleGateMemberUserID, roleGateMemberContactID)
+					}
 
-	require.NoError(t, SetContactsStatus(userCtx(ctx, roleGateOwnerUserID), statusRequest(string(dbmodels.StatusArchived), roleGateOtherContactID)))
+					require.NoError(t, endDuplicate(facade.WithSneatDB(ctx, readsBeforeWritesDB{DB: db})))
 
-	require.Equal(t, dbmodels.StatusArchived, readRoleGateContact(t, db, roleGateOtherContactID).Data.Status)
-	require.Empty(t, queue.tasks, "the member still holds membership through their own contact")
+					if ownRecord {
+						require.Empty(t, queue.tasks, "the member still holds membership through their own contact")
+						return
+					}
+					require.Len(t, queue.tasks, 1, "no evidence: the departure is emitted")
+					require.Equal(t, []string{hookTestExtID, string(testSpaceID), roleGateOtherContactID, roleGateMemberUserID}, queue.tasks[0].args[:4])
+				})
+			}
+		})
+	}
 }
 
 // A member bound by the brief's role alone (the document lacks it) loses
@@ -416,4 +611,85 @@ func TestMemberRemovalHook_DeleteRemovesAMemberBriefOfADeletedDocument(t *testin
 	require.Len(t, queue.tasks, 1)
 	require.NoError(t, queue.run(ctx, queue.tasks[0]))
 	require.Equal(t, 1, ext.releases)
+}
+
+// Deleting a contact deletes its descendants and removes the brief of each,
+// so a member among the descendants leaves the Space and the call arrives.
+func TestMemberRemovalHook_DeleteCascadeRemovesDescendantBriefs(t *testing.T) {
+	ctx, db := newRoleGateFixture(t)
+	queue, ext := installHook(t, roleGateMemberUserID)
+	child := &briefs4contactus.ContactBrief{}
+	child.RelatedAs = RelatedAsChild
+	writeContactDoc(t, db, roleGateOtherContactID, update.ByFieldPath([]string{"contacts", roleGateMemberContactID}, child))
+
+	require.NoError(t, DeleteContact(userCtx(facade.WithSneatDB(ctx, readsBeforeWritesDB{DB: db}), roleGateOwnerUserID), roleGateRemoval(roleGateOtherContactID)))
+
+	require.Equal(t, dbmodels.StatusDeleted, readRoleGateContact(t, db, roleGateMemberContactID).Data.Status)
+	module := readContactsModule(t, db)
+	require.NotContains(t, module.Data.Contacts, roleGateOtherContactID)
+	require.NotContains(t, module.Data.Contacts, roleGateMemberContactID, "the descendant's brief is removed too")
+	require.Contains(t, module.Data.Contacts, roleGateOwnerContactID)
+	require.Len(t, queue.tasks, 1)
+	require.Equal(t, []string{hookTestExtID, string(testSpaceID), roleGateMemberContactID, roleGateMemberUserID}, queue.tasks[0].args[:4])
+	require.NoError(t, queue.run(ctx, queue.tasks[0]))
+	require.Equal(t, 1, ext.releases)
+}
+
+// A departure is never committed without every extension's task: when the
+// second extension's enqueue fails, the removing transaction fails.
+func TestMemberRemovalHook_SecondEnqueueFailureFailsTheRemoval(t *testing.T) {
+	ctx, db, queue, _ := newHookFixture(t)
+	t.Cleanup(memberremoval4contactus.RegisterHandler("zzext", func(context.Context, memberremoval4contactus.MemberRemoval) error { return nil }))
+	queue.failAt = 2
+	require.ErrorContains(t, removeTarget(ctx), "enqueue 2 failed")
+	require.Len(t, queue.tasks, 1, "the first extension's task was enqueued")
+	requireTargetIsMember(t, db, true)
+	require.Contains(t, readMembershipSpace(t, db).Data.UserIDs, membershipTargetID)
+	requireNoAuthorityEvent(t, db, queue.tasks[0])
+}
+
+// failingUserReadsDB fails, in every read-write transaction, a multi-read of
+// user records: the member-removal hook's evidence read.
+type failingUserReadsDB struct {
+	dal.DB
+}
+
+func (db failingUserReadsDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return f(ctx, failingUserReadsTx{ReadwriteTransaction: tx})
+	}, options...)
+}
+
+type failingUserReadsTx struct {
+	dal.ReadwriteTransaction
+}
+
+func (tx failingUserReadsTx) GetMulti(ctx context.Context, records []record.Record) error {
+	if len(records) > 0 && records[0].Key().Collection() == dbo4userus.Kind {
+		return errors.New("user records unavailable")
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
+}
+
+// A writer that cannot read the departing user's evidence fails rather than
+// guess, and writes nothing.
+func TestMemberRemovalHook_EvidenceReadFailureFailsTheChange(t *testing.T) {
+	for name, leave := range map[string]func(ctx context.Context) error{
+		"archive": func(ctx context.Context) error {
+			return ArchiveContact(userCtx(ctx, membershipManagerID), targetContactRequest())
+		},
+		"delete": func(ctx context.Context) error {
+			return DeleteContact(userCtx(ctx, membershipManagerID), targetContactRequest())
+		},
+		"archive status": func(ctx context.Context) error {
+			return SetContactsStatus(userCtx(ctx, membershipManagerID), statusRequest(string(dbmodels.StatusArchived), membershipContactID))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, db, queue, _ := newHookFixture(t)
+			require.ErrorContains(t, leave(facade.WithSneatDB(ctx, failingUserReadsDB{DB: db})), "user records unavailable")
+			requireTargetIsMember(t, db, true)
+			require.Empty(t, queue.tasks)
+		})
+	}
 }

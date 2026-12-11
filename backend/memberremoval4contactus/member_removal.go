@@ -214,12 +214,8 @@ func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventI
 		logus.Errorf(ctx, "member-removal task dropped: no extension ID")
 		return nil
 	}
-	mu.RLock()
-	reg := handlers[coretypes.ExtID(extID)]
-	mu.RUnlock()
-	if reg == nil {
-		return fmt.Errorf("no member-removal handler is registered for extension %q", extID)
-	}
+	// The commit proof first: the task of an aborted change finishes even if
+	// its extension is no longer registered.
 	committed, err := departureCommitted(ctx, removal, proofEventID)
 	if err != nil {
 		return fmt.Errorf("failed to check that the member removal committed: %w", err)
@@ -228,6 +224,12 @@ func deliver(ctx context.Context, extID, spaceID, contactID, userID, proofEventI
 		logus.Infof(ctx, "member-removal task for extension %q: the change of user %q in space %q at %s did not commit; nothing to do",
 			extID, userID, spaceID, changedAt)
 		return nil
+	}
+	mu.RLock()
+	reg := handlers[coretypes.ExtID(extID)]
+	mu.RUnlock()
+	if reg == nil {
+		return fmt.Errorf("no member-removal handler is registered for extension %q", extID)
 	}
 	if err = reg.handler(ctx, removal); err != nil {
 		return fmt.Errorf("member-removal handler of extension %q failed: %w", extID, err)

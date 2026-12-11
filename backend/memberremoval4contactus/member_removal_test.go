@@ -212,9 +212,13 @@ func TestDeliver_DropsMalformedPayload(t *testing.T) {
 	require.Empty(t, h.calls)
 }
 
-func TestDeliver_UnregisteredExtensionIsRetried(t *testing.T) {
-	ctx, _ := newDB(t)
-	require.ErrorContains(t, deliver(ctx, "gone", string(testSpace), testContact, testUser, "proof", changedAtText), `no member-removal handler is registered for extension "gone"`)
+func TestDeliver_UnregisteredExtension(t *testing.T) {
+	departed, departedID := authorityEvent(t, testUser, false, string(dbmodels.StatusActive))
+	ctx, _ := newDB(t, departed)
+	require.ErrorContains(t, deliver(ctx, "gone", string(testSpace), testContact, testUser, departedID, changedAtText),
+		`no member-removal handler is registered for extension "gone"`, "a committed change is retried")
+	require.NoError(t, deliver(ctx, "gone", string(testSpace), testContact, testUser, strings.Repeat("f", 64), changedAtText),
+		"an aborted change finishes without its extension")
 }
 
 func TestDeliver_DBUnavailableIsRetried(t *testing.T) {
