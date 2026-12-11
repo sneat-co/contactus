@@ -205,10 +205,14 @@ func attributeViolation(pre, post mState, op mOp, v violation) string {
 	case "no-self-elevation":
 		// F13 (listed since the Feature's check 5a): a self-join acquires
 		// the authority roles already on the contact or the user's record.
+		// The property reads briefs, so the role must have been on the
+		// target's brief before the join, and that brief must bind the caller
+		// after it.
 		if r := (&stepRecord{pre: pre, op: op}); f13Candidate(r) && op.User == op.Caller {
 			gained := v.detail[strings.LastIndex(v.detail, " ")+1:]
-			carried := append(append(slices.Clone(pre.Docs[op.Contact].Roles), pre.Briefs[op.Contact].Roles...), pre.UserRecords[op.User].Spaces[modelSpaceID].Roles...)
-			if slices.Contains(carried, gained) {
+			preBrief, hadBrief := pre.Briefs[op.Contact]
+			postBrief, hasBrief := post.Briefs[op.Contact]
+			if hadBrief && hasBrief && slices.Contains(preBrief.Roles, gained) && strOrEmpty(postBrief.UserID) == op.Caller {
 				return "F13"
 			}
 		}

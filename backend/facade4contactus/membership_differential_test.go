@@ -184,7 +184,7 @@ var membershipDivergences = []divergenceRule{
 		id:      "F13",
 		summary: "a self-join onto a contact (or by a user record) carrying an authority-conferring role: the model refuses (Forbidden .5a); Go has no such check, binds the user and keeps the roles",
 		applies: func(r *stepRecord) bool {
-			return f13Candidate(r) && r.answer.Check == "ensureMember.5a"
+			return f13Candidate(r) && r.answer.Check == "ensureMember.5a" && r.shadowAnswer != nil && r.shadowAnswer.OK
 		},
 		// The model on a pre-state without those authority roles (and, as
 		// F10's shadow, without document-only bindings of the user): what
@@ -220,11 +220,6 @@ var membershipDivergences = []divergenceRule{
 			if r.shadowAnswer == nil || r.shadowAnswer.State == nil {
 				return "", mState{}, false
 			}
-			if !r.shadowAnswer.OK {
-				s := r.pre.clone()
-				s.Notices = nil
-				return r.shadowAnswer.class(), s, true
-			}
 			s := r.shadowAnswer.State.clone()
 			c := r.op.Contact
 			if d, ok := s.Docs[c]; ok {
@@ -251,6 +246,22 @@ var membershipDivergences = []divergenceRule{
 				s.Docs[id] = d
 			}
 			return classOK, s.normalized(), true
+		},
+	},
+	{
+		// The check-order consequence of F13: both refuse, with different
+		// classes. Uses F13's shadow answer (the model without the authority
+		// roles), which must refuse at check 7.
+		id:      "F13-order",
+		summary: "a self-join F13 covers, that Go refuses anyway at its binding check: the model refuses first at .5a (Forbidden); Go has no check 5a and refuses at check 7 (BadRequest), changing nothing",
+		applies: func(r *stepRecord) bool {
+			return f13Candidate(r) && r.answer.Check == "ensureMember.5a" && r.shadowAnswer != nil &&
+				!r.shadowAnswer.OK && r.shadowAnswer.Check == "ensureMember.7" && r.shadowAnswer.class() == classBadRequest
+		},
+		expectGo: func(r *stepRecord) (string, mState, bool) {
+			s := r.pre.clone()
+			s.Notices = nil
+			return classBadRequest, s, true
 		},
 	},
 	{
@@ -726,7 +737,6 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 	askOracle(t, oracle, all)
 
 	divergences := map[string]int{}
-	f13Kinds := map[string]int{} // F13 steps by Go's class: allowed (the listed binding) or refused at a later check
 	var unexplained []map[string]any
 	agreed := 0
 	for _, run := range runs {
@@ -740,9 +750,6 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 				agreed++
 			case v.divergence != "":
 				divergences[v.divergence]++
-				if v.divergence == "F13" {
-					f13Kinds["go "+r.goStep.class]++
-				}
 			default:
 				repro := shrinkMismatch(t, oracle, run.fixture, run.ops[:i+1])
 				pre, _ := json.Marshal(r.pre)
@@ -761,15 +768,14 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			}
 		}
 	}
-	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v (F13 by Go's class %v), %d unexplained; sequences ended at a step not compared %v",
-		len(runs), len(all), agreed, sumCounts(divergences), divergences, f13Kinds, len(unexplained), excluded)
+	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v, %d unexplained; sequences ended at a step not compared %v",
+		len(runs), len(all), agreed, sumCounts(divergences), divergences, len(unexplained), excluded)
 	return map[string]any{
 		"sequences":             len(runs),
 		"steps":                 len(all),
 		"agree":                 agreed,
 		"expectedDivergences":   divergences,
-		"f13ByGoClass":          f13Kinds,
-		"f13Note":               "model refuses at ensureMember.5a; 'go ok' is the listed F13 (Go binds the user); 'go BadRequest' etc. is Go refusing at a later check it has (5a precedes 7 in the Feature's order, the harness author's reading)",
+		"f13Note":               "F13 counts only Go-allowed authority acquisitions; F13-order counts self-joins both refuse: the model at ensureMember.5a (Forbidden), Go at its binding check 7 (BadRequest), unchanged",
 		"unexplainedMismatches": unexplained,
 		"excludedSteps":         excluded,
 		"exclusionRule":         "a step is run but not compared when its outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); the sequence ends after it",

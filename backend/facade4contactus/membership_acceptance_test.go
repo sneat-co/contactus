@@ -440,6 +440,13 @@ func membershipAcceptanceCases() []acCase {
 					return s
 				}},
 		}},
+		// F13-order: both refuse, with different classes. cE carries
+		// contributor and binds E, so the model stops at 5a and Go at its
+		// binding check.
+		{ac: "finding:F13-order", name: "A2 self-joins cE, bound to E", fixture: fx(), steps: []acStep{
+			{op: mop("A2", "ensureMember").on("cE").withUser("A2").by("self_join"), divergence: "F13-order",
+				modelClass: classForbidden, modelState: unchanged, goClass: classBadRequest, goState: unchanged},
+		}},
 		{ac: "self-join-acquires-no-authority", name: "A re-joins cA (exempt)", fixture: fx(), steps: []acStep{
 			expect(mop("A", "ensureMember").on("cA").withUser("A").by("self_join"), classOK),
 		}},
