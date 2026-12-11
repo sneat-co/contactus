@@ -157,12 +157,30 @@ export class NewMemberPageComponent extends SpacePageBaseComponent {
       .pipe(this.takeUntilDestroyed())
       .subscribe({
         next: (contactusTeam) => {
-          this.contactusSpace = contactusTeam;
+          this.$contactusSpace.set(contactusTeam);
         },
       });
   }
 
-  protected contactusSpace?: IContactusSpaceDboAndID;
+  private readonly $contactusSpace = signal<
+    IContactusSpaceDboAndID | undefined
+  >(undefined);
+
+  /**
+   * The space the invite links are for: the contactus record once it loads,
+   * else the space ID from the URL (the links need only the ID), so the
+   * links never carry `id=undefined`.
+   */
+  protected readonly $inviteSpace = computed<
+    IContactusSpaceDboAndID | undefined
+  >(() => {
+    const contactusSpace = this.$contactusSpace();
+    if (contactusSpace?.id) {
+      return contactusSpace;
+    }
+    const spaceID = this.$spaceID();
+    return spaceID ? { id: spaceID } : undefined;
+  });
 
   private readonly trackFirstSpaceTypeChanged = (): void => {
     try {

@@ -1,11 +1,11 @@
 import {
-  Component,
-  inject,
-  Input,
-  OnChanges,
-  OnDestroy,
   ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import {
   IonButton,
@@ -22,7 +22,6 @@ import {
 } from '@sneat/extension-contactus-contract';
 import { SpaceNavService } from '@sneat/space-services';
 import { SneatUserService } from '@sneat/auth-core';
-import { Subscription } from 'rxjs';
 
 export const stringHash = (s: string): number => {
   let hash = 0;
@@ -46,52 +45,51 @@ export const stringHash = (s: string): number => {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, IonSkeletonText, IonButton, IonIcon, IonLabel],
 })
-export class InviteLinksComponent implements OnChanges, OnDestroy {
+export class InviteLinksComponent {
   readonly userService = inject(SneatUserService);
   private readonly navService = inject(SpaceNavService);
   private readonly navController = inject(NavController);
   private readonly errorLogger = inject<IErrorLogger>(ErrorLogger);
-
-  // TODO: Skipped for migration because:
-  //  Your application code writes to the input. This prevents migration.
-  @Input() public contactusSpace?: IIdAndOptionalDbo<IContactusSpaceDbo>;
-
-  public inviteUrlsFor?: {
-    contributors: string;
-    spectators: string;
-  };
-
-  private currentUserId?: string;
-  private readonly subscription: Subscription;
-
   private readonly contactusNavService = inject(CONTACTUS_NAV_SERVICE);
 
-  constructor() {
-    const userService = this.userService;
+  public readonly contactusSpace =
+    input<IIdAndOptionalDbo<IContactusSpaceDbo>>();
 
-    this.subscription = userService.userChanged.subscribe((uid) => {
-      this.currentUserId = uid;
-      this.setPins();
-    });
-  }
+  /** The space's type: the join page is mounted at `join/:spaceType`. */
+  public readonly spaceType = input<string>();
 
-  ngOnDestroy(): void {
-    if (this.subscription) {
-      this.subscription.unsubscribe();
+  private readonly $currentUserID = toSignal(this.userService.userChanged, {
+    initialValue: this.userService.currentUserID,
+  });
+
+  /** The mass-invite links; none until the space and the user are known. */
+  public readonly $inviteUrlsFor = computed<
+    { readonly contributors: string; readonly spectators: string } | undefined
+  >(() => {
+    const uid = this.$currentUserID();
+    const spaceID = this.contactusSpace()?.id;
+    const spaceType = this.spaceType();
+    if (!uid || !spaceID || !spaceType) {
+      // A link without the space ID and type would open no join page.
+      return undefined;
     }
-  }
-
-  ngOnChanges() {
-    this.setPins();
-  }
+    const getPin = (role: 'contributor' | 'spectator'): number =>
+      Math.abs(stringHash(`${spaceID}-${role}-${uid}`));
+    // Apps mount JoinSpacePageComponent at `join/:spaceType`; it reads the
+    // space ID from `?id=` and the PIN from the fragment.
+    const url = `${document.baseURI}join/${encodeURIComponent(spaceType)}?id=${encodeURIComponent(spaceID)}#pin=`;
+    return {
+      contributors: url + getPin('contributor'),
+      spectators: url + getPin('spectator'),
+    };
+  });
 
   goNewMember(event?: Event): void {
-    // console.log('InviteLinksComponent.goNewMember()');
     if (event) {
       event.preventDefault();
       event.stopPropagation();
     }
-    const space = this.contactusSpace;
+    const space = this.contactusSpace();
     if (!space?.id) {
       this.errorLogger.logError(
         'Not able to navigate to space member is spaceId is now known',
@@ -116,21 +114,5 @@ export class InviteLinksComponent implements OnChanges, OnDestroy {
           ),
         );
     }
-  }
-
-  private setPins(): void {
-    const uid = this.currentUserId;
-    if (!uid) {
-      this.inviteUrlsFor = undefined;
-      return;
-    }
-    const spaceID = this.contactusSpace?.id;
-    const getPin = (role: 'contributor' | 'spectator'): number =>
-      Math.abs(stringHash(`${spaceID}-${role}-${uid}`));
-    const url = `${document.baseURI}join-space?id=${spaceID}#pin=`;
-    this.inviteUrlsFor = {
-      contributors: url + getPin('contributor'),
-      spectators: url + getPin('spectator'),
-    };
   }
 }

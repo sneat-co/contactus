@@ -61,7 +61,10 @@
         @case ("mass") {
           <ion-card>
             <ion-card-content>
-              <sneat-invite-links [contactusSpace]="contactusSpace" />
+              <sneat-invite-links
+                [contactusSpace]="$inviteSpace()"
+                [spaceType]="$spaceType()"
+              />
 
               <p>
                 <b>Or</b> you can send
