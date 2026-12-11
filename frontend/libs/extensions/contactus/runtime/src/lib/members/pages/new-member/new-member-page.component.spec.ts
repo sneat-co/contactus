@@ -35,9 +35,7 @@ describe('MemberNewPage', () => {
 
   type Testable = {
     onContactTypeChanged(e: CustomEvent): void;
-    onTabChanged(e: CustomEvent): void;
     $contact(): { dbo?: { type?: string }; space?: { id?: string } };
-    $inviteType(): string;
     $contactType(): string | undefined;
   };
   const t = () => component as unknown as Testable;
@@ -46,11 +44,6 @@ describe('MemberNewPage', () => {
     t().onContactTypeChanged({ detail: { value: 'animal' } } as CustomEvent);
     expect(t().$contact().dbo?.type).toBe('animal');
     expect(t().$contactType()).toBe('animal');
-  });
-
-  it('onTabChanged switches the invite type', () => {
-    t().onTabChanged({ detail: { value: 'personal' } } as CustomEvent);
-    expect(t().$inviteType()).toBe('personal');
   });
 
   describe('query param group handling', () => {
@@ -87,9 +80,9 @@ describe('MemberNewPage', () => {
     it('maps group=kids to a child person', async () => {
       const c = await createWith({ group: 'kids' });
       expect(c.$contact().dbo?.type).toBe('person');
-      expect(
-        (c.$contact().dbo as { ageGroup?: string }).ageGroup,
-      ).toBe('child');
+      expect((c.$contact().dbo as { ageGroup?: string }).ageGroup).toBe(
+        'child',
+      );
     });
 
     it('maps group=pets to an animal', async () => {

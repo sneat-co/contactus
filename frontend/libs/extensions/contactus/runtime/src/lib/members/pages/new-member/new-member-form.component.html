@@ -21,7 +21,8 @@
   <ion-card>
     <ion-grid>
       <ion-row>
-        <ion-col size="5">
+        <!-- Full width when no self-add column follows. -->
+        <ion-col [size]="$spaceRef().type === 'family' ? '5' : '12'">
           <!--					personRequirements: {{personRequirements|json}}-->
           <!--					$isContactReady: {{$isContactReady()}}-->
           <ion-button
@@ -40,10 +41,11 @@
             <ion-label>Add member</ion-label>
           </ion-button>
         </ion-col>
-        <ion-col size="1" style="text-align: center">
-          <p>or</p>
-        </ion-col>
-        @if (!$isSubmitting()) {
+        <!-- Self-add joins a family on sneat.app; other spaces have no such page. -->
+        @if (!$isSubmitting() && $spaceRef().type === "family") {
+          <ion-col size="1" style="text-align: center">
+            <p>or</p>
+          </ion-col>
           <ion-col size="6">
             <img
               style="float: left"

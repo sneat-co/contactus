@@ -28,6 +28,7 @@ import {
 import {
   FamilyMembersComponent,
   MemberGroup,
+  SpaceMembersComponent,
 } from '@sneat/extension-contactus-ui';
 import { IMemberGroupContext } from '@sneat/extension-contactus-contract';
 import { isSpaceSupportsMemberGroups } from '@sneat/dto';
@@ -46,6 +47,7 @@ import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
     SpacePageTitleComponent,
     ContactusServicesModule,
     FamilyMembersComponent,
+    SpaceMembersComponent,
     SpaceServiceModule,
     IonHeader,
     IonToolbar,

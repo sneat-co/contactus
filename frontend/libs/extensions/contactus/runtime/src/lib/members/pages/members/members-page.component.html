@@ -52,14 +52,25 @@
   <!--		></sneat-members-list>-->
   <!--	</ion-list>-->
 
-  @if (segment === "all" && $spaceType() === "family") {
-    <ion-card>
-      <sneat-family-members
-        [$space]="$space()"
-        [contactusSpaceDbo]="spaceModuleDbo$ | async"
-        (addMember)="goNewMemberPage($event)"
-      />
-    </ion-card>
+  @if (segment === "all") {
+    @if ($spaceType() === "family") {
+      <ion-card>
+        <sneat-family-members
+          [$space]="$space()"
+          [contactusSpaceDbo]="spaceModuleDbo$ | async"
+          (addMember)="goNewMemberPage($event)"
+        />
+      </ion-card>
+    } @else if ($spaceType()) {
+      <!-- Company, team and other spaces: one list of members. -->
+      <ion-card>
+        <sneat-space-members
+          [$space]="$space()"
+          [contactusSpaceDbo]="spaceModuleDbo$ | async"
+          (addMember)="goNewMemberPage()"
+        />
+      </ion-card>
+    }
   }
 
   @if (segment === "groups") {
