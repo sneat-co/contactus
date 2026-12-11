@@ -122,7 +122,7 @@ func applyContactsStatusChange(
 	// The briefs as they were before this change: the brief-sync below removes
 	// some, and a removed member brief is a departure the hook must see.
 	briefsBefore := maps.Clone(params.SpaceModuleEntry.Data.Contacts)
-	var holders []string
+	ending := newMembershipEnding(params)
 	for _, contactToUpdate := range cascade {
 		// A status repair cannot re-enable a reserved role, including when
 		// the directory projection disappeared during an earlier archive.
@@ -132,16 +132,16 @@ func applyContactsStatusChange(
 			}
 		}
 		briefBefore := briefsBefore[contactToUpdate.ID]
-		// A member brief removed by the brief-sync below ends a membership
-		// even when the document already has the status.
-		endsBriefMembership := status != dbmodels.StatusActive && briefBindsMember(briefBefore)
-		if contactToUpdate.Data.Status != status || endsBriefMembership {
-			if status != dbmodels.StatusActive {
-				if err = authorizeMembershipEnd(params, contactToUpdate, briefBefore); err != nil {
-					return err
-				}
-				holders = append(holders, dal4contactus.MembershipHolders(contactToUpdate.Data.ContactBase, briefBefore)...)
+		// Archiving or deleting gates every contact whose ending ends a
+		// user's access, and the brief-sync below removes its brief even when
+		// the document already has the status.
+		var endsAccess bool
+		if status != dbmodels.StatusActive {
+			if endsAccess, err = ending.gate(contactToUpdate, briefBefore); err != nil {
+				return err
 			}
+		}
+		if contactToUpdate.Data.Status != status || endsAccess {
 			changedContacts = append(changedContacts, statusChangedContact{
 				contact: contactToUpdate,
 				before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
@@ -152,6 +152,9 @@ func applyContactsStatusChange(
 				return err
 			}
 		}
+	}
+	if err = ending.refuseEmptyingSpace(); err != nil {
+		return err
 	}
 	// Keep the space contacts brief in sync with the new status. AddSpaceModuleUpdates
 	// records each update and marks the module record as changed so that
@@ -173,14 +176,20 @@ func applyContactsStatusChange(
 			if params.SpaceModuleEntry.Data.HasContact(contact.ID) {
 				continue
 			}
+			// The re-created brief carries the document's roles and binding,
+			// so it takes the gates of writing them (finding F3).
+			if err = authorizeBriefRecreation(params, contact.Data.ContactBase); err != nil {
+				return err
+			}
 			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
 		}
 	}
 
 	if len(contactKeys) > 0 {
 		// Evidence for the member-removal hook, read before the first write.
+		// The records of the users whose access ends are read here too.
 		var userContacts dal4contactus.UserSpaceContacts
-		if userContacts, err = dal4contactus.ReadUserSpaceContacts(ctx, tx, params.Space.ID, holders...); err != nil {
+		if userContacts, err = ending.readUsers(ctx, tx); err != nil {
 			return err
 		}
 		epochs := new(briefs4contactus.ContactBase)
@@ -192,10 +201,13 @@ func applyContactsStatusChange(
 		}); err != nil {
 			return fmt.Errorf("failed to update contact records to set status to %v: %w", status, err)
 		}
+		if err = ending.revoke(ctx, tx); err != nil {
+			return err
+		}
 		for _, changed := range changedContacts {
 			changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
 			changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-			if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, userContacts, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started); err != nil {
+			if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, userContacts, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started, ending.lostAccess(changed.contact.ID)...); err != nil {
 				return err
 			}
 		}

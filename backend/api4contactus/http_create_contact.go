@@ -12,9 +12,10 @@ import (
 
 // httpPostCreateContact DTO
 func httpPostCreateContact(w http.ResponseWriter, r *http.Request) {
-	var request dto4contactus.CreateContactRequest
+	// The client body type refuses person.userID while decoding (finding F9).
+	var request dto4contactus.ClientCreateContactRequest
 	apicore.HandleAuthenticatedRequestWithBody(w, r, &request, verify.DefaultJsonWithAuthRequired, http.StatusCreated,
 		func(ctx facade.ContextWithUser) (any, error) {
-			return facade4contactus.CreateContact(ctx, false, request)
+			return facade4contactus.CreateContact(ctx, false, request.CreateContactRequest)
 		})
 }

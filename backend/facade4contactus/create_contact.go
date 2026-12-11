@@ -98,6 +98,15 @@ func CreateContactTx(
 		err = errors.New("user is not a member of the space")
 		return
 	}
+	// The client routes refuse person.userID while decoding the body (finding
+	// F9). Internal callers may still pre-bind the contact they create, but
+	// never to a user another contact's brief already binds: a user is bound by
+	// at most one contact (REQ one-binding-per-user).
+	if request.Person != nil && request.Person.UserID != "" {
+		if boundContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(request.Person.UserID); boundContactID != "" {
+			return contact, fmt.Errorf("%w: the user is already bound to contact %q", facade.ErrBadRequest, boundContactID)
+		}
+	}
 
 	// CreateContactRequest embeds with.RolesField, i.e. a "roles" JSON array
 	// decoded verbatim from the caller's body, whose own Validate() checks only

@@ -174,11 +174,14 @@ func (d contactDeparture) memberThroughOwnContact(module *dbo4contactus.Contactu
 // contact's brief as it was before the transaction changed anything; module
 // is the Space's contacts module record with the transaction's in-memory
 // changes already applied; userContacts is what the writer read, before its
-// first write, from the user records of the contact's MembershipHolders. It
+// first write, from the user records of the contact's MembershipHolders;
+// lostAccess are the users the writer removed from the Space's userIDs
+// through this contact, who depart whatever any brief or record says. It
 // performs no reads.
-func RecordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTransaction, module *dbo4contactus.ContactusSpaceDbo, userContacts UserSpaceContacts, spaceID coretypes.SpaceID, contactID string, before *contract4contactus.ContactAuthorityState, briefBefore *briefs4contactus.ContactBrief, base briefs4contactus.ContactBase, at time.Time) error {
+func RecordContactAuthorityTransition(ctx context.Context, tx dal.ReadwriteTransaction, module *dbo4contactus.ContactusSpaceDbo, userContacts UserSpaceContacts, spaceID coretypes.SpaceID, contactID string, before *contract4contactus.ContactAuthorityState, briefBefore *briefs4contactus.ContactBrief, base briefs4contactus.ContactBase, at time.Time, lostAccess ...string) error {
 	departure := contactDeparture{
 		contactID:    contactID,
+		lostAccess:   lostAccess,
 		userContacts: userContacts,
 		docBefore:    before,
 		docAfter:     NewContactAuthorityState(base),

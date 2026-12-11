@@ -363,20 +363,34 @@ def archivedC : State :=
 
 /-! ## Model findings, as executable witnesses (see formal/PILOT.md)
 
-M3: under the Feature's text, `setStatus` and `deleteContact` gate and revoke
-only for membership holders. Once a contact has lost `member` (archiveContact),
-any Space user can delete it: its brief goes, its user keeps access, and REQ
-`projections-consistent` item 3 fails. It also bypasses the last-owner rule. -/
+M3 (resolved): `setStatus` and `deleteContact` used to gate and revoke only for
+membership holders. Once a contact had lost `member` (archiveContact), any Space
+user could delete it: its brief went, its user kept access, and REQ
+`projections-consistent` item 3 failed; it also bypassed the last-owner rule.
+The Feature now gates and revokes for a contact whose brief binds a Space user
+too (`endsAccess`, `revokedBy`). -/
 
+#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.deleteContact "cA") ==
+  some (.forbidden, "deleteContact.3a")
+#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.setStatus ["cA"] "archived") ==
+  some (.forbidden, "setStatus.4")
 #guard
-  let s := execAll today fixture [("A", .archiveContact "cA"), ("C", .deleteContact "cA")]
-  allowed today (exec today fixture "A" (.archiveContact "cA")) "C" (.deleteContact "cA") &&
-    s.isSpaceUser "A" && briefOf s "cA" == none && !consistent s
+  let s := execAll today fixture [("A", .archiveContact "cA"), ("B", .deleteContact "cA")]
+  allowed today (exec today fixture "A" (.archiveContact "cA")) "B" (.deleteContact "cA") &&
+    !s.isSpaceUser "A" && briefOf s "cA" == none && consistent s
 #guard
   let p : Policy := { lastOwnerMayStepDown := false }
   let s0 := execAll p fixture [("A2", .setRoles "cA2" [] ["owner"]), ("A", .archiveContact "cA")]
-  let s := exec p s0 "C" (.deleteContact "cA")
-  owners s0 == ["A"] && allowed p s0 "C" (.deleteContact "cA") && owners s == [] && !s.spaceUsers.isEmpty
+  owners s0 == ["A"] && refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
+-- A stale duplicate (only its document binds the user) ends no access.
+def fxDuplicateDoc : State :=
+  { fixture with docs := fixture.docs ++ [("cDup", { user := some "C", roles := ["member"] })]
+                 briefs := fixture.briefs ++ [("cDup", { roles := ["member"] })] }
+#guard
+  let s := exec today fxDuplicateDoc "B" (.deleteContact "cDup")
+  allowed today fxDuplicateDoc "B" (.deleteContact "cDup") && s.isSpaceUser "C" && consistent s
+#guard refusal today fxDuplicateDoc "E" (.deleteContact "cDup") == none
+#guard refusal today fxDuplicateDoc "A2" (.setStatus ["cDup"] "deleted") == none
 
 -- M5: revokeAccess ends access only; the archived document keeps `member`.
 #guard docRoles (exec revokeEnding fixture "B" (.setStatus ["cC"] "archived")) "cC" == ["member"]

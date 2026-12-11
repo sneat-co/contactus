@@ -267,6 +267,21 @@ def holderUsers (s : State) (c : ContactID) : List UserID :=
 
 def isHolder (s : State) (c : ContactID) : Bool := !(holderUsers s c).isEmpty
 
+/-- The user whose access ends when the contact's brief is removed by an ending
+(`setStatus` archived/deleted, `deleteContact`): the user the brief binds, when
+the brief has `member` or that user is a Space user. The second keeps REQ
+`projections-consistent` item 3 after a contact lost `member` (finding M3). A
+user bound only by the document holds no access through this contact and keeps
+it (finding M5, resolved). -/
+def revokedBy (s : State) (c : ContactID) : Option UserID :=
+  match s.brief? c with
+  | some b => b.user.filter (fun u => b.roles.contains "member" || s.isSpaceUser u)
+  | none => none
+
+/-- An ending of the contact ends a membership or access: it is a membership
+holder, or its brief binds a user whose access ends (finding M3). -/
+def endsAccess (s : State) (c : ContactID) : Bool := isHolder s c || (revokedBy s c).isSome
+
 /-- End `u`'s access (REQ `remove-member-effects`, the user-side part). -/
 def revokeUser (s : State) (u : UserID) : State :=
   let recs := match s.record? u with
@@ -566,19 +581,21 @@ def archiveContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : 
     | none => s.briefs
   pure { state := withNotices s { s with docs := docs, briefs := briefs } [c] }
 
-/-- `setStatus` checks 4-5 (and `deleteContact` check 3): gate every membership
-holder in the cascade, then apply `endingByStatusOrDelete`. Returns the users
-whose access ends (empty unless `revokeAccess` and a holder exists). -/
+/-- `setStatus` checks 4-5 (and `deleteContact` check 3): gate every cascade
+contact whose ending ends a membership or access (`endsAccess`, finding M3), then
+apply `endingByStatusOrDelete`. Returns the users whose access ends (empty
+unless `revokeAccess` and such a contact exists): the users the removed briefs
+bind (`revokedBy`). -/
 def endingChecks (p : Policy) (s : State) (caller : UserID) (k : List ContactID)
     (gateCheck endCheck : String) : Except Refusal (List UserID) := do
-  let holders := k.filter (isHolder s)
+  let holders := k.filter (endsAccess s)
   require (holders.all (endingGate p s caller)) .forbidden gateCheck
     "only the contact's own user or a membership manager may end its membership"
   if holders.isEmpty then return []
   match p.endingByStatusOrDelete with
   | .refuse => throw { cls := .badRequest, check := endCheck,
                        reason := "ending a membership holder's contact is refused; use removeMember" }
-  | .revokeAccess => pure (dedup (holders.foldl (fun acc c => acc ++ holderUsers s c) []))
+  | .revokeAccess => pure (dedup (holders.foldl (fun acc c => acc ++ (revokedBy s c).toList) []))
 
 /-- `removeMember` checks 2-3 for the holders' users together. -/
 def revokeChecks (p : Policy) (pre post : State) (users : List UserID) (check : String) : Except Refusal Unit := do

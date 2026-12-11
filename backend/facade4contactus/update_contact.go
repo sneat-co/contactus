@@ -13,6 +13,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // UpdateContact sets contact fields
@@ -209,8 +210,18 @@ func updateContactTxWorker(
 	}
 
 	if len(params.ContactUpdates) > 0 {
-		if contactBrief == nil {
+		// A missing brief is re-created from the changed document, but only
+		// for an active document: an archived or deleted contact has no brief
+		// (REQ projections-consistent item 5, finding F11). The re-created
+		// brief carries the document's roles, so it takes the same gates as
+		// writing them: no server-assigned role, and an authority-conferring
+		// role only by a grantor on a contact not bound to them.
+		recreateBrief := contactBrief == nil && contact.Data.Status == dbmodels.StatusActive
+		if recreateBrief {
 			if err = facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, contact.Data.Roles...); err != nil {
+				return err
+			}
+			if err = authorizeBriefRecreation(params.ContactusSpaceWorkerParams, contact.Data.ContactBase); err != nil {
 				return err
 			}
 		}
@@ -223,7 +234,7 @@ func updateContactTxWorker(
 		if err = dal4contactus.FlushContactUpdates(ctx, tx, params); err != nil {
 			return err
 		}
-		if contactBrief == nil {
+		if recreateBrief {
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
 				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, &contact.Data.ContactBrief)...)
 			params.SpaceModuleEntry.Record.MarkAsChanged()

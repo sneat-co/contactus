@@ -854,7 +854,7 @@ func routeDecode[T any, PT interface {
 // calls. The mapping:
 //
 //	createMember   -> CreateMember            (POST create_member)
-//	createContact  -> CreateContact(_, false) (POST create_contact)
+//	createContact  -> CreateContact(_, false) (POST create_contact, body ClientCreateContactRequest)
 //	ensureMember   -> EnsureSpaceMember       (internal facade, no route: no decoder)
 //	setRoles       -> UpdateContact{Roles}    (POST update_contact)
 //	editContact    -> UpdateContact{Names}    (POST update_contact, a new first name each time)
@@ -881,11 +881,12 @@ func (w *membershipWorld) runOp(op mOp) (step goStep) {
 		}
 	case "createContact":
 		p := newPerson(op.ID, op.User, nil)
-		req := dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}
+		// The route's own body type (dto4contactus.ClientCreateContactRequest).
+		req := dto4contactus.ClientCreateContactRequest{CreateContactRequest: dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}}
 		req.Roles = derefRoles(op.Roles)
 		decode = func() (string, error) { return routeDecode(http.MethodPost, &req) }
 		call = func() error {
-			contact, e := CreateContact(ctx, false, req)
+			contact, e := CreateContact(ctx, false, req.CreateContactRequest)
 			step.newContact = contact.ID
 			return e
 		}

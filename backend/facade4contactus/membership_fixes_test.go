@@ -1,0 +1,336 @@
+package facade4contactus
+
+// Focused tests of the space-membership fixes (spec/features/space-membership,
+// formal/PILOT.md findings F3, F4, F9, F10, F11, F13, F14, M3 and the
+// missing-document deleteContact case). They drive the facades on the
+// membership harness's in-memory world (no oracle needed) and check the
+// projected state; the differential suite checks the same paths against the
+// Lean model.
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/dal-go/record/update"
+	"github.com/sneat-co/contactus/backend/dto4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
+	"github.com/stretchr/testify/require"
+)
+
+// runFixOps seeds fixture and runs ops in order, failing unless each op's
+// class is the one paired with it; it returns the world for more checks.
+func runFixOps(t *testing.T, fixture mState, steps ...acStep) *membershipWorld {
+	t.Helper()
+	w := seedMembershipDB(t, fixture)
+	t.Cleanup(w.close)
+	for i, s := range steps {
+		g := w.runOp(s.op)
+		want := s.want
+		if want == "" { // a setup step must succeed
+			want = classOK
+		}
+		require.Equal(t, want, g.class, "step %d %s: %s", i+1, s.op, g.err)
+	}
+	return w
+}
+
+func requireSpaceUser(t *testing.T, s mState, user string, want bool) {
+	t.Helper()
+	require.Equal(t, want, slices.Contains(s.SpaceUsers, user), "spaceUsers %v", s.SpaceUsers)
+	require.Equal(t, want, slices.Contains(s.ModuleUsers, user), "moduleUsers %v", s.ModuleUsers)
+	rec := s.UserRecords[user]
+	_, listed := rec.Spaces[modelSpaceID]
+	require.Equal(t, want, listed || slices.Contains(rec.SpaceIDs, modelSpaceID), "user record %+v", rec)
+}
+
+func requireConsistent(t *testing.T, s mState) {
+	t.Helper()
+	require.Empty(t, projectionViolations(s), "REQ projections-consistent")
+}
+
+// F13: a self-join never confers an authority-conferring role.
+func TestMembershipFix_F13_SelfJoinAcquiresNoAuthority(t *testing.T) {
+	t.Run("contact carries contributor", func(t *testing.T) {
+		w := runFixOps(t, fx(),
+			expect(mop("B", "createContact").withRoles("contributor").withID("cm"), classOK),
+			expect(mop("D", "ensureMember").on("cm").withUser("D").by("self_join"), classForbidden))
+		s := w.project()
+		requireSpaceUser(t, s, "D", false)
+		require.Nil(t, s.Briefs["cm"].UserID)
+	})
+	t.Run("the user's own record carries an authority role", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			r := s.UserRecords["D"]
+			r.Spaces = map[string]mSpaceEntry{modelSpaceID: {ContactID: "cK", Roles: rolesOf("admin")}}
+			r.SpaceIDs = []string{modelSpaceID}
+			s.UserRecords["D"] = r
+		}), expect(mop("D", "ensureMember").on("cK").withUser("D").by("self_join"), classForbidden))
+		require.Nil(t, w.project().Briefs["cK"].UserID)
+	})
+	t.Run("an ordinary contact is joined", func(t *testing.T) {
+		w := runFixOps(t, fx(), expect(mop("D", "ensureMember").on("cK").withUser("D").by("self_join"), classOK))
+		s := w.project()
+		requireSpaceUser(t, s, "D", true)
+		requireConsistent(t, s)
+	})
+	t.Run("a Space user re-joining their own contact is exempt", func(t *testing.T) {
+		runFixOps(t, fx(), expect(mop("A", "ensureMember").on("cA").withUser("A").by("self_join"), classOK))
+	})
+	t.Run("the authority check comes before the binding check (F13-order)", func(t *testing.T) {
+		runFixOps(t, fx(), expect(mop("A2", "ensureMember").on("cE").withUser("A2").by("self_join"), classForbidden))
+	})
+}
+
+// F10: a user whose old document still binds them is not bound again.
+func TestMembershipFix_F10_DocumentBindingIsSeen(t *testing.T) {
+	w := runFixOps(t, fx(),
+		expect(mop("A2", "removeMember").on("cA"), classOK),
+		expect(mop("A2", "ensureMember").on("cK").withUser("A").by("manager"), classBadRequest))
+	s := w.project()
+	requireSpaceUser(t, s, "A", false)
+	require.Nil(t, s.Docs["cK"].UserID)
+}
+
+func TestMembershipFix_F10_BindingQueryFailure(t *testing.T) {
+	params := newMembershipWorkerParams(membershipContactID)
+	params.SpaceModuleEntry.Data.AddContact(membershipContactID, &briefs4contactus.ContactBrief{})
+	req := membershipRequest(dto4contactus.SpaceMembershipByManager, "userB")
+	err := ensureSpaceMemberTx(context.Background(), failingQueryTxForEnsure{}, params, req, membershipManagerID)
+	require.ErrorIs(t, err, errBindingQuery)
+}
+
+var errBindingQuery = errors.New("binding query failed")
+
+type failingQueryTxForEnsure struct{ mockTxForEnsure }
+
+func (failingQueryTxForEnsure) ExecuteQueryToRecordsReader(context.Context, dal.Query) (dal.RecordsReader, error) {
+	return nil, errBindingQuery
+}
+
+// F9: internal callers may still pre-bind the contact they create, never to a
+// user another brief binds; the client routes refuse any binding (route tests).
+func TestMembershipFix_F9_InternalCreateBinding(t *testing.T) {
+	create := func(w *membershipWorld, caller, id, user string) error {
+		p := newPerson(id, user, nil)
+		req := dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}
+		_, err := CreateContact(userCtx(w.ctx, caller), false, req)
+		return err
+	}
+	t.Run("a user another brief binds is refused", func(t *testing.T) {
+		w := runFixOps(t, fx())
+		err := create(w, "A", "ndup", "C")
+		require.Equal(t, classBadRequest, classifyMembershipError(err), "%v", err)
+		_, created := w.project().Docs["ndup"]
+		require.False(t, created)
+	})
+	t.Run("an unbound user may be pre-bound by an internal caller", func(t *testing.T) {
+		w := runFixOps(t, fx())
+		w.noteContact("nfree")
+		require.NoError(t, create(w, "A", "nfree", "D"))
+		require.Equal(t, "D", strOrEmpty(w.project().Docs["nfree"].UserID))
+	})
+	t.Run("the client route refuses any binding", func(t *testing.T) {
+		runFixOps(t, fx(), expect(mop("C", "createContact").withRoles().withUser("D").withID("nuser"), classBadRequest))
+	})
+}
+
+// F3 and F11: a re-created brief takes the gates of writing its roles, and an
+// archived document gets none.
+func TestMembershipFix_F3F11_BriefRecreation(t *testing.T) {
+	t.Run("status restore by a non-grantor", func(t *testing.T) {
+		w := runFixOps(t, restoreFixture(),
+			removeAByA2,
+			expect(mop("C", "setStatus").status("active", "cA"), classForbidden))
+		_, has := w.project().Briefs["cA"]
+		require.False(t, has)
+	})
+	t.Run("status restore by a grantor", func(t *testing.T) {
+		w := runFixOps(t, restoreFixture(),
+			removeAByA2,
+			expect(mop("A2", "setStatus").status("active", "cA"), classOK))
+		require.Equal(t, "A", strOrEmpty(w.project().Briefs["cA"].UserID))
+	})
+	t.Run("contact edit by a non-grantor", func(t *testing.T) {
+		w := runFixOps(t, restoreFixture(),
+			removeAByA2,
+			expect(setRolesOp("C", "cA", []string{"adult"}, nil), classForbidden),
+			expect(mop("C", "editContact").on("cA"), classForbidden))
+		_, has := w.project().Briefs["cA"]
+		require.False(t, has)
+	})
+	t.Run("an archived document gets no brief", func(t *testing.T) {
+		w := runFixOps(t, restoreFixture(),
+			expect(setRolesOp("B", "cZ", []string{"adult"}, nil), classOK),
+			expect(mop("C", "editContact").on("cZ"), classOK))
+		s := w.project()
+		_, has := s.Briefs["cZ"]
+		require.False(t, has)
+		require.Equal(t, rolesOf("adult", "member"), s.Docs["cZ"].Roles)
+	})
+}
+
+// F4: ending a holder's contact by status or delete ends their access.
+func TestMembershipFix_F4_EndingRevokesAccess(t *testing.T) {
+	for _, op := range []mOp{mop("B", "deleteContact").on("cC"), mop("B", "setStatus").status("archived", "cC"), mop("C", "setStatus").status("deleted", "cC")} {
+		t.Run(op.String(), func(t *testing.T) {
+			w := seedMembershipDB(t, fxWith(withDefaultSpaceS))
+			defer w.close()
+			g := w.runOp(op)
+			require.Equal(t, classOK, g.class, g.err)
+			s := w.project()
+			requireSpaceUser(t, s, "C", false)
+			require.Nil(t, s.UserRecords["C"].DefaultSpace)
+			_, has := s.Briefs["cC"]
+			require.False(t, has)
+			require.Equal(t, []mNotice{notice("cC", "C")}, g.notices)
+			requireConsistent(t, s)
+		})
+	}
+	t.Run("the last Space user cannot end their own access", func(t *testing.T) {
+		lonely := mState{
+			Space: modelSpaceID, SpaceUsers: []string{"A"}, ModuleUsers: []string{"A"},
+			Briefs:      map[string]mBrief{"cA": {UserID: sp("A"), Roles: rolesOf("member", "owner")}},
+			Docs:        map[string]mDoc{"cA": {UserID: sp("A"), Roles: rolesOf("member", "owner"), Status: "active"}},
+			UserRecords: map[string]mUserRecord{"A": {SpaceIDs: []string{modelSpaceID}, Spaces: map[string]mSpaceEntry{modelSpaceID: {ContactID: "cA", Roles: rolesOf("member", "owner")}}}},
+		}.normalized()
+		runFixOps(t, lonely,
+			expect(mop("A", "deleteContact").on("cA"), classBadRequest),
+			expect(mop("A", "setStatus").status("archived", "cA"), classBadRequest))
+	})
+	t.Run("a brief binding a user who is neither a member nor a Space user ends nothing", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cCust"] = mDoc{UserID: sp("D"), Roles: rolesOf("customer"), Status: "active"}
+			s.Briefs["cCust"] = mBrief{UserID: sp("D"), Roles: rolesOf("customer")}
+		}), expect(mop("C", "deleteContact").on("cCust"), classOK))
+		_, has := w.project().Briefs["cCust"]
+		require.False(t, has)
+	})
+	t.Run("a member brief of a non-Space user, with or without a record", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cOut"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cOut"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Docs["cGone"] = mDoc{UserID: sp("ZZgone"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cGone"] = mBrief{UserID: sp("ZZgone"), Roles: rolesOf("member")}
+		}),
+			expect(mop("B", "deleteContact").on("cOut"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cGone"), classOK))
+		requireSpaceUser(t, w.project(), "C", true)
+	})
+}
+
+// M3: once a contact lost member, its brief still binds a Space user: ending
+// it is gated, and ends that user's access.
+func TestMembershipFix_M3_ArchivedContactEnding(t *testing.T) {
+	t.Run("an ordinary member is refused", func(t *testing.T) {
+		w := runFixOps(t, fx(),
+			expect(mop("A", "archiveContact").on("cA"), classOK),
+			expect(mop("C", "deleteContact").on("cA"), classForbidden),
+			expect(mop("C", "setStatus").status("archived", "cA"), classForbidden))
+		requireSpaceUser(t, w.project(), "A", true)
+	})
+	t.Run("a manager ends the access", func(t *testing.T) {
+		w := runFixOps(t, fx(),
+			expect(mop("A", "archiveContact").on("cA"), classOK),
+			expect(mop("B", "deleteContact").on("cA"), classOK))
+		s := w.project()
+		requireSpaceUser(t, s, "A", false)
+		requireConsistent(t, s)
+	})
+	t.Run("a stale duplicate ends no access", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{Roles: rolesOf("member")}
+		}), expect(mop("B", "deleteContact").on("cDup"), classOK))
+		requireSpaceUser(t, w.project(), "C", true)
+	})
+}
+
+// deleteContact refuses a missing document of its cascade up front.
+func TestMembershipFix_DeleteMissingDocument(t *testing.T) {
+	w := runFixOps(t, fxWith(func(s *mState) {
+		s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cGhost"}}
+		s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+	}),
+		expect(mop("B", "deleteContact").on("cP"), classOther),
+		expect(mop("B", "deleteContact").on("cNone"), classOther))
+	require.Equal(t, "active", w.project().Docs["cP"].Status)
+}
+
+// F14: an unknown status is a BadRequest from the facade too.
+func TestMembershipFix_F14_UnknownStatus(t *testing.T) {
+	w := runFixOps(t, fx())
+	err := SetContactsStatus(userCtx(w.ctx, "B"), dto4contactus.SetContactsStatusRequest{
+		ContactsRequest: dto4contactus.ContactsRequest{SpaceRequest: w.spaceRequest(), ContactIDs: []string{"cC"}},
+		Status:          "bogus",
+	})
+	require.Equal(t, classBadRequest, classifyMembershipError(err), "%v", err)
+}
+
+// A failed user-record write fails the ending writer.
+func TestMembershipFix_RevokeWriteFailure(t *testing.T) {
+	errWrite := errors.New("user record write failed")
+	orig := txUpdate
+	t.Cleanup(func() { txUpdate = orig })
+	txUpdate = func(ctx context.Context, tx dal.ReadwriteTransaction, key *record.Key, data []update.Update, opts ...dal.Precondition) error {
+		return errWrite
+	}
+	for _, op := range []mOp{mop("B", "deleteContact").on("cC"), mop("B", "setStatus").status("archived", "cC")} {
+		t.Run(op.String(), func(t *testing.T) {
+			w := seedMembershipDB(t, fx())
+			defer w.close()
+			g := w.runOp(op)
+			require.Equal(t, classOther, g.class)
+			require.Contains(t, g.err, errWrite.Error())
+			requireSpaceUser(t, w.project(), "C", true)
+		})
+	}
+}
+
+// The sneat-go SSO sign-in flow (pkg/modules/sso/membership.go) creates the
+// user's contact pre-bound to them (internal caller, userCanBeNonSpaceMember
+// = true) and self-joins it, then self-joins it again at every later sign-in.
+// The F9, F10 and F13 fixes keep that working: the contact confers no
+// authority at the first join, and a re-join of the caller's own contact is
+// exempt from the F13 check even once it carries an authority role.
+func TestMembershipFix_SSOSignInFlowKeepsWorking(t *testing.T) {
+	w := runFixOps(t, fx())
+	w.noteContact("cSSO")
+	p := newPerson("cSSO", "D", nil)
+	req := dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), ContactID: "cSSO", Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}
+	_, err := CreateContact(userCtx(w.ctx, "A"), true, req)
+	require.NoError(t, err)
+	join := mop("D", "ensureMember").on("cSSO").withUser("D").by("self_join")
+	for i := range 2 { // first sign-in, then a later one
+		g := w.runOp(join)
+		require.Equal(t, classOK, g.class, "sign-in %d: %s", i+1, g.err)
+	}
+	s := w.project()
+	requireSpaceUser(t, s, "D", true)
+	requireConsistent(t, s)
+
+	g := w.runOp(setRolesOp("A", "cSSO", []string{"admin"}, nil))
+	require.Equal(t, classOK, g.class, g.err)
+	g = w.runOp(join)
+	require.Equal(t, classOK, g.class, "a re-join of the caller's own contact is exempt: %s", g.err)
+}
+
+// Consequence of F10 (Open Question 6, removeUnbindsDocument = false): a
+// removed user's old document still binds them, so binding them to a new
+// contact is refused. The way back is the old contact: its brief is
+// re-created (setStatus active, gated as F3 requires), then a manager binds
+// the user again.
+func TestMembershipFix_F10_RemovedUserReAdded(t *testing.T) {
+	w := runFixOps(t, fx(),
+		expect(mop("B", "removeMember").on("cC"), classOK),
+		expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classBadRequest),
+		expect(mop("B", "setStatus").status("active", "cC"), classOK),
+		expect(mop("B", "ensureMember").on("cC").withUser("C").by("manager"), classOK))
+	s := w.project()
+	requireSpaceUser(t, s, "C", true)
+	requireConsistent(t, s)
+}
