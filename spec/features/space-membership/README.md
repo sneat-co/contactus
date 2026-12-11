@@ -111,7 +111,7 @@ None are open. Fixed by `d6faaaa` (PR `membership-fixes`), and no longer diverge
 
 Internal Go callers (sneat-go's SSO and sportius flows) may still create a contact pre-bound to a user, as long as no other brief binds that user: F9 is closed for clients, at the routes.
 
-Fixed by #204 (`4171d88`, merged to `origin/main`), and no longer divergences: F2 (the own-contact rule, now `ensure_space_member.go:269-290`), F5 (the `deleteContact` and `setStatus` membership gate, `delete_contact.go:75`, `set_contact_status.go:140`), F6 (descendant briefs, `delete_contact.go:92-96`) and departure notices (`dal4contactus/member_departure.go`, `memberremoval4contactus/`), including the role edit of `setRoles` check 6a (`update_contact.go:171-198`).
+Fixed by #204 (`4171d88`, merged to `origin/main`), and no longer divergences: F2 (the own-contact rule, now `ensure_space_member.go:269-290`), F5 (the `deleteContact` and `setStatus` membership gate, now `membership_ending.go`), F6 (descendant briefs, `delete_contact.go:92-96`) and departure notices (`dal4contactus/member_departure.go`, `memberremoval4contactus/`), including the role edit of `setRoles` check 6a (`update_contact.go:171-198`).
 
 ### Fixture
 
@@ -461,7 +461,7 @@ Every committed write that ends a user's membership through a contact (`removeMe
 **When** C calls `deleteContact(cB)` or `setStatus([cB], archived)`; separately, B calls `deleteContact(cC)`, C calls `deleteContact(cC)`, and C calls `deleteContact(cK)`
 **Then** C's calls on `cB` are refused as Forbidden and change nothing. The other three pass the gate; what they then do to C's access is AC `membership-ending-keeps-projections`, and `deleteContact(cK)` (no user) proceeds as in the operations table.
 
-**Implemented on origin/main:** yes, since #204 (`4171d88`): `backend/facade4contactus/delete_contact.go:75`, `set_contact_status.go:140`, `ensure_space_member.go:255-264`. Finding F5, now fixed.
+**Implemented on origin/main:** yes, since #204 (`4171d88`); since `d6faaaa` the gate is `membershipEnding.gate` (`backend/facade4contactus/membership_ending.go`), called from `delete_contact.go` and `set_contact_status.go`. Finding F5, now fixed.
 
 ### AC: membership-ending-keeps-projections
 

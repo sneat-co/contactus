@@ -31,7 +31,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | harness: merge `origin/main` (#204); differential test (26 ACs + 3 finding cases, seeded random sequences), property tests, CI job; 0 unexplained mismatches; 1 new finding (F13), M3 confirmed in production, 4 pre-#204 divergences verified fixed | local Claude Code subagent (claude-opus-5-5) | 35 | 0 | |
 | 2026-12-11 | 1 | harness fix round 1: Codex Sol review (3 blockers, 4 majors, 2 minors); F13 reclassified and pinned, per-step duplicate-binding exclusion, route decoder, both Lean targets in CI, evidence completeness, quickstart; F13 rule and the two new ACs against Feature `64b56ba` and model `7d6682e`; 1 new finding (F14) | local Claude Code subagent (claude-opus-5-5) | 40 | 1 | |
 | 2026-12-11 | 1 | harness fix round 2: Codex Sol review (0 blockers, 1 major, 2 minors); F13-order split from F13 (own rule, counter, pin and README row), narrower F13 property attribution, F14 listed after Feature `552bfbc` | local Claude Code subagent (claude-opus-5-5) | 15 | 2 | |
-| 2026-12-11 | fixes | production fixes for F3, F4, F9, F10, F11, F13, F13-order, F14, M3 and D-delete-missing-doc (`d6faaaa`); M3 fixed in the Feature and the model; every pin and divergence rule removed, all suites must agree | local Claude Code subagent (claude-opus-5-5) | 45 | 0 | |
+| 2026-12-11 | fixes | production fixes for F3, F4, F9, F10, F11, F13, F13-order, F14, M3 and D-delete-missing-doc (`d6faaaa`); M3 fixed in the Feature and the model; every pin and divergence rule removed, all suites must agree | local Claude Code subagent (claude-opus-5-5) | 40 | 0 | |
 
 ## Findings
 
