@@ -4,9 +4,9 @@ The record of the space-membership half of the SpecScore formal-specifications p
 
 ## Scope
 
-- **Rules:** the membership rules of a Sneat Space, as stated in the Feature [`spec/features/space-membership`](../spec/features/space-membership/README.md): 17 REQs and 26 ACs, on one fixture Space with two owners.
+- **Rules:** the membership rules of a Sneat Space, as stated in the Feature [`spec/features/space-membership`](../spec/features/space-membership/README.md): 17 REQs and 27 ACs, on one fixture Space with two owners.
 - **Code under test:** `backend/facade4contactus` in this repository (remove, archive, status, delete, role edit, create member, ensure member), and the shared role tables it calls in `sneat-co/sneat-core-modules` `v0.142.2` (`invitus/facade4invitus/grantable_member_role.go`, `server_assigned_space_role.go`, `spaceus/dal4spaceus/space_worker.go`).
-- **Baseline:** `origin/main` at `2e2c862`. The Feature has a **mode**, `main | cgTeamMvp`: four deltas of the unmerged branch `cg-team-mvp` (head `b545c5a`), namely the SELF rule of the remove/archive gates, the gate on delete and status, descendant briefs on delete, and departure notices. The REQs state `cgTeamMvp`'s behaviour; `main` mode pins today's code.
+- **Baseline:** `origin/main` at `2e2c862`. The Feature's operations table states the intended semantics only. Every place where `origin/main` differs is listed once in its "Known divergences on origin/main" table, with the finding id and whether the unmerged branch `cg-team-mvp` (head `b545c5a`) fixes it; the harness marks those cases expected-mismatch by finding id.
 - **Out of scope:** system Spaces, the invite lifecycle (Invitus), Space creation and deletion, hook delivery mechanics, concurrency.
 - **Not decided:** the Feature's eight Open Questions, including whether the last owner may leave while members remain. Six of them map to seven named **policy parameters** with today's value (`lastOwnerMayStepDown`, `contributorManages`, `ownerFlagBy`, `actOnHigherRank`, `endingByStatusOrDelete`, `memberLabelBy`, `removeUnbindsDocument`), so the model can run under every answer.
 
@@ -16,6 +16,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 |---|---|---|---|---|---|---|
 | 2026-12-11 | 1 | requirements: read code, specs and the pending branch; write the Feature and this record | local Claude Code subagent (claude-opus-5-5) | 15 | 0 | |
 | 2026-12-11 | 1 | requirements fix round: verify Gemini Neon review r1 (4 blockers, 7 majors, 4 minors) against the code; add modes, policy parameters, an operations table, a second owner; 4 new findings | local Claude Code subagent (claude-opus-5-5) | 6 | 1 | |
+| 2026-12-11 | 1 | requirements fix round 2: verify Gemini Neon review r2 (2 blockers, 4 majors, 2 minors); operations table to intended semantics only, known-divergences table replaces the mode, rank order and non-default policy branches stated | local Claude Code subagent (claude-opus-5-5) | 3 | 2 | |
 
 ## Findings
 
