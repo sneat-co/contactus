@@ -17,6 +17,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | requirements: read code, specs and the pending branch; write the Feature and this record | local Claude Code subagent (claude-opus-5-5) | 15 | 0 | |
 | 2026-12-11 | 1 | requirements fix round: verify Gemini Neon review r1 (4 blockers, 7 majors, 4 minors) against the code; add modes, policy parameters, an operations table, a second owner; 4 new findings | local Claude Code subagent (claude-opus-5-5) | 6 | 1 | |
 | 2026-12-11 | 1 | requirements fix round 2: verify Gemini Neon review r2 (2 blockers, 4 majors, 2 minors); operations table to intended semantics only, known-divergences table replaces the mode, rank order and non-default policy branches stated | local Claude Code subagent (claude-opus-5-5) | 3 | 2 | |
+| 2026-12-11 | 1 | requirements fix round 3: verify Gemini Neon review r3 (0 blockers, 2 majors, 3 minors); setRoles no-op edits, one rank rule, last-owner wording, signatures, finding references | local Claude Code subagent (claude-opus-5-5) | 1 | 3 | |
 
 ## Findings
 
