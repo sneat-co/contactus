@@ -29,6 +29,33 @@ lake build                     # library + all #guard examples
 lake build membership-oracle   # .lake/build/bin/membership-oracle
 ```
 
+## Quickstart: run the model and the differential test
+
+You need [elan](https://github.com/leanprover/elan) (it installs the toolchain
+in `lean-toolchain` on first use) and Go 1.27 (`backend/go.mod`: `go 1.27.0`,
+`toolchain go1.27.4`). From the repository root:
+
+```sh
+# 1. Build both Lean targets: the library (a false #guard fails the build) and the oracle.
+(cd formal && lake build && lake build membership-oracle)
+
+# 2. Ask the model directly: one scenario per line, one answer per line.
+formal/.lake/build/bin/membership-oracle formal/oracle-smoke.jsonl
+echo '{"ops":[{"op":"removeMember","caller":"C","contact":"cC"}]}' | formal/.lake/build/bin/membership-oracle
+
+# 3. Run the differential and property tests against the Go facades, writing conformance JSON.
+cd backend
+CONTACTUS_MEMBERSHIP_ORACLE=$PWD/../formal/.lake/build/bin/membership-oracle \
+MEMBERSHIP_SEED=20261211 MEMBERSHIP_CASES=1500 \
+MEMBERSHIP_EVIDENCE=/tmp/membership-conformance.json \
+  go test ./facade4contactus -run 'TestMembershipDifferential|TestMembershipProperty' -count=1 -v
+```
+
+- If `CONTACTUS_MEMBERSHIP_ORACLE` is unset, both tests skip. If it is set but empty, or names a missing or non-executable file, both fail.
+- `MEMBERSHIP_SEED` defaults to the clock and `MEMBERSHIP_CASES` to 200; the CI job (`.github/workflows/formal-membership.yml`) uses the values above.
+- The evidence file says `"result": "pass"` only when all three suites (`differential-acceptance`, `differential-random`, `properties`) ran and passed.
+- How the harness works and what it found is in [`PILOT.md`](PILOT.md).
+
 ## Oracle protocol
 
 ```

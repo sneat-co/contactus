@@ -35,11 +35,6 @@ type acStep struct {
 	modelState func(pre mState) mState
 	goClass    string
 	goState    func(pre mState) mState
-
-	// A pinned finding where Go and the model agree, so the differential
-	// cannot see it (a model gap): the finding id and Go's complete class and
-	// post-state today. The case fails if either side changes.
-	agreedFinding string
 }
 
 type acCase struct {
@@ -77,6 +72,20 @@ func fxWith(edit func(s *mState)) mState {
 }
 
 func unchanged(pre mState) mState { return pre.clone() }
+
+// fxRoleDrift is the fixture of AC role-edit-ending-membership-gated: cB's
+// and cC's documents have lost member (roles [admin] and []) while their
+// briefs keep it.
+func fxRoleDrift() mState {
+	return fxWith(func(s *mState) {
+		d := s.Docs["cB"]
+		d.Roles = rolesOf("admin")
+		s.Docs["cB"] = d
+		d = s.Docs["cC"]
+		d.Roles = rolesOf()
+		s.Docs["cC"] = d
+	})
+}
 
 // withDefaultSpaceS gives C a defaultSpace of S.
 func withDefaultSpaceS(s *mState) {
@@ -257,6 +266,17 @@ func membershipAcceptanceCases() []acCase {
 			expect(setRolesOp("B", "cC", []string{}, []string{}), classBadRequest),
 			expect(setRolesOp("B", "cC", []string{"adult"}, []string{"adult"}), classBadRequest),
 		}},
+		// A role edit that ends a membership (setRoles check 6a): cB's and
+		// cC's documents have lost member while their briefs keep it.
+		{ac: "role-edit-ending-membership-gated", name: "C on drifted cB refused", fixture: fxRoleDrift(), steps: []acStep{
+			expect(setRolesOp("C", "cB", []string{"adult"}, nil), classForbidden),
+		}},
+		{ac: "role-edit-ending-membership-gated", name: "B on drifted cC allowed, notified", fixture: fxRoleDrift(), steps: []acStep{
+			expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK),
+		}},
+		{ac: "role-edit-ending-membership-gated", name: "C on own drifted cC allowed, notified", fixture: fxRoleDrift(), steps: []acStep{
+			expect(setRolesOp("C", "cC", []string{"adult"}, nil), classOK),
+		}},
 		// Invalid input and missing membership compete: the route validates
 		// the body before check 0, so an outsider's invalid request is a
 		// BadRequest, not Unauthorized.
@@ -395,30 +415,33 @@ func membershipAcceptanceCases() []acCase {
 		}},
 		// Findings that are not ACs, where Go and the model agree and both
 		// break a REQ (the property test flags them; formal/PILOT.md).
-		// F13 is a production authorization finding: a self-join acquires the
-		// authority roles already on the contact (D becomes a contributor, a
-		// membership manager). The model has the same gap, so this pins
-		// today's behaviour on both sides.
-		{ac: "finding:F13", name: "self-join acquires the contact's contributor role", fixture: fx(), steps: []acStep{
-			expect(mop("B", "createContact").withRoles("contributor").withID("nmgr"), classOK),
-			{op: mop("D", "ensureMember").on("nmgr").withUser("D").by("self_join"), want: classOK, agreedFinding: "F13",
+		// F13 (a listed divergence since the Feature's check 5a): the model
+		// refuses the self-join; Go binds D and keeps the contact's
+		// contributor, so D becomes a membership manager.
+		{ac: "self-join-acquires-no-authority", name: "D self-joins cm, which carries contributor", fixture: fx(), steps: []acStep{
+			expect(mop("B", "createContact").withRoles("contributor").withID("cm"), classOK),
+			{op: mop("D", "ensureMember").on("cm").withUser("D").by("self_join"), want: classForbidden, divergence: "F13",
+				modelClass: classForbidden, modelState: unchanged,
 				goClass: classOK, goState: func(pre mState) mState {
 					s := pre.clone()
 					roles := rolesOf("contributor", "member")
-					s.Briefs["nmgr"] = mBrief{UserID: sp("D"), Roles: roles}
-					d := s.Docs["nmgr"]
+					s.Briefs["cm"] = mBrief{UserID: sp("D"), Roles: roles}
+					d := s.Docs["cm"]
 					d.UserID, d.Roles = sp("D"), roles
-					s.Docs["nmgr"] = d
+					s.Docs["cm"] = d
 					s.SpaceUsers = append(s.SpaceUsers, "D")
 					s.ModuleUsers = append(s.ModuleUsers, "D")
 					r := s.UserRecords["D"]
 					r.SpaceIDs = []string{modelSpaceID}
 					// The user record names member only; the brief, which the
 					// manager table reads, carries contributor.
-					r.Spaces = map[string]mSpaceEntry{modelSpaceID: {ContactID: "nmgr", Roles: rolesOf("member")}}
+					r.Spaces = map[string]mSpaceEntry{modelSpaceID: {ContactID: "cm", Roles: rolesOf("member")}}
 					s.UserRecords["D"] = r
 					return s
 				}},
+		}},
+		{ac: "self-join-acquires-no-authority", name: "A re-joins cA (exempt)", fixture: fx(), steps: []acStep{
+			expect(mop("A", "ensureMember").on("cA").withUser("A").by("self_join"), classOK),
 		}},
 		{ac: "finding:F4+F11", name: "an archived owner restores their own authority brief", fixture: fx(), steps: []acStep{
 			{op: mop("A2", "setStatus").status("archived", "cA"), want: classOK, divergence: "F4",
@@ -469,6 +492,9 @@ func isRuleID(id string) bool {
 var acNotices = map[string][][]mNotice{
 	"departure-notified-once-committed/remove commits; a refused write adds none (M11)": {{}, {notice("cC", "C")}},
 	"departure-notified-once-committed/archive then remove":                             {{notice("cC", "C")}, {notice("cC", "C")}},
+	"role-edit-ending-membership-gated/C on drifted cB refused":                         {{}},
+	"role-edit-ending-membership-gated/B on drifted cC allowed, notified":               {{notice("cC", "C")}},
+	"role-edit-ending-membership-gated/C on own drifted cC allowed, notified":           {{notice("cC", "C")}},
 }
 
 func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
@@ -487,7 +513,7 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	askOracle(t, oracle, all)
 
 	failed := false
-	agreed, pinned, agreedFindings := 0, map[string]int{}, map[string]int{}
+	agreed, pinned := 0, map[string]int{}
 	var failures []string
 	acs := map[string]bool{}
 	for i, c := range cases {
@@ -509,23 +535,6 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 					if d := diffStates(stateWithNotices(r.post, want[j]), r.post); len(d) > 0 {
 						fail("AC notices: %s", strings.Join(d, "; "))
 					}
-				}
-				if s.agreedFinding != "" {
-					// Pinned: both sides agree, and Go is exactly as written.
-					if v := compareStep(r); !v.agree {
-						fail("finding %s changed: Go and the model no longer agree:\n  model: %s %s\n  go:    %s %s\n  %s", s.agreedFinding,
-							r.answer.class(), r.answer.Check, r.goStep.class, r.goStep.err, strings.Join(v.diffs, "\n  "))
-					}
-					if r.goStep.class != s.goClass {
-						fail("finding %s changed: go class %s (%s), pinned %s", s.agreedFinding, r.goStep.class, r.goStep.err, s.goClass)
-					}
-					if d := diffStates(s.goState(r.pre), r.post); len(d) > 0 {
-						fail("finding %s changed: go state differs from the pin: %s", s.agreedFinding, strings.Join(d, "; "))
-					}
-					if !t.Failed() {
-						agreedFindings[s.agreedFinding]++
-					}
-					continue
 				}
 				if s.divergence == "" {
 					v := compareStep(r)
@@ -588,8 +597,8 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	slices.Sort(findingCases)
 	slices.Sort(acList)
 	b, _ := json.Marshal(pinned)
-	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree, pinned divergences %s, pinned agreed findings (model gaps) %v",
-		len(cases), len(acList), findingCases, len(all), agreed, b, agreedFindings)
+	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree, pinned divergences %s",
+		len(cases), len(acList), findingCases, len(all), agreed, b)
 	return map[string]any{
 		"cases":              len(cases),
 		"acceptanceCriteria": acList,
@@ -598,11 +607,7 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 		"steps":              len(all),
 		"agree":              agreed,
 		"pinnedDivergences":  pinned,
-		"pinnedAgreedFindings": map[string]any{
-			"counts": agreedFindings,
-			"note":   "Go and the model agree, so the differential cannot see these; Go's class and post-state are pinned exactly (F13: a self-join acquires the contact's authority roles; production authorization finding, model gap)",
-		},
-		"failures": failures,
-		"failed":   failed,
+		"failures":           failures,
+		"failed":             failed,
 	}
 }

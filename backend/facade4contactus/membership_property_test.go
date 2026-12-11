@@ -167,7 +167,7 @@ type violation struct {
 //   - item 5 (a brief for a non-active or missing document): F11 when this op
 //     was a contact edit that created the brief.
 //   - no-self-elevation: F13 when a self-join bound the caller to a contact
-//     that already carried the role (both the model and Go allow it);
+//     (or record) that already carried the role (the model refuses at 5a);
 //     F3 when the roles came with a brief setStatus(active)
 //     re-created; F11 when update_contact re-created it; F9 when the op
 //     created a contact bound to the caller.
@@ -203,6 +203,15 @@ func attributeViolation(pre, post mState, op mOp, v violation) string {
 			return "F11"
 		}
 	case "no-self-elevation":
+		// F13 (listed since the Feature's check 5a): a self-join acquires
+		// the authority roles already on the contact or the user's record.
+		if r := (&stepRecord{pre: pre, op: op}); f13Candidate(r) && op.User == op.Caller {
+			gained := v.detail[strings.LastIndex(v.detail, " ")+1:]
+			carried := append(append(slices.Clone(pre.Docs[op.Contact].Roles), pre.Briefs[op.Contact].Roles...), pre.UserRecords[op.User].Spaces[modelSpaceID].Roles...)
+			if slices.Contains(carried, gained) {
+				return "F13"
+			}
+		}
 		for id, b := range post.Briefs {
 			if strOrEmpty(b.UserID) != op.Caller {
 				continue

@@ -151,8 +151,8 @@ var membershipDivergences = []divergenceRule{
 		},
 		// The model on a pre-state where those documents bind nobody.
 		shadow: func(r *stepRecord) *mScenario {
-			if r.op.Op != "ensureMember" || r.op.User == "" {
-				return nil
+			if r.op.Op != "ensureMember" || r.op.User == "" || f13Candidate(r) {
+				return nil // F13's shadow clears these bindings too
 			}
 			ids := docOnlyBindings(r.pre, r.op.Contact, r.op.User)
 			if len(ids) == 0 {
@@ -168,7 +168,7 @@ var membershipDivergences = []divergenceRule{
 			return &sc
 		},
 		expectGo: func(r *stepRecord) (string, mState, bool) {
-			if r.shadowAnswer == nil || r.shadowAnswer.State == nil {
+			if r.shadowAnswer == nil || r.shadowAnswer.State == nil || f13Candidate(r) {
 				return "", mState{}, false
 			}
 			s := r.shadowAnswer.State.clone()
@@ -178,6 +178,79 @@ var membershipDivergences = []divergenceRule{
 				s.Docs[id] = d
 			}
 			return r.shadowAnswer.class(), s, true
+		},
+	},
+	{
+		id:      "F13",
+		summary: "a self-join onto a contact (or by a user record) carrying an authority-conferring role: the model refuses (Forbidden .5a); Go has no such check, binds the user and keeps the roles",
+		applies: func(r *stepRecord) bool {
+			return f13Candidate(r) && r.answer.Check == "ensureMember.5a"
+		},
+		// The model on a pre-state without those authority roles (and, as
+		// F10's shadow, without document-only bindings of the user): what
+		// Go's remaining checks answer.
+		shadow: func(r *stepRecord) *mScenario {
+			if !f13Candidate(r) {
+				return nil
+			}
+			pre := r.pre.clone()
+			d, b := pre.Docs[r.op.Contact], pre.Briefs[r.op.Contact]
+			d.Roles, b.Roles = withoutAuthority(d.Roles), withoutAuthority(b.Roles)
+			pre.Docs[r.op.Contact] = d
+			if _, ok := pre.Briefs[r.op.Contact]; ok {
+				pre.Briefs[r.op.Contact] = b
+			}
+			if rec, ok := pre.UserRecords[r.op.User]; ok {
+				if e, ok := rec.Spaces[modelSpaceID]; ok {
+					rec.Spaces = maps.Clone(rec.Spaces)
+					e.Roles = withoutAuthority(e.Roles)
+					rec.Spaces[modelSpaceID] = e
+					pre.UserRecords[r.op.User] = rec
+				}
+			}
+			for _, id := range docOnlyBindings(r.pre, r.op.Contact, r.op.User) {
+				dd := pre.Docs[id]
+				dd.UserID = nil
+				pre.Docs[id] = dd
+			}
+			sc := stepScenario(pre, r.op)
+			return &sc
+		},
+		expectGo: func(r *stepRecord) (string, mState, bool) {
+			if r.shadowAnswer == nil || r.shadowAnswer.State == nil {
+				return "", mState{}, false
+			}
+			if !r.shadowAnswer.OK {
+				s := r.pre.clone()
+				s.Notices = nil
+				return r.shadowAnswer.class(), s, true
+			}
+			s := r.shadowAnswer.State.clone()
+			c := r.op.Contact
+			if d, ok := s.Docs[c]; ok {
+				d.Roles = sortedSet(append(slices.Clone(d.Roles), r.pre.Docs[c].Roles...))
+				s.Docs[c] = d
+			}
+			if b, ok := s.Briefs[c]; ok {
+				b.Roles = sortedSet(append(slices.Clone(b.Roles), r.pre.Briefs[c].Roles...))
+				s.Briefs[c] = b
+			}
+			if rec, ok := s.UserRecords[r.op.User]; ok {
+				if e, ok := rec.Spaces[modelSpaceID]; ok {
+					if old, ok := r.pre.UserRecords[r.op.User].Spaces[modelSpaceID]; ok && old.ContactID == e.ContactID {
+						rec.Spaces = maps.Clone(rec.Spaces)
+						e.Roles = sortedSet(append(slices.Clone(e.Roles), old.Roles...))
+						rec.Spaces[modelSpaceID] = e
+						s.UserRecords[r.op.User] = rec
+					}
+				}
+			}
+			for _, id := range docOnlyBindings(r.pre, c, r.op.User) {
+				d := s.Docs[id]
+				d.UserID = sp(r.op.User)
+				s.Docs[id] = d
+			}
+			return classOK, s.normalized(), true
 		},
 	},
 	{
@@ -293,6 +366,30 @@ var membershipDivergences = []divergenceRule{
 			return classOK, m.normalized(), true
 		},
 	},
+}
+
+// f13Candidate: a self-join where the model's check 5a can refuse: the
+// contact's document or brief, or the user's record for the Space, carries an
+// authority-conferring role, and the exemption (a Space user re-joining the
+// contact whose document and brief already bind them) does not hold.
+func f13Candidate(r *stepRecord) bool {
+	if r.op.Op != "ensureMember" || r.op.By != "self_join" || r.op.User == "" {
+		return false
+	}
+	d, hasDoc := r.pre.Docs[r.op.Contact]
+	b := r.pre.Briefs[r.op.Contact]
+	if !hasDoc {
+		return false
+	}
+	if slices.Contains(r.pre.SpaceUsers, r.op.Caller) && strOrEmpty(d.UserID) == r.op.Caller && strOrEmpty(b.UserID) == r.op.Caller {
+		return false
+	}
+	roles := append(append(slices.Clone(d.Roles), b.Roles...), r.pre.UserRecords[r.op.User].Spaces[modelSpaceID].Roles...)
+	return slices.ContainsFunc(roles, func(x string) bool { return slices.Contains(authorityRoles, x) })
+}
+
+func withoutAuthority(roles []string) []string {
+	return slices.DeleteFunc(slices.Clone(roles), func(x string) bool { return slices.Contains(authorityRoles, x) })
 }
 
 // docOnlyBindings lists the contacts other than contact whose document binds
