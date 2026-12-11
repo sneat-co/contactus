@@ -388,4 +388,75 @@ any Space user can delete it: its brief goes, its user keeps access, and REQ
 #guard docRoles (execAll { removeUnbindsDocument := true } fixture
   [("B", .setRoles "cK" ["adult"] []), ("B", .removeMember "cK")]) "cK" == ["adult"]
 
+-- M1: the caller's brief. Via the record entry; else the smallest binding contact ID.
+#guard callerBriefID? fxDrift "B" == some "cB"
+def fxNoEntryB : State :=
+  { fixture with briefs := ("cX", { user := some "B", roles := ["member"] }) :: fixture.briefs
+                 userRecords := put fixture.userRecords "B" {} }
+#guard callerBriefID? fxNoEntryB "B" == some "cB" && isGrantor fxNoEntryB "B"
+-- M4: re-creating a brief with an authority role on the caller's own contact is
+-- refused even for a grantor who passes the rank rule.
+def fxOwnDoc : State := { fixture with docs := fixture.docs ++ [("cY", { user := some "A2", roles := ["owner"] })] }
+#guard refusal today fxOwnDoc "A2" (.setRoles "cY" ["adult"] []) == some (.forbidden, "setRoles.8")
+#guard refusal today fxOwnDoc "A2" (.setStatus ["cY"] "active") == some (.forbidden, "setStatus.3")
+#guard refusal today fxOwnDoc "A2" (.editContact "cY") == some (.forbidden, "editContact.8")
+#guard allowed today fxOwnDoc "A" (.editContact "cY")
+-- M6: a contact's rank counts document and brief roles.
+def fxRankDrift : State :=
+  { fixture with docs := fixture.docs ++ [("cW", { roles := ["owner"] })]
+                 briefs := fixture.briefs ++ [("cW", { roles := ["member"] })] }
+#guard refusal { actOnHigherRank := false } fxRankDrift "B" (.removeMember "cW") == some (.forbidden, "removeMember.1")
+-- M10: a descendant without a document: setStatus skips it, deleteContact refuses it.
+def fxDangling : State :=
+  { fixture with docs := fixture.docs ++ [("cP", { roles := [], children := ["cGhost"] })] }
+#guard docStatus (exec today fxDangling "B" (.setStatus ["cP"] "archived")) "cP" == some .archived
+#guard refusal today fxDangling "B" (.deleteContact "cP") == some (.other, "deleteContact.2")
+
+/-! ## Remaining checks and post-states, one witness each -/
+
+-- revokeAccess: never empty the Space; last owner
+#guard refusal revokeEnding lonely "A" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
+#guard refusal revokeEnding lonely "A" (.setStatus ["cA"] "archived") == some (.badRequest, "setStatus.5")
+#guard
+  let p : Policy := { lastOwnerMayStepDown := false, endingByStatusOrDelete := .revokeAccess }
+  let s0 := exec p fixture "A2" (.setRoles "cA2" [] ["owner"])
+  refusal p s0 "B" (.setStatus ["cA"] "archived") == some (.badRequest, "setStatus.5") &&
+    refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
+-- ensureMember: missing document; server-assigned role on an unbound contact
+#guard refusal today fixture "B" (.ensureMember "cNone" (some "D") false "manager") == some (.badRequest, "ensureMember.3")
+def fxSeatK : State :=
+  { fixture with serverAssigned := ["seat"]
+                 docs := put fixture.docs "cK" { roles := ["member", "seat"] }
+                 briefs := put fixture.briefs "cK" { roles := ["member", "seat"] } }
+#guard refusal today fxSeatK "B" (.ensureMember "cK" (some "D") false "manager") == some (.forbidden, "ensureMember.6")
+-- ensureMember owner: owner and contributor on document, brief and record
+#guard
+  let s := exec today fixture "A" (.ensureMember "cK" (some "D") true "manager")
+  docRoles s "cK" == ["contributor", "member", "owner"] && briefRoles s "cK" == ["contributor", "member", "owner"] &&
+    (s.entry? "D").map (·.roles) == some ["contributor", "member", "owner"] && consistent s
+-- setRoles: missing document; brief's server-assigned roles must be kept
+#guard refusal today fixture "B" (.setRoles "cNone" ["adult"] []) == some (.other, "setRoles.2")
+def fxSeatBrief : State :=
+  { fixture with serverAssigned := ["seat"]
+                 briefs := put fixture.briefs "cC" { user := some "C", roles := ["member", "seat"] } }
+#guard refusal today fxSeatBrief "B" (.setRoles "cC" ["adult"] []) == some (.forbidden, "setRoles.7")
+-- a role edit that changes nothing writes nothing
+#guard exec today fixture "B" (.setRoles "cC" ["member"] []) == fixture
+-- setStatus request and existence; deleteContact of the Space's own ID or a missing contact
+#guard refusal today fixture "B" (.setStatus [] "archived") == some (.badRequest, "setStatus.1")
+#guard refusal today fixture "B" (.setStatus ["cC", ""] "archived") == some (.badRequest, "setStatus.1")
+#guard refusal today fixture "B" (.setStatus ["cC"] "gone") == some (.badRequest, "setStatus.1")
+#guard refusal today fixture "B" (.setStatus ["cNone"] "archived") == some (.other, "setStatus.2")
+#guard refusal today fixture "B" (.deleteContact "S") == some (.badRequest, "deleteContact.1")
+#guard refusal today fixture "B" (.deleteContact "cNone") == some (.other, "deleteContact.2")
+-- createMember: server-assigned role
+#guard refusal today fxSeat "A" (.createMember ["seat"] none none) == some (.forbidden, "createMember.2")
+-- editContact: re-creates an absent brief for a grantor; nothing for an archived document or an existing brief
+#guard briefOf (exec today fxRestore "A2" (.editContact "cA")) "cA" ==
+  some { user := some "A", roles := ["contributor", "creator", "owner"] }
+#guard exec today fxRestore "C" (.editContact "cZ") == fxRestore
+#guard exec today fixture "C" (.editContact "cC") == fixture
+-- ensureMember by: an unknown mode is a request error
+#guard refusal today fixture "B" (.ensureMember "cK" (some "D") false "sideways") == some (.badRequest, "ensureMember.1")
+
 end SpaceMembership

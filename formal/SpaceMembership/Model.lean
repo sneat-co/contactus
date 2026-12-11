@@ -189,7 +189,8 @@ def require (ok : Bool) (cls : ErrorClass) (check reason : String) : Except Refu
 
 /-- The caller's brief (finding M1: the Feature does not say how it is found).
 The brief named by the caller's `spaces[S].contactID` when that brief binds the
-caller; otherwise the first brief, in state order, that binds the caller. -/
+caller; otherwise, of the briefs that bind the caller, the one with the smallest
+contact ID (independent of list order, so a JSON state answers the same). -/
 def callerBriefID? (s : State) (u : UserID) : Option ContactID :=
   let viaRecord : Option ContactID :=
     match s.entry? u with
@@ -197,7 +198,11 @@ def callerBriefID? (s : State) (u : UserID) : Option ContactID :=
     | none => none
   match viaRecord with
   | some c => some c
-  | none => (s.briefs.find? (fun p => p.2.user == some u)).map (·.1)
+  | none =>
+    (s.briefs.filter (fun p => p.2.user == some u)).foldl (fun acc p =>
+      match acc with
+      | some c => if p.1 < c then some p.1 else some c
+      | none => some p.1) none
 
 def callerRoles (s : State) (u : UserID) : List Role :=
   match callerBriefID? s u with
