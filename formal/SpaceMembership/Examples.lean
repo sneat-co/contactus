@@ -459,4 +459,60 @@ def fxSeatBrief : State :=
 -- ensureMember by: an unknown mode is a request error
 #guard refusal today fixture "B" (.ensureMember "cK" (some "D") false "sideways") == some (.badRequest, "ensureMember.1")
 
+/-! ## AC self-join-acquires-no-authority (round 2: ensureMember check 5a) -/
+
+/-- After B called `createContact([contributor])`, which created `cM`. -/
+def fxSelfJoin : State := exec today fixture "B" (.createContact ["contributor"] none (some "cM"))
+
+#guard docOf fxSelfJoin "cM" == some { user := none, roles := ["contributor"], status := .active, children := [] }
+#guard briefOf fxSelfJoin "cM" == some { user := none, roles := ["contributor"] }
+#guard refusal today fxSelfJoin "D" (.ensureMember "cM" (some "D") false "self_join") == some (.forbidden, "ensureMember.5a")
+#guard
+  let s := exec today fxSelfJoin "D" (.ensureMember "cM" (some "D") false "self_join")
+  s == fxSelfJoin && docUser s "cM" == none && !s.isSpaceUser "D" && !s.moduleUsers.contains "D" &&
+    (s.record? "D").map (·.spaceIDs) == some []
+-- A re-joins the contact that already binds A: allowed, confers nothing new
+#guard allowed today fxSelfJoin "A" (.ensureMember "cA" (some "A") false "self_join")
+#guard exec today fxSelfJoin "A" (.ensureMember "cA" (some "A") false "self_join") == fxSelfJoin
+-- the manager channel may bind D to cM
+#guard allowed today fxSelfJoin "B" (.ensureMember "cM" (some "D") false "manager")
+-- an authority role on the joiner's own spaces[S].roles also refuses
+def fxStaleRecord : State :=
+  { fixture with userRecords := put fixture.userRecords "D"
+                   { spaceIDs := [], spaces := [("S", { contactID := "cK", roles := ["admin"] })] } }
+#guard refusal today fxStaleRecord "D" (.ensureMember "cK" (some "D") false "self_join") == some (.forbidden, "ensureMember.5a")
+-- the exemption needs a Space user: A, removed, then A's owner brief restored by A2 (Open Question 6)
+#guard
+  let s := exec today fxRestore "A2" (.setStatus ["cA"] "active")
+  refusal today s "A" (.ensureMember "cA" (some "A") false "self_join") == some (.forbidden, "ensureMember.5a") &&
+    allowed today s "A2" (.ensureMember "cA" (some "A") false "manager")
+-- an unprivileged contact is still open to a self-join (AC self-join-binds-only-the-caller)
+#guard allowed today fixture "D" (.ensureMember "cK" (some "D") false "self_join")
+
+/-! ## AC role-edit-ending-membership-gated (round 2: setRoles check 6a) -/
+
+/-- Extension `x`; `cB`'s and `cC`'s documents lost `member`, their briefs keep it. -/
+def fxRoleDrift : State :=
+  { fxExt with docs := put (put fxExt.docs "cB" { user := some "B", roles := ["admin"] })
+                         "cC" { user := some "C", roles := [] } }
+
+#guard briefRoles fxRoleDrift "cB" == ["admin", "member"] && briefRoles fxRoleDrift "cC" == ["member"]
+#guard refusal today fxRoleDrift "C" (.setRoles "cB" ["adult"] []) == some (.forbidden, "setRoles.6a")
+#guard (exec today fxRoleDrift "C" (.setRoles "cB" ["adult"] [])).notices == []
+def roleEditEnded (s : State) : Bool :=
+  docRoles s "cC" == ["adult"] && briefRoles s "cC" == ["adult"] &&
+    docUser s "cC" == some "C" && (briefOf s "cC").bind (·.user) == some "C" &&
+    s.spaceUsers == fxRoleDrift.spaceUsers && s.moduleUsers == fxRoleDrift.moduleUsers &&
+    s.record? "C" == fxRoleDrift.record? "C" && s.notices == [noticeC]
+#guard allowed today fxRoleDrift "B" (.setRoles "cC" ["adult"] [])
+#guard roleEditEnded (exec today fxRoleDrift "B" (.setRoles "cC" ["adult"] []))
+#guard allowed today fxRoleDrift "C" (.setRoles "cC" ["adult"] [])
+#guard roleEditEnded (exec today fxRoleDrift "C" (.setRoles "cC" ["adult"] []))
+-- actOnHigherRank = false: contributor E (a manager) is out-ranked by admin B's contact
+#guard allowed today fxRoleDrift "E" (.setRoles "cB" ["adult"] [])
+#guard refusal { actOnHigherRank := false } fxRoleDrift "E" (.setRoles "cB" ["adult"] []) == some (.forbidden, "setRoles.6a")
+-- an edit that keeps member on the brief is not gated (fixture: documents carry member)
+#guard (exec today fxExt "C" (.setRoles "cB" ["adult"] [])).notices == []
+#guard allowed today fxExt "C" (.setRoles "cB" ["adult"] [])
+
 end SpaceMembership

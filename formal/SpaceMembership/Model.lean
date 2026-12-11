@@ -399,6 +399,13 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
   let recRoles := match user with
     | some u => ((s.entry? u).map (·.roles)).getD []
     | none => []
+  -- 5a (REQ access-grant-channels): a self-join confers no authority-conferring
+  -- role, except a Space user re-joining the contact whose document and brief
+  -- already bind them.
+  if mode == "self_join" &&
+      !(s.isSpaceUser caller && doc.user == some caller && brief.user == some caller) then
+    require (!(doc.roles ++ brief.roles ++ recRoles).any isAuthorityRole) .forbidden s!"{op}.5a"
+      "a self-join may not confer an authority-conferring role"
   if (doc.roles ++ brief.roles ++ recRoles).any s.isServerAssigned then
     require (user.isSome && doc.user == user && brief.user == user)
       .forbidden s!"{op}.6" "a server-assigned role is present and the contact is not already bound to the user"
@@ -426,6 +433,11 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
       spaceUsers := addUniq s.spaceUsers u
       moduleUsers := addUniq s.moduleUsers u
       userRecords := put s.userRecords u rec' } }
+
+/-- REQ `remove-member-authority`: own contact (bound only to the caller), or a
+manager passing the rank rule. Also the membership-ending gate. -/
+def endingGate (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Bool :=
+  boundOnlyTo s c caller || (isManager p s caller && rankOk p s caller [] (contactRank s c))
 
 /-- `setRoles` check 8 (also a contact edit's): re-creating an absent brief from
 an `active` document. "As in check 4" is read to include the no-self rule of REQ
@@ -477,6 +489,15 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
   if remove.contains "owner" then
     require (lastOwnerOk p s post) .badRequest s!"{op}.6"
       "the last owner may not step down while Space users remain"
+  -- 6a (REQ member-role-not-removed-by-role-edit, membership-ending-gate): the
+  -- edit would drop `member` from a brief that binds a user.
+  if changed then
+    match ob with
+    | some b =>
+      if b.user.isSome && b.roles.contains "member" && !newRoles.contains "member" then
+        require (endingGate p s caller c) .forbidden s!"{op}.6a"
+          "the edit would drop member from a brief that binds a user; only its own user or a membership manager may"
+    | none => pure ()
   if changed then
     match ob with
     | some b =>
@@ -484,7 +505,8 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
         .forbidden s!"{op}.7" "the edit would change the brief's server-assigned roles"
     | none =>
       if doc.status == .active then check8 p s caller op c newRoles
-  pure { state := post }
+  -- departures (a role edit can only end a membership through check 6a)
+  pure { state := if changed then withNotices s post [c] else post }
 
 def editContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Except Refusal Outcome := do
   let op := "editContact"
@@ -498,11 +520,6 @@ def editContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Exc
       check8 p s caller op c (norm doc.roles)
       pure { state := { s with briefs := put s.briefs c ({ user := doc.user, roles := norm doc.roles } : Brief) } }
     else pure { state := s }
-
-/-- REQ `remove-member-authority`: own contact (bound only to the caller), or a
-manager passing the rank rule. Also the membership-ending gate. -/
-def endingGate (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Bool :=
-  boundOnlyTo s c caller || (isManager p s caller && rankOk p s caller [] (contactRank s c))
 
 /-- REQ `remove-member-effects`. `removeUnbindsDocument` applies only when the
 brief binds a user (finding M9). -/

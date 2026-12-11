@@ -117,7 +117,10 @@ One result per op:
   the `endingByStatusOrDelete` / never-empty / last-owner checks, and for
   `deleteContact` `deleteContact.3a` (= setStatus check 4) and `deleteContact.3b`
   (= setStatus check 5). `editContact` uses `editContact.0`, `.2` and `.8`
-  (setRoles checks 0, 2 and 8). `reason` is informative only.
+  (setRoles checks 0, 2 and 8). Lettered checks are the Feature's own
+  (`ensureMember.5a`: a self-join that would confer an authority-conferring
+  role; `setRoles.6a`: a role edit that would drop `member` from a brief that
+  binds a user, gated as `removeMember` check 1). `reason` is informative only.
 - The implementation does not report check numbers; compare `ok` and `error`,
   and use `check` to explain a mismatch.
 
@@ -173,25 +176,33 @@ extension order. The model emits each notice exactly once. The Feature requires
 M8): user `U`, bound by a contact of the write's cascade before it, departs when the
 write removes `U` from `spaceUsers`, or when the contact stops being a membership
 holder for `U` and `U`'s record does not name another contact whose brief still
-binds `U` with `member`.
+binds `U` with `member`. A role edit's cascade is its one contact: it departs a
+user only through `setRoles` check 6a (the brief loses `member`).
 
 ## Expected mismatches against origin/main (for the harness author)
 
 The model is the Feature's intended semantics. On these cases the differential
-test is expected to differ from `origin/main` (`2e2c862`); mark them by key.
+test is expected to differ from `origin/main` (`8048b08`, which includes #204);
+mark them by key. This list follows the Feature's "Known divergences on
+origin/main" table.
 
-| key | where the model and origin/main differ | AC | fixed on `cg-team-mvp`? |
-|---|---|---|---|
-| F2 | `removeMember` / `archiveContact` of a drifted contact (document binds the caller, brief binds another user): the model refuses (Forbidden, `.1`); main allows it and evicts the brief's user | `drifted-contact-is-not-self` | yes |
-| F3 | `setStatus(active)` re-creating a brief with authority roles for a caller without a grantor role: the model refuses (`setStatus.3`); main re-creates it | `contact-edit-cannot-restore-briefs` | no |
-| F4 | `deleteContact` / `setStatus` archived/deleted of a membership holder: the model refuses (`refuse`) or ends the user's access (`revokeAccess`); main removes the brief and keeps the access, so it mismatches under **both** values | `membership-ending-keeps-projections` | no |
-| F5 | `deleteContact` / `setStatus` archived/deleted by a caller who is neither the holder nor a manager: the model refuses (Forbidden, `.3a` / `.4`); main allows it | `membership-ending-delete-and-status-gated` | yes |
-| F6 | `deleteContact` of a contact with descendants: the model removes every cascade brief; main removes only the top one | `delete-removes-descendant-briefs` | yes |
-| F9 | `createMember` / `createContact` naming a `user`: the model refuses (BadRequest, `.0a`); main binds that user | `created-contact-binds-no-user` | no |
-| F10 | `ensureMember` binding a user whose old document still binds them: the model refuses (`ensureMember.7`); main looks only at briefs and binds a second contact | `binding-is-unique` (c) | no |
-| F11 | `setRoles` / `editContact` re-creating an absent brief: the model applies the grantor check (`.8`) and creates no brief for a non-`active` document; main re-creates it without the check, whatever the status | `contact-edit-cannot-restore-briefs` | no |
-| D-notices | `notices`: the model emits departure notices; main emits none | `departure-notified-once-committed` | yes |
-| D-delete-missing-doc | `deleteContact` with a missing cascade document: both answer `Other`; main fails at the write, the model up front. No mismatch in class or state | — | no |
+| key | where the model and origin/main differ | AC |
+|---|---|---|
+| F13 | a self-join (by a user who is not yet a Space user) onto a contact whose document or brief carries an authority-conferring role, or by a user whose `spaces[S].roles` carries one: the model refuses (Forbidden, `ensureMember.5a`); main binds the user, keeps the contact's roles and adds `member`, so the user gains them (with `contributor`, a membership manager) | `self-join-acquires-no-authority` |
+| F3 | `setStatus(active)` re-creating a brief with authority roles for a caller without a grantor role: the model refuses (`setStatus.3`); main re-creates it | `contact-edit-cannot-restore-briefs` |
+| F4 | `deleteContact` / `setStatus` archived/deleted of a membership holder: the model refuses (`refuse`) or ends the user's access (`revokeAccess`); main removes the brief and keeps the access, so it mismatches under **both** values | `membership-ending-keeps-projections` |
+| F9 | `createMember` / `createContact` naming a `user`: the model refuses (BadRequest, `.0a`); main binds that user | `created-contact-binds-no-user` |
+| F10 | `ensureMember` binding a user whose old document still binds them: the model refuses (`ensureMember.7`); main looks only at briefs and binds a second contact | `binding-is-unique` (c) |
+| F11 | `setRoles` / `editContact` re-creating an absent brief: the model applies the grantor check (`.8`) and creates no brief for a non-`active` document; main re-creates it without the check, whatever the status | `contact-edit-cannot-restore-briefs` |
+| D-delete-missing-doc | `deleteContact` with a missing cascade document: both answer `Other`; main fails at the write, the model up front. No mismatch in class or state | — |
+
+No longer expected to mismatch, because #204 (`4171d88`) fixed them on main: F2
+(the own-contact rule for a drifted contact), F5 (the membership gate on
+`deleteContact` and `setStatus`), F6 (descendant briefs) and departure notices
+(formerly key `D-notices`), including those of the role edit gated by
+`setRoles` check 6a (AC `role-edit-ending-membership-gated`, implemented on
+main). A mismatch on any of these is a regression or a model error, not an
+expected divergence.
 
 Not expected to mismatch under `Policy.today`: F1 (a contributor minting owners
 is today's `ownerFlagBy = manager`), F8 (core-modules' records, outside this
