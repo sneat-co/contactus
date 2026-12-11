@@ -10,7 +10,7 @@ require (
 	github.com/sneat-co/sneat-core-modules v0.142.2
 	github.com/sneat-co/sneat-ext-contracts/contactus v0.12.14-0.20261128103951-7adf1035b7e6
 	github.com/sneat-co/sneat-ext-contracts/media v0.1.2
-	github.com/sneat-co/sneat-go-core v0.90.3
+	github.com/sneat-co/sneat-go-core v0.90.4
 	github.com/stretchr/testify v1.12.1
 	github.com/strongo/delaying v0.3.1
 	github.com/strongo/logus v0.4.9
