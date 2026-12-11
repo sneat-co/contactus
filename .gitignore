@@ -20,3 +20,6 @@ dist/
 .firebase/
 specscore.local.yaml
 .angular/
+
+# Lean build output (formal/ model)
+formal/.lake/

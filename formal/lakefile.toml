@@ -1,0 +1,17 @@
+# Core Lean only: no Mathlib, no dependencies. Part 1 of the pilot has no
+# theorems: the library is an executable model plus `#guard` examples.
+name = "spacemembership"
+version = "0.1.0"
+# Only the library is a default target. The executable defines `main`; build it
+# by name: `lake build membership-oracle`.
+defaultTargets = ["SpaceMembership"]
+
+# The executable reference model of spec/features/space-membership and its
+# acceptance-criteria examples.
+[[lean_lib]]
+name = "SpaceMembership"
+
+# Executable reference model: JSON lines in, JSON lines out.
+[[lean_exe]]
+name = "membership-oracle"
+root = "Oracle"

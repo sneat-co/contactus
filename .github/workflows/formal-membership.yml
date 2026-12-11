@@ -1,0 +1,104 @@
+# Space membership: the Go facades against the executable Lean model of
+# spec/features/space-membership (SpecScore "Lean as specification" pilot,
+# part 1). Builds formal/'s membership-oracle, then runs the differential and
+# property tests in backend/facade4contactus and keeps their conformance JSON.
+# See formal/README.md and formal/PILOT.md.
+name: Formal - space membership
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formal-membership-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A versioned elan release asset, checksum-verified (never `latest`). The
+  # digest is the one GitHub publishes for the asset.
+  ELAN_VERSION: v4.5.0
+  ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+  # Fixed, so the landing gate never flakes on a new seed. Run other seeds
+  # with workflow_dispatch or locally.
+  MEMBERSHIP_SEED: "20261211"
+  MEMBERSHIP_CASES: "1500"
+
+jobs:
+  membership:
+    name: Lean model vs Go (differential + properties)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Only the toolchain is cached, keyed on everything that selects it; the
+      # model itself is always rebuilt from source.
+      - name: Cache the Lean toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ runner.arch }}-${{ env.ELAN_VERSION }}-${{ env.ELAN_SHA256 }}-${{ hashFiles('formal/lean-toolchain') }}
+
+      - name: Install elan ${{ env.ELAN_VERSION }} (checksum-verified)
+        run: |
+          set -euo pipefail
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            asset=elan-x86_64-unknown-linux-gnu.tar.gz
+            curl -sSfL -o "$RUNNER_TEMP/$asset" "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/${asset}"
+            echo "${ELAN_SHA256}  $RUNNER_TEMP/$asset" | sha256sum -c -
+            tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP"
+            "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build the model with its #guard examples, and membership-oracle
+        working-directory: formal
+        run: |
+          set -euo pipefail
+          toolchain="$(cat lean-toolchain)"
+          # A cache hit restores ~/.elan with the toolchain already present.
+          if ! elan toolchain list | grep -qF "$toolchain"; then
+            elan toolchain install "$toolchain"
+          fi
+          # The library target imports SpaceMembership/Examples.lean: a false
+          # #guard (an AC the model fails) fails this step. The oracle does
+          # not import the examples, so it is built as a second target.
+          lake build
+          lake build membership-oracle
+          test -x .lake/build/bin/membership-oracle
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Differential and property tests
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          export CONTACTUS_MEMBERSHIP_ORACLE="$GITHUB_WORKSPACE/formal/.lake/build/bin/membership-oracle"
+          export MEMBERSHIP_EVIDENCE="$RUNNER_TEMP/conformance.json"
+          go test ./facade4contactus -run 'TestMembershipDifferential|TestMembershipProperty' -count=1 -v | tee "$RUNNER_TEMP/membership.log"
+          # Each suite must have run and passed: a skip or a filtered-out test
+          # is not a pass.
+          for test in TestMembershipDifferential TestMembershipProperty; do
+            grep -E "^--- PASS: ${test} \(" "$RUNNER_TEMP/membership.log" || { echo "::error::${test} did not pass"; exit 1; }
+          done
+          jq -e '.result == "pass" and (.suites | has("differential-acceptance") and has("differential-random") and has("properties"))' "$MEMBERSHIP_EVIDENCE"
+
+      - name: Upload conformance JSON
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: membership-conformance
+          path: |
+            ${{ runner.temp }}/conformance.json
+            ${{ runner.temp }}/membership.log
+          if-no-files-found: error
