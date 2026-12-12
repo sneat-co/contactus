@@ -214,7 +214,7 @@ The model is the Feature's intended semantics. This list follows the Feature's
 differential test must agree with production on every compared step, and a
 mismatch is a regression or a model error.
 
-No longer expected to mismatch on the PR #213 branch (open; `origin/main` still has them until it merges)
+No longer expected to mismatch, because PR #213 fixed them
 fixed them in production:
 
 | key | what was fixed | AC |
@@ -229,8 +229,8 @@ fixed them in production:
 | F11 | `setRoles` / `editContact` re-creating a brief take the grantor check (`.8`), and only for an `active` document | `contact-edit-cannot-restore-briefs` |
 | D-delete-missing-doc | `deleteContact` refuses a missing cascade document up front (Other) | harness case `finding:D-delete-missing-doc` |
 | R1 blocker | `setRoles` check 7b: the brief's effective role change takes check 4's rules | harness case `finding:R1-brief-role-delta` |
-| R1 major 1 | an ending revokes only users no surviving brief binds (`revokedIn`, `boundOutside`), including a document binding the user's record names | harness case `finding:R1-ending-ownership` |
-| R1 major 2 | `ensureMember` check 7: an idempotent re-join skips the competition check; only briefs and `active` documents compete (`bindsActively`) | harness case `finding:R1-binding-competition` |
+| R1 major 1 | an ending revokes through the contact the user's record names when it binds them (`namedContact`), otherwise only users no surviving brief binds (`revokedIn`, `boundOutside`) | harness case `finding:R1-ending-ownership` |
+| R1 major 2 | `ensureMember` check 7: an idempotent re-join skips the competition check; only briefs and `active` documents compete (`bindsActively`); a re-created brief binds no user another brief binds (`briefFree`, `setStatus.3b`, `setRoles`/`editContact` `.8b`) | harness case `finding:R1-binding-competition` |
 
 No longer expected to mismatch, because #204 (`4171d88`) fixed them on main: F2
 (the own-contact rule for a drifted contact), F5 (the membership gate on
