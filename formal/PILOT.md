@@ -32,6 +32,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | harness fix round 1: Codex Sol review (3 blockers, 4 majors, 2 minors); F13 reclassified and pinned, per-step duplicate-binding exclusion, route decoder, both Lean targets in CI, evidence completeness, quickstart; F13 rule and the two new ACs against Feature `64b56ba` and model `7d6682e`; 1 new finding (F14) | local Claude Code subagent (claude-opus-5-5) | 40 | 1 | |
 | 2026-12-11 | 1 | harness fix round 2: Codex Sol review (0 blockers, 1 major, 2 minors); F13-order split from F13 (own rule, counter, pin and README row), narrower F13 property attribution, F14 listed after Feature `552bfbc` | local Claude Code subagent (claude-opus-5-5) | 15 | 2 | |
 | 2026-12-11 | fixes | production fixes for F3, F4, F9, F10, F11, F13, F13-order, F14, M3 and D-delete-missing-doc (#213, `d6faaaa`); M3 fixed in the Feature and the model; every pin and divergence rule removed, all suites must agree | local Claude Code subagent (claude-opus-5-5) | 40 | 0 | |
+| 2026-12-12 | fixes | fix round 1 on PR #213: Codex Sol review r1 (1 blocker, 3 majors, 2 minors); setRoles 7b, ending ownership by surviving briefs and the user record, binding competition (active documents, every brief, idempotent re-join), fresh module object per transaction attempt, setStatus check order; founder rulings recorded; divergence machinery removed | local Claude Code subagent (claude-opus-5-5) | 30 | 1 | |
 
 ## Findings
 
@@ -194,7 +195,7 @@ Both gaps are now closed in the Feature (`64b56ba`) and the model (`7d6682e`). T
 | minors | `LookupEnv` (set but empty fails); quickstart in `formal/README.md`; toolbar note updated |
 | tips | CI caches only `~/.elan`, keyed on runner OS and arch, elan version and digest, and `lean-toolchain`; the project is rebuilt from source |
 
-## Fixes (production, #213 (`d6faaaa`))
+## Fixes (production, PR #213, first round `d6faaaa`)
 
 Branch `membership-fixes`. Each fix turned its finding's pinned acceptance
 cases into must-agree expectations, removed its random-run divergence rule and
@@ -220,6 +221,24 @@ Results after the fixes, CI seed 20261211, 1500 sequences:
 - **Random:** 8346 compared steps, all agree. There are no divergence rules, and no sequence ended at an uncompared step.
 - **Properties:** 9633 steps, 1373 repeated removes. Every property, including every item of projections-consistent, was checked and held, with no attribution.
 - **Other seeds:** 1, 2, 3, 7, 13 and 22 (2000 sequences each) gave 0 mismatches and 0 violations.
+
+### Founder rulings (2026-12-12)
+
+- Open Question 4, ending rule: "Revoke access (Recommended)". `endingByStatusOrDelete = revokeAccess` stands.
+- F10 binding lookup: "Add userContacts record (Recommended)". A per-Space record `spaces/{spaceID}/ext/contactus/userContacts/{userID}` naming the user's contact, read by ID in the transaction and written on bind and unbind, comes in a follow-up PR with a backfill. PR #213 keeps the `userID` query meanwhile.
+
+### Fix round 1 (Codex Sol review r1 on `264d8d1`)
+
+| item | change |
+|---|---|
+| blocker | a role edit copies the document's whole role set onto the brief; the brief's effective change now takes the grantor and no-self-elevation rules (`setRoles` check 7b; Feature, model, Go). It predates the PR |
+| major 1 | an ending revokes a Space user only through a contact whose brief binds them, or whose document binds them while their record names it, and only when no brief outside the cascade binds them (Feature vocabulary "ends access"; `revokedIn` in the model, `revokedBy` in Go) |
+| major 2 | `ensureMember` check 7: a re-join whose contact already binds the user establishes no binding and skips the competition check (SSO re-sign-in); every other brief binding the user, and every other `active` document, competes; archived and deleted documents bind nobody |
+| major 3 | `dal4contactus.FreshModulePerAttempt` re-reads the module record into a new object on each retried attempt (in `RunContactusSpaceWorker` and `CreateContact`), pinned by a test that aborts the first attempt and decodes with Firestore's map-merge behaviour. The object reuse itself is in sneat-core-modules (`RunModuleSpaceWorkerWithUserCtx` takes one data object for every attempt) |
+| minors | bulk `setStatus` runs every authorization check before it validates or queues a write, and reads the listed contacts once with one visited set for the descendants; the Feature no longer says the fixes are on `origin/main` |
+| tips | the divergence-rule, pin and shadow-oracle machinery is removed from the harness |
+
+After the round, CI seed: acceptance 62 cases, 117 of 117 steps agree (10 new cases for the review's scenarios); random 8346 of 8346; properties 0 violations. Seeds 1, 2, 3, 7, 13 and 22 (2000 each): 0 mismatches, 0 violations.
 
 ## Estimate
 
