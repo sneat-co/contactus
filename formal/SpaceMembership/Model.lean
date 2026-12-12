@@ -487,11 +487,13 @@ manager passing the rank rule. Also the membership-ending gate. -/
 def endingGate (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Bool :=
   boundOnlyTo s c caller || (isManager p s caller && rankOk p s caller [] (contactRank s c))
 
-/-- A brief re-created for `c` from its document binds no user another brief
-binds (REQ one-binding-per-user; review r1 of PR #213). -/
+/-- A brief re-created for `c` from its document binds no user another
+contact's brief or `active` document binds (REQ one-binding-per-user; reviews
+r1 and r2 of PR #213). -/
 def briefFree (s : State) (c : ContactID) : Bool :=
   match (s.doc? c).bind (·.user) with
-  | some u => !s.briefs.any (fun e => e.1 != c && e.2.user == some u)
+  | some u => !s.briefs.any (fun e => e.1 != c && e.2.user == some u) &&
+      !s.docs.any (fun e => e.1 != c && e.2.status == .active && e.2.user == some u)
   | none => true
 
 /-- `setRoles` check 8 (also a contact edit's): re-creating an absent brief from

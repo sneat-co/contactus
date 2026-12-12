@@ -333,30 +333,16 @@ func authorizeBriefRecreation(params *dal4contactus.ContactusSpaceWorkerParams, 
 	return facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, doc.Roles, nil)
 }
 
-// refuseSecondBrief refuses re-creating contactID's brief from its document
-// when another contact's brief already binds the document's user (REQ
-// one-binding-per-user; setRoles and contact-edit check 8b): the user may have
-// been bound to another contact since this one ended.
-func refuseSecondBrief(module *dbo4contactus.ContactusSpaceDbo, contactID, userID string) error {
-	if userID == "" {
-		return nil
-	}
-	for id, brief := range module.Contacts {
-		if id != contactID && brief != nil && brief.UserID == userID {
-			return fmt.Errorf("%w: the contact's user is bound to another contact", facade.ErrBadRequest)
-		}
-	}
-	return nil
-}
-
 // userBoundElsewhere reports whether a contact other than contactID binds
 // userID in the Space: by its brief, or by its active document (REQ
 // one-binding-per-user; an archived or deleted document binds nobody). The
 // documents come from the existing userID query, so call it before the
 // transaction's first write. contactID "" means a contact being created.
 func userBoundElsewhere(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, module *dbo4contactus.ContactusSpaceDbo, contactID, userID string) (bool, error) {
-	if refuseSecondBrief(module, contactID, userID) != nil {
-		return true, nil
+	for id, brief := range module.Contacts {
+		if id != contactID && brief != nil && brief.UserID == userID {
+			return true, nil
+		}
 	}
 	ids, err := activeContactIDsByUserID(ctx, tx, spaceID, userID)
 	if err != nil {

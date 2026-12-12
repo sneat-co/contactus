@@ -234,8 +234,17 @@ func updateContactTxWorker(
 			if err = authorizeBriefRecreation(params.ContactusSpaceWorkerParams, contact.Data.ContactBase); err != nil {
 				return err
 			}
-			if err = refuseSecondBrief(params.SpaceModuleEntry.Data, contact.ID, contact.Data.UserID); err != nil {
-				return err
+			// Check 8b: the re-created brief may not bind a user another
+			// contact's brief or active document binds (REQ
+			// one-binding-per-user), the same rule as a restore's check 3b.
+			if userID := contact.Data.UserID; userID != "" {
+				bound, err := userBoundElsewhere(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, contact.ID, userID)
+				if err != nil {
+					return err
+				}
+				if bound {
+					return fmt.Errorf("%w: the contact's user is bound to another contact", facade.ErrBadRequest)
+				}
 			}
 		}
 		contact.Data.IncreaseVersion(params.Started, params.UserID())

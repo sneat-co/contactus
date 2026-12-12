@@ -759,4 +759,38 @@ func TestMembershipFix_R2_Reads(t *testing.T) {
 			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
 		}), expect(mop("B", "editContact").on("cDupC"), classBadRequest))
 	})
+	t.Run("contact edit: a second binding against an active document", func(t *testing.T) {
+		runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cY"] = mDoc{UserID: sp("A"), Roles: rolesOf("member"), Status: "active"}
+		}), removeAByA2, expect(mop("B", "editContact").on("cY"), classBadRequest))
+	})
+	t.Run("contact edit: the userID query fails", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cY"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+		}))
+		failing(w, failingReadsDB{failQuery: true})
+		g := w.runOp(mop("B", "editContact").on("cY"))
+		require.Equal(t, classOther, g.class, g.err)
+	})
+}
+
+// Review r2, major 2: ensureMember skips the competition check only for a
+// Space user's re-join, so a contact pre-bound for a newcomer is checked.
+func TestMembershipFix_R2_PreBoundNewcomer(t *testing.T) {
+	preBound := func(competing bool) mState {
+		return fxWith(func(s *mState) {
+			s.Docs["cPre"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cPre"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			if competing {
+				s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+			}
+		})
+	}
+	t.Run("a competing active document", func(t *testing.T) {
+		runFixOps(t, preBound(true), expect(mop("B", "ensureMember").on("cPre").withUser("D").by("manager"), classBadRequest))
+	})
+	t.Run("no competitor", func(t *testing.T) {
+		w := runFixOps(t, preBound(false), expect(mop("B", "ensureMember").on("cPre").withUser("D").by("manager"), classOK))
+		require.Contains(t, w.project().SpaceUsers, "D")
+	})
 }
