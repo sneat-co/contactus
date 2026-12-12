@@ -32,6 +32,7 @@ The record of the space-membership half of the SpecScore formal-specifications p
 | 2026-12-11 | 1 | harness fix round 1: Codex Sol review (3 blockers, 4 majors, 2 minors); F13 reclassified and pinned, per-step duplicate-binding exclusion, route decoder, both Lean targets in CI, evidence completeness, quickstart; F13 rule and the two new ACs against Feature `64b56ba` and model `7d6682e`; 1 new finding (F14) | local Claude Code subagent (claude-opus-5-5) | 40 | 1 | |
 | 2026-12-11 | 1 | harness fix round 2: Codex Sol review (0 blockers, 1 major, 2 minors); F13-order split from F13 (own rule, counter, pin and README row), narrower F13 property attribution, F14 listed after Feature `552bfbc` | local Claude Code subagent (claude-opus-5-5) | 15 | 2 | |
 | 2026-12-11 | fixes | production fixes for F3, F4, F9, F10, F11, F13, F13-order, F14, M3 and D-delete-missing-doc (#213, `d6faaaa`); M3 fixed in the Feature and the model; every pin and divergence rule removed, all suites must agree | local Claude Code subagent (claude-opus-5-5) | 40 | 0 | |
+| 2026-12-12 | fixes | fix round 2 on PR #213: Codex Sol review r2 (2 majors, 2 minors); restore checks every activated binding, internal pre-binding checked at creation, re-join skip only for Space users, named contact confirmed by its active document, role gate reads the target's brief; binding-per-user property counts active documents | local Claude Code subagent (claude-opus-5-5) | 30 | 1 | |
 | 2026-12-12 | fixes | fix round 1 on PR #213: Codex Sol review r1 (1 blocker, 3 majors, 2 minors); setRoles 7b, ending ownership by surviving briefs and the user record, binding competition (active documents, every brief, idempotent re-join), fresh module object per transaction attempt, setStatus check order; founder rulings recorded; divergence machinery removed | local Claude Code subagent (claude-opus-5-5) | 30 | 1 | |
 
 ## Findings
@@ -236,6 +237,17 @@ Results after the fixes, CI seed 20261211, 1500 sequences:
 | tips | the divergence-rule, pin and shadow-oracle machinery is removed from the harness |
 
 After the round, CI seed: acceptance 67 cases, 132 of 132 steps agree (15 new cases for the review's scenarios); random 8346 of 8346; properties 0 violations. Seeds 1, 2, 3, 7, 13 and 22 (2000 each): 0 mismatches, 0 violations. The random counts did not change with the round's rules, so the random sequences do not reach them; the hand cases and focused tests carry the round, and as with M3 the model and the Go fix share an author.
+
+### Fix round 2 (Codex Sol review r2 on `41f12d6`)
+
+| item | change |
+|---|---|
+| major 1 | `setStatus` check 3b checks every binding a restore activates: each cascade document that becomes active and binds a user (descendants included) and each re-created brief, against other contacts' briefs and active documents (the existing `userID` query) and against each other, before any write. The model's 3b does the same; the Go properties gained `one-binding-per-user`, counting briefs and active documents |
+| major 2 | an internal `createContact` that pre-binds a user checks competing briefs and active documents in its own transaction; `ensureMember` skips the competition check only when the user is already a Space user (the canonical re-sign-in) |
+| minor 1 | `namedContact` reads the named contact's document when its brief cannot confirm the binding and it is outside the cascade; an active document binding the user confirms it |
+| minor 2 | the role gate decides whether the target is the caller's own from the target's brief and document, not from a first-match lookup of the caller's brief. The SSO half (resolving the caller's contact through the user record when two legacy briefs bind them) is a sneat-go change, reported, not made |
+
+After the round, CI seed: acceptance 72 cases, 141 of 141 steps agree; random 8346 of 8346; properties 0 violations (now including `one-binding-per-user`). Seeds 1, 2, 3, 7, 13 and 22: 0 mismatches, 0 violations. Disabling the restore check fails the differential (its acceptance cases) and 2 focused tests, but no random step or property: the random sequences still do not reach it.
 
 ## Estimate
 
