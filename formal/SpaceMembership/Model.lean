@@ -277,19 +277,29 @@ def isHolder (s : State) (c : ContactID) : Bool := !(holderUsers s c).isEmpty
 def boundOutside (s : State) (k : List ContactID) (u : UserID) : Bool :=
   s.briefs.any (fun e => !k.contains e.1 && e.2.user == some u)
 
+/-- The contact `u`'s record names for `S`, when that contact binds `u`: by its
+brief, or by its document when it is in the cascade `k`. -/
+def namedContact (s : State) (k : List ContactID) (u : UserID) : Option ContactID :=
+  match s.entry? u with
+  | some e =>
+    if (s.brief? e.contactID).any (·.user == some u) ||
+        (k.contains e.contactID && (s.doc? e.contactID).any (·.user == some u))
+    then some e.contactID else none
+  | none => none
+
 /-- The users whose access ends when contact `c` ends with the rest of the
 cascade `k` (`setStatus` archived/deleted, `deleteContact`; Feature vocabulary
-"ends access"): a Space user `c`'s brief binds, or `c`'s document binds while the
-user's record names `c`, when no brief outside `k` binds them. A user a
-surviving brief still binds keeps their access (a stale duplicate revokes
-nobody, finding M5); a user whose record names `c` and whose brief is already
-missing loses the access nothing else represents (finding M3; review r1 of
-PR #213). -/
+"ends access"): a Space user `c` binds, when `u`'s record names `c` and `c`
+binds `u`; or, when the record names no contact that binds `u`, when `c`'s
+brief binds `u` and no brief outside `k` does. A stale duplicate revokes nobody
+while the named contact survives (finding M5); the named contact revokes even
+while a duplicate's brief survives, and even when its own brief is already
+missing (finding M3; review r1 of PR #213). -/
 def revokedIn (s : State) (k : List ContactID) (c : ContactID) : List UserID :=
-  let viaBrief := ((s.brief? c).bind (·.user)).toList
-  let viaDoc := ((s.doc? c).bind (·.user)).toList.filter
-    (fun u => (s.entry? u).any (·.contactID == c))
-  (dedup (viaBrief ++ viaDoc)).filter (fun u => s.isSpaceUser u && !boundOutside s k u)
+  (boundUsers s c).filter (fun u => s.isSpaceUser u &&
+    match namedContact s k u with
+    | some n => n == c
+    | none => (s.brief? c).any (·.user == some u) && !boundOutside s k u)
 
 /-- An ending of the contact ends a membership or access: it is a membership
 holder, or it revokes someone (finding M3). -/
@@ -475,6 +485,13 @@ manager passing the rank rule. Also the membership-ending gate. -/
 def endingGate (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Bool :=
   boundOnlyTo s c caller || (isManager p s caller && rankOk p s caller [] (contactRank s c))
 
+/-- A brief re-created for `c` from its document binds no user another brief
+binds (REQ one-binding-per-user; review r1 of PR #213). -/
+def briefFree (s : State) (c : ContactID) : Bool :=
+  match (s.doc? c).bind (·.user) with
+  | some u => !s.briefs.any (fun e => e.1 != c && e.2.user == some u)
+  | none => true
+
 /-- `setRoles` check 8 (also a contact edit's): re-creating an absent brief from
 an `active` document. "As in check 4" is read to include the no-self rule of REQ
 `authority-roles-need-a-grantor` (finding M4). -/
@@ -488,6 +505,8 @@ def check8 (p : Policy) (s : State) (caller : UserID) (op : String) (c : Contact
       "may not write an elevated space member role onto their own contact"
     require (isGrantor s caller && rankOk p s caller auth (contactRank s c)) .forbidden s!"{op}.8"
       "a brief re-created with an authority-conferring role needs a caller with a grantor role"
+  require (briefFree s c) .badRequest s!"{op}.8b"
+    "the re-created brief would bind a user another brief binds"
 
 def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
     (add0 remove0 : List Role) : Except Refusal Outcome := do
@@ -671,6 +690,8 @@ def setStatus (p : Policy) (s : State) (caller : UserID) (cs : List ContactID) (
               "may not write an elevated space member role onto their own contact"
             require (isGrantor s caller && rankOk p s caller auth (contactRank s c)) .forbidden s!"{op}.3"
               "a brief re-created with an authority-conferring role needs a caller with a grantor role"
+          require (briefFree s c) .badRequest s!"{op}.3b"
+            "the re-created brief would bind a user another brief binds"
         | none => pure ()
     let s1 := k.foldl (fun acc c => match acc.doc? c with
       | some d => { acc with docs := put acc.docs c { d with status := .active } }

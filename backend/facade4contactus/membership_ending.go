@@ -76,27 +76,57 @@ func (e *membershipEnding) prepare(ctx context.Context, tx dal.ReadSession) erro
 }
 
 // revokedBy lists the users whose access ends when contact ends with the rest
-// of the cascade (Feature vocabulary "ends access"): a Space user its brief
-// binds, or its document binds while the user's own record names this
-// contact, when no brief of a contact outside the cascade binds them. A user
-// whom a surviving brief still binds keeps their access, so ending a stale
-// duplicate revokes nobody; a user whose record names this contact and whose
-// brief is already missing loses the access nothing else represents (finding
-// M3; review r1 of PR #213).
+// of the cascade (Feature vocabulary "ends access"). A Space user the contact
+// binds loses access through it when their own record names it as their
+// contact and it binds them (by its brief, or by its document); when their
+// record names no contact that binds them, when its brief binds them and no
+// brief outside the cascade does. So ending a stale duplicate revokes nobody
+// while the contact the record names survives, ending the named contact
+// revokes even while a duplicate's brief survives, and the named contact ends
+// the access nothing else represents even when its brief is already missing
+// (finding M3; review r1 of PR #213).
 func (e *membershipEnding) revokedBy(contact dal4contactus.ContactEntry) (users []string) {
-	if brief := e.briefsBefore[contact.ID]; brief != nil && brief.UserID != "" {
+	brief := e.briefsBefore[contact.ID]
+	briefBinds := func(userID string) bool { return brief != nil && brief.UserID == userID }
+	if brief != nil && brief.UserID != "" {
 		users = append(users, brief.UserID)
 	}
 	if userID := contact.Data.UserID; userID != "" && !slices.Contains(users, userID) {
-		if user := e.records[userID]; user.Record.Exists() {
-			if info := user.Data.GetUserSpaceInfoByID(e.params.Space.ID); info != nil && info.UserContactID == contact.ID {
-				users = append(users, userID)
-			}
-		}
+		users = append(users, userID)
 	}
 	return slices.DeleteFunc(users, func(userID string) bool {
-		return !slices.Contains(e.params.Space.Data.UserIDs, userID) || e.boundOutsideCascade(userID)
+		if !slices.Contains(e.params.Space.Data.UserIDs, userID) {
+			return true
+		}
+		if named := e.namedContact(userID); named != "" {
+			return named != contact.ID
+		}
+		return !briefBinds(userID) || e.boundOutsideCascade(userID)
 	})
+}
+
+// namedContact is the contact userID's own record names for the Space, when
+// that contact binds them: by its brief, or by its document when it is in the
+// cascade (the only documents the ending reads). Empty otherwise.
+func (e *membershipEnding) namedContact(userID string) string {
+	user := e.records[userID]
+	if !user.Record.Exists() {
+		return ""
+	}
+	info := user.Data.GetUserSpaceInfoByID(e.params.Space.ID)
+	if info == nil || info.UserContactID == "" {
+		return ""
+	}
+	named := info.UserContactID
+	if brief := e.briefsBefore[named]; brief != nil && brief.UserID == userID {
+		return named
+	}
+	for _, c := range e.cascade {
+		if c.ID == named && c.Data.UserID == userID {
+			return named
+		}
+	}
+	return ""
 }
 
 // boundOutsideCascade reports whether a brief of a contact the ending leaves

@@ -390,6 +390,23 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("A2", "archiveContact").on("cA2"), classOK),
 			expect(mop("C", "deleteContact").on("cC"), classOK),
 		}},
+		{ac: "finding:R1-ending-ownership", name: "the named contact ends while a duplicate's brief survives", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "restoring an ended contact whose user was bound again", fixture: fx(), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC"), classBadRequest),
+		}},
+		{ac: "finding:R1-binding-competition", name: "restoring a deleted contact whose user was bound again", fixture: fx(), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC"), classBadRequest),
+			expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK),
+		}},
 		// Review r1, major 2: the SSO re-sign-in of a bound member stays
 		// idempotent despite a stale duplicate document; an archived stale
 		// document binds nobody; every competing brief is checked.

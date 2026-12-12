@@ -325,7 +325,18 @@ func authorizeBriefRecreation(params *dal4contactus.ContactusSpaceWorkerParams, 
 		callerRoles = callerBrief.Roles
 	}
 	targetIsCaller := doc.UserID != "" && doc.UserID == callerUserID
-	return facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, doc.Roles, nil)
+	if err := facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, doc.Roles, nil); err != nil {
+		return err
+	}
+	// The re-created brief binds the document's user, so it is refused when
+	// another brief already binds that user (REQ one-binding-per-user): an
+	// ended contact's user may have been bound to another contact since.
+	if doc.UserID != "" {
+		if boundContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(doc.UserID); boundContactID != "" {
+			return fmt.Errorf("%w: the contact's user is bound to another contact", facade.ErrBadRequest)
+		}
+	}
+	return nil
 }
 
 // briefBindsMember reports whether a Space brief binds a user with the member

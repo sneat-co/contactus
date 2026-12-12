@@ -412,6 +412,21 @@ def fxDupBoundC : State :=
 #guard !(exec today fxDupBoundC "B" (.setStatus ["cC", "cDup"] "archived")).isSpaceUser "C"
 def fxNoBriefC : State := { fixture with briefs := del fixture.briefs "cC" }
 #guard !(exec today fxNoBriefC "E" (.setStatus ["cC"] "archived")).isSpaceUser "C"
+-- Ending the contact C's record names revokes C even while a duplicate's
+-- brief survives.
+#guard
+  let s := exec today fxDupBoundC "B" (.setStatus ["cC"] "archived")
+  !s.isSpaceUser "C" && consistent s
+-- Restoring an ended contact whose user was bound to another contact since is
+-- refused (one binding per user).
+#guard
+  let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
+                                  ("B", .ensureMember "cK" (some "C") false "manager")]
+  s.isSpaceUser "C" && refusal today s "B" (.setStatus ["cC"] "active") == some (.badRequest, "setStatus.3b")
+#guard
+  let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
+                                  ("B", .ensureMember "cK" (some "C") false "manager")]
+  refusal today s "B" (.editContact "cC") == none
 -- Binding competition: an idempotent re-join ignores a stale duplicate; an
 -- archived stale document binds nobody; an active one competes.
 def fxDupDocC : State :=
@@ -444,7 +459,11 @@ def fxOwnDoc : State := { fixture with docs := fixture.docs ++ [("cY", { user :=
 #guard refusal today fxOwnDoc "A2" (.setRoles "cY" ["adult"] []) == some (.forbidden, "setRoles.8")
 #guard refusal today fxOwnDoc "A2" (.setStatus ["cY"] "active") == some (.forbidden, "setStatus.3")
 #guard refusal today fxOwnDoc "A2" (.editContact "cY") == some (.forbidden, "editContact.8")
-#guard allowed today fxOwnDoc "A" (.editContact "cY")
+-- A passes the grantor rule, but A2's brief cA2 already binds A2, so the
+-- re-created brief is refused (one binding per user; review r1 of PR #213).
+#guard refusal today fxOwnDoc "A" (.editContact "cY") == some (.badRequest, "editContact.8b")
+def fxDocD : State := { fixture with docs := fixture.docs ++ [("cY", { user := some "D", roles := ["owner"] })] }
+#guard allowed today fxDocD "A" (.editContact "cY")
 -- M6: a contact's rank counts document and brief roles.
 def fxRankDrift : State :=
   { fixture with docs := fixture.docs ++ [("cW", { roles := ["owner"] })]

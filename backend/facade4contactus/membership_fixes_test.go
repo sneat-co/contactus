@@ -398,6 +398,16 @@ func TestMembershipFix_R1_EndingOwnership(t *testing.T) {
 		require.Equal(t, classOK, g.class, g.err)
 		requireSpaceUser(t, w.project(), "C", false)
 	})
+	t.Run("the named contact ends while a duplicate's brief survives", func(t *testing.T) {
+		w := seedMembershipDB(t, staleBound)
+		defer w.close()
+		g := w.runOp(mop("B", "setStatus").status("archived", "cC"))
+		require.Equal(t, classOK, g.class, g.err)
+		s := w.project()
+		requireSpaceUser(t, s, "C", false)
+		require.Equal(t, []mNotice{notice("cC", "C")}, g.notices)
+		requireConsistent(t, s)
+	})
 	t.Run("a document-only binding named by the user record", func(t *testing.T) {
 		w := seedMembershipDB(t, fxWith(func(s *mState) { delete(s.Briefs, "cC") }))
 		defer w.close()
@@ -530,4 +540,75 @@ func (abortedTx) UpdateRecord(context.Context, record.Record, []update.Update, .
 }
 func (abortedTx) UpdateMulti(context.Context, []*record.Key, []update.Update, ...dal.Precondition) error {
 	return nil
+}
+
+// Review r1 follow-up: after an ending, the user may be bound to another
+// contact; restoring the ended contact would re-create a second brief that
+// binds them, so it is refused (one binding per user).
+func TestMembershipFix_R1_RestoreAfterRebinding(t *testing.T) {
+	for _, end := range []mOp{mop("B", "setStatus").status("archived", "cC"), mop("B", "deleteContact").on("cC")} {
+		t.Run(end.String(), func(t *testing.T) {
+			w := runFixOps(t, fx(),
+				expect(end, classOK),
+				expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+				expect(mop("B", "setStatus").status("active", "cC"), classBadRequest))
+			s := w.project()
+			_, has := s.Briefs["cC"]
+			require.False(t, has)
+			requireConsistent(t, s)
+		})
+	}
+	t.Run("a contact edit does not re-create it either", func(t *testing.T) {
+		w := runFixOps(t, fx(),
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC"), classBadRequest))
+		// The document is archived, so an edit re-creates no brief.
+		g := w.runOp(mop("B", "editContact").on("cC"))
+		require.Equal(t, classOK, g.class, g.err)
+		requireConsistent(t, w.project())
+	})
+}
+
+// Review r1 follow-up: when C's record names no contact that binds C (no
+// entry for the Space, or an entry naming a contact that binds nobody), the
+// briefs decide: ending a duplicate revokes nobody while another brief still
+// binds C, and ending the last brief that binds C revokes. The member-removal
+// hook still notifies the duplicate's departure: without the record's
+// evidence a brief alone never suppresses one (dal4contactus.departedUsers).
+func TestMembershipFix_R1_EndingWithoutNamedContact(t *testing.T) {
+	records := map[string]func(r *mUserRecord){
+		"no entry for the Space": func(r *mUserRecord) { r.SpaceIDs, r.Spaces, r.DefaultSpace = nil, map[string]mSpaceEntry{}, nil },
+		"an entry naming a contact that binds nobody": func(r *mUserRecord) {
+			r.Spaces = map[string]mSpaceEntry{modelSpaceID: {ContactID: "cGone", Roles: rolesOf("member")}}
+		},
+	}
+	for name, edit := range records {
+		fixture := fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+			r := s.UserRecords["C"]
+			edit(&r)
+			s.UserRecords["C"] = r
+		})
+		t.Run(name+": a duplicate", func(t *testing.T) {
+			w := seedMembershipDB(t, fixture)
+			defer w.close()
+			g := w.runOp(mop("B", "deleteContact").on("cDup"))
+			require.Equal(t, classOK, g.class, g.err)
+			s := w.project()
+			require.Contains(t, s.SpaceUsers, "C")
+			require.Contains(t, s.ModuleUsers, "C")
+			require.Equal(t, []mNotice{notice("cDup", "C")}, g.notices)
+		})
+		t.Run(name+": both", func(t *testing.T) {
+			w := seedMembershipDB(t, fixture)
+			defer w.close()
+			g := w.runOp(mop("B", "setStatus").status("archived", "cC", "cDup"))
+			require.Equal(t, classOK, g.class, g.err)
+			s := w.project()
+			require.NotContains(t, s.SpaceUsers, "C")
+			require.NotContains(t, s.ModuleUsers, "C")
+		})
+	}
 }
