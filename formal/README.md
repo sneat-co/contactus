@@ -232,7 +232,7 @@ fixed them in production:
 | R1 major 1 | an ending revokes through the contact the user's record names when it binds them (`namedContact`), otherwise only users no surviving brief binds (`revokedIn`, `boundOutside`) | harness case `finding:R1-ending-ownership` |
 | R2 major 1 | `setStatus` check 3b covers every binding a restore activates: reactivated descendant and listed documents, and re-created briefs, against other briefs, other active documents and each other | harness case `finding:R2-restore-activations` |
 | R2 major 2 | `ensureMember` check 7 skips the competition check only for a Space user's re-join; an internal pre-bound `createContact` checks briefs and active documents in its own transaction (Go only: the client route refuses a binding) | harness case `finding:R2-binding-boundary`; `TestMembershipFix_F9_InternalCreateBinding` |
-| R1 major 2 | `ensureMember` check 7: an idempotent re-join skips the competition check; only briefs and `active` documents compete (`bindsActively`); a re-created brief binds no user another brief binds (`briefFree`, `setStatus.3b`, `setRoles`/`editContact` `.8b`) | harness case `finding:R1-binding-competition` |
+| R1 major 2 | `ensureMember` check 7: an idempotent re-join (since review r2, only a Space user's) skips the competition check; only briefs and `active` documents compete (`bindsActively`); a re-created brief binds no user another contact's brief or active document binds (`briefFree`, `setStatus.3b`, `setRoles`/`editContact` `.8b`) | harness case `finding:R1-binding-competition` |
 
 No longer expected to mismatch, because #204 (`4171d88`) fixed them on main: F2
 (the own-contact rule for a drifted contact), F5 (the membership gate on
