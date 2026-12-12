@@ -12,6 +12,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/slice"
 )
 
@@ -34,11 +35,12 @@ type membershipEnding struct {
 	cascade      []dal4contactus.ContactEntry
 	briefsBefore map[string]*briefs4contactus.ContactBrief
 
-	records   map[string]dbo4userus.UserEntry // user records of every user a cascade contact binds
-	users     []string                        // users whose access ends, each once, in gate order
-	evidence  []string                        // users whose records the hook needs: the revoked ones and every holder
-	byContact map[string][]string             // contact ID -> the users its ending revokes
-	removed   []string                        // users actually removed from the Space's userIDs
+	records   map[string]dbo4userus.UserEntry       // user records of every user a cascade contact binds
+	namedDocs map[string]dal4contactus.ContactEntry // documents of named contacts outside the cascade whose brief does not bind the user
+	users     []string                              // users whose access ends, each once, in gate order
+	evidence  []string                              // users whose records the hook needs: the revoked ones and every holder
+	byContact map[string][]string                   // contact ID -> the users its ending revokes
+	removed   []string                              // users actually removed from the Space's userIDs
 }
 
 func newMembershipEnding(params *dal4contactus.ContactusSpaceWorkerParams, cascade []dal4contactus.ContactEntry, briefsBefore map[string]*briefs4contactus.ContactBrief) *membershipEnding {
@@ -71,6 +73,24 @@ func (e *membershipEnding) prepare(ctx context.Context, tx dal.ReadSession) erro
 	}
 	if err := tx.GetMulti(ctx, records); err != nil {
 		return fmt.Errorf("failed to read the user records of the users the contacts bind: %w", err)
+	}
+	// A named contact outside the cascade whose brief cannot confirm the
+	// binding is confirmed by its document (legacy drift: its brief went).
+	e.namedDocs = map[string]dal4contactus.ContactEntry{}
+	for userID, user := range e.records {
+		if named := e.recordNames(user); named != "" && !e.briefBinds(named, userID) && !e.inCascade(named) {
+			e.namedDocs[named] = dal4contactus.NewContactEntry(e.params.Space.ID, named)
+		}
+	}
+	docs := make([]dalrecord.Record, 0, len(e.namedDocs))
+	for _, doc := range e.namedDocs {
+		docs = append(docs, doc.Record)
+	}
+	if len(docs) == 0 {
+		return nil
+	}
+	if err := tx.GetMulti(ctx, docs); err != nil {
+		return fmt.Errorf("failed to read the documents of the contacts the user records name: %w", err)
 	}
 	return nil
 }
@@ -105,26 +125,47 @@ func (e *membershipEnding) revokedBy(contact dal4contactus.ContactEntry) (users 
 	})
 }
 
-// namedContact is the contact userID's own record names for the Space, when
-// that contact binds them: by its brief, or by its document when it is in the
-// cascade (the only documents the ending reads). Empty otherwise.
-func (e *membershipEnding) namedContact(userID string) string {
-	user := e.records[userID]
+// recordNames is the contact a user's own record names for the Space, or "".
+func (e *membershipEnding) recordNames(user dbo4userus.UserEntry) string {
 	if !user.Record.Exists() {
 		return ""
 	}
-	info := user.Data.GetUserSpaceInfoByID(e.params.Space.ID)
-	if info == nil || info.UserContactID == "" {
-		return ""
+	if info := user.Data.GetUserSpaceInfoByID(e.params.Space.ID); info != nil {
+		return info.UserContactID
 	}
-	named := info.UserContactID
-	if brief := e.briefsBefore[named]; brief != nil && brief.UserID == userID {
+	return ""
+}
+
+func (e *membershipEnding) briefBinds(contactID, userID string) bool {
+	brief := e.briefsBefore[contactID]
+	return brief != nil && brief.UserID == userID
+}
+
+func (e *membershipEnding) inCascade(contactID string) bool {
+	return slices.ContainsFunc(e.cascade, func(c dal4contactus.ContactEntry) bool { return c.ID == contactID })
+}
+
+// namedContact is the contact userID's own record names for the Space, when
+// that contact binds them: by its brief; by its document when it is in the
+// cascade; or, outside the cascade, by its active document. Empty otherwise.
+func (e *membershipEnding) namedContact(userID string) string {
+	named := e.recordNames(e.records[userID])
+	switch {
+	case named == "":
+		return ""
+	case e.briefBinds(named, userID):
 		return named
 	}
 	for _, c := range e.cascade {
-		if c.ID == named && c.Data.UserID == userID {
-			return named
+		if c.ID == named {
+			if c.Data.UserID == userID {
+				return named
+			}
+			return ""
 		}
+	}
+	if doc := e.namedDocs[named]; doc.Record.Exists() && doc.Data.UserID == userID && doc.Data.Status == dbmodels.StatusActive {
+		return named
 	}
 	return ""
 }

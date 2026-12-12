@@ -234,6 +234,9 @@ func updateContactTxWorker(
 			if err = authorizeBriefRecreation(params.ContactusSpaceWorkerParams, contact.Data.ContactBase); err != nil {
 				return err
 			}
+			if err = refuseSecondBrief(params.SpaceModuleEntry.Data, contact.ID, contact.Data.UserID); err != nil {
+				return err
+			}
 		}
 		contact.Data.IncreaseVersion(params.Started, params.UserID())
 		params.ContactUpdates = append(params.ContactUpdates, contact.Data.GetUpdates()...)

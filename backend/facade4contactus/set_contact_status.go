@@ -179,14 +179,10 @@ func applyContactsStatusChange(
 			if err = authorizeBriefRecreation(params, contact.Data.ContactBase); err != nil {
 				return err
 			}
-			// Two listed contacts may bind the same user; only one brief may
-			// (REQ one-binding-per-user).
-			if userID := contact.Data.UserID; userID != "" && slices.ContainsFunc(recreate, func(c dal4contactus.ContactEntry) bool {
-				return c.Data.UserID == userID
-			}) {
-				return fmt.Errorf("%w: two restored contacts would bind the same user", facade.ErrBadRequest)
-			}
 			recreate = append(recreate, contact)
+		}
+		if err = refuseRestoredDuplicateBindings(ctx, tx, params, cascade, recreate); err != nil {
+			return err
 		}
 	}
 
@@ -238,5 +234,39 @@ func applyContactsStatusChange(
 		}
 	}
 
+	return nil
+}
+
+// refuseRestoredDuplicateBindings is setStatus check 3b: every binding a
+// restore activates -- a cascade document that becomes active and binds a
+// user, and a re-created brief -- must leave its user bound by one contact
+// only (REQ one-binding-per-user). It is refused when another contact's brief
+// or active document binds the user, or when two activated contacts bind the
+// same user. An ended contact's user may have been bound again since it ended.
+// It reads (the userID query), so it runs before the first write.
+func refuseRestoredDuplicateBindings(
+	ctx context.Context, tx dal.ReadSession, params *dal4contactus.ContactusSpaceWorkerParams,
+	cascade, recreate []dal4contactus.ContactEntry,
+) error {
+	activatedBy := map[string]string{} // user ID -> the contact that activates a binding of them
+	for _, contact := range cascade {
+		userID := contact.Data.UserID
+		if userID == "" || contact.Data.Status == dbmodels.StatusActive && !slices.ContainsFunc(recreate, func(c dal4contactus.ContactEntry) bool {
+			return c.ID == contact.ID
+		}) {
+			continue
+		}
+		if other, ok := activatedBy[userID]; ok && other != contact.ID {
+			return fmt.Errorf("%w: two restored contacts would bind the same user", facade.ErrBadRequest)
+		}
+		activatedBy[userID] = contact.ID
+		bound, err := userBoundElsewhere(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, contact.ID, userID)
+		if err != nil {
+			return err
+		}
+		if bound {
+			return fmt.Errorf("%w: a restored contact's user is bound to another contact", facade.ErrBadRequest)
+		}
+	}
 	return nil
 }

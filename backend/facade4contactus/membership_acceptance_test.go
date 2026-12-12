@@ -422,6 +422,48 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("B", "editContact").on("cDupC"), classBadRequest),
 			expect(setRolesOp("B", "cDupC", []string{"adult"}, nil), classBadRequest),
 		}},
+		// Review r2, major 1: check 3b covers every binding a restore activates.
+		{ac: "finding:R2-restore-activations", name: "a reactivated descendant whose user was bound again", fixture: fxWith(func(s *mState) {
+			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cC"}}
+			s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cP"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cP"), classBadRequest),
+		}},
+		{ac: "finding:R2-restore-activations", name: "a restored document against an active document without a brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cOldA"] = mDoc{UserID: sp("A"), Roles: rolesOf("member"), Status: "archived"}
+		}), steps: []acStep{
+			removeAByA2,
+			expect(mop("B", "setStatus").status("active", "cOldA"), classBadRequest),
+		}},
+		{ac: "finding:R2-restore-activations", name: "a descendant and a listed contact binding one user", fixture: fxWith(func(s *mState) {
+			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cOldD"}}
+			s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "archived"}
+			s.Docs["cOldD2"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "archived"}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("active", "cP", "cOldD2"), classBadRequest),
+			expect(mop("B", "setStatus").status("active", "cP"), classOK),
+		}},
+		// Review r2, major 2: only a Space user's re-join skips the competition
+		// check; a contact pre-bound for a newcomer is still checked.
+		{ac: "finding:R2-binding-boundary", name: "a pre-bound contact for a user another active document binds", fixture: fxWith(func(s *mState) {
+			s.Docs["cPre"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cPre"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cPre").withUser("D").by("manager"), classBadRequest),
+		}},
+		// Review r2, minor 1: the contact C's record names is confirmed by its
+		// active document when its brief is missing.
+		{ac: "finding:R1-ending-ownership", name: "the named contact's brief is missing", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cDup"), classOK),
+		}},
 		// Review r1, major 2: the SSO re-sign-in of a bound member stays
 		// idempotent despite a stale duplicate document; an archived stale
 		// document binds nobody; every competing brief is checked.

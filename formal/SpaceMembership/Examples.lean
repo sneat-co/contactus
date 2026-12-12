@@ -433,6 +433,20 @@ def fxNoBriefC : State := { fixture with briefs := del fixture.briefs "cC" }
                                   ("B", .ensureMember "cK" (some "C") false "manager"),
                                   ("B", .setStatus ["cK"] "archived")]
   consistent s && refusal today s "B" (.setStatus ["cC", "cK"] "active") == some (.badRequest, "setStatus.3b")
+-- Review r2: a restore checks every binding it activates, descendants too.
+def fxParentOfC : State :=
+  { fixture with docs := fixture.docs ++ [("cP", { roles := ["member"], children := ["cC"] })]
+                 briefs := fixture.briefs ++ [("cP", { roles := ["member"] })] }
+#guard
+  let s := execAll today fxParentOfC [("B", .setStatus ["cP"] "archived"),
+                                      ("B", .ensureMember "cK" (some "C") false "manager")]
+  refusal today s "B" (.setStatus ["cP"] "active") == some (.badRequest, "setStatus.3b")
+-- Review r2: only a Space user's re-join skips the competition check.
+def fxPreBoundD : State :=
+  { fixture with docs := fixture.docs ++ [("cPre", { user := some "D", roles := ["member"] }),
+                                          ("cOldD", { user := some "D", roles := ["member"] })]
+                 briefs := fixture.briefs ++ [("cPre", { user := some "D", roles := ["member"] })] }
+#guard refusal today fxPreBoundD "B" (.ensureMember "cPre" (some "D") false "manager") == some (.badRequest, "ensureMember.7")
 -- Binding competition: an idempotent re-join ignores a stale duplicate; an
 -- archived stale document binds nobody; an active one competes.
 def fxDupDocC : State :=

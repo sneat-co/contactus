@@ -278,12 +278,14 @@ def boundOutside (s : State) (k : List ContactID) (u : UserID) : Bool :=
   s.briefs.any (fun e => !k.contains e.1 && e.2.user == some u)
 
 /-- The contact `u`'s record names for `S`, when that contact binds `u`: by its
-brief, or by its document when it is in the cascade `k`. -/
+brief; by its document when it is in the cascade `k`; outside `k`, by its
+`active` document (review r2 of PR #213). -/
 def namedContact (s : State) (k : List ContactID) (u : UserID) : Option ContactID :=
   match s.entry? u with
   | some e =>
     if (s.brief? e.contactID).any (·.user == some u) ||
-        (k.contains e.contactID && (s.doc? e.contactID).any (·.user == some u))
+        (k.contains e.contactID && (s.doc? e.contactID).any (·.user == some u)) ||
+        (!k.contains e.contactID && (s.doc? e.contactID).any (fun d => d.status == .active && d.user == some u))
     then some e.contactID else none
   | none => none
 
@@ -461,10 +463,10 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
     -- A competing binding is another contact's brief, or another contact's
     -- `active` document (an archived or deleted stale document binds nobody;
     -- REQ one-binding-per-user). Checked only when the call would establish a
-    -- binding: re-joining a contact whose document and brief already bind `u`
-    -- establishes none and stays idempotent (the SSO re-sign-in; review r1 of
-    -- PR #213).
-    if !(doc.user == some u && brief.user == some u) then
+    -- binding: a Space user re-joining a contact whose document and brief
+    -- already bind them establishes none and stays idempotent (the SSO
+    -- re-sign-in; reviews r1 and r2 of PR #213).
+    if !(doc.user == some u && brief.user == some u && s.isSpaceUser u) then
       let others := (dedup (s.docs.map (·.1) ++ s.briefs.map (·.1))).filter (· != c)
       require (others.all (fun c' => !bindsActively s c' u))
         .badRequest s!"{op}.7" "another contact is bound to the user"
@@ -690,14 +692,22 @@ def setStatus (p : Policy) (s : State) (caller : UserID) (cs : List ContactID) (
               "may not write an elevated space member role onto their own contact"
             require (isGrantor s caller && rankOk p s caller auth (contactRank s c)) .forbidden s!"{op}.3"
               "a brief re-created with an authority-conferring role needs a caller with a grantor role"
-          require (briefFree s c) .badRequest s!"{op}.3b"
-            "the re-created brief would bind a user another brief binds"
         | none => pure ()
-    -- 3b, within the call: two re-created briefs may not bind one user.
-    let restoredUsers := (listed.filter (fun c => (s.brief? c).isNone)).filterMap
-      (fun c => (s.doc? c).bind (·.user))
-    require (restoredUsers.eraseDups.length == restoredUsers.length) .badRequest s!"{op}.3b"
-      "two re-created briefs would bind the same user"
+    -- 3b: every binding the restore activates (a cascade document that becomes
+    -- active, a re-created brief) leaves its user bound by one contact only:
+    -- no other contact's brief or active document binds the user, and no two
+    -- activated contacts bind the same user (REQ one-binding-per-user;
+    -- reviews r1 and r2 of PR #213).
+    let activated : List (ContactID × UserID) := k.filterMap (fun c => match s.doc? c with
+      | some d =>
+        if d.status != .active || (listed.contains c && (s.brief? c).isNone) then d.user.map (c, ·) else none
+      | none => none)
+    for (c, u) in activated do
+      require (!activated.any (fun e => e.1 != c && e.2 == u)) .badRequest s!"{op}.3b"
+        "two restored contacts would bind the same user"
+      require (!s.briefs.any (fun e => e.1 != c && e.2.user == some u) &&
+          !s.docs.any (fun e => e.1 != c && e.2.status == .active && e.2.user == some u)) .badRequest s!"{op}.3b"
+        "a restored contact's user is bound to another contact"
     let s1 := k.foldl (fun acc c => match acc.doc? c with
       | some d => { acc with docs := put acc.docs c { d with status := .active } }
       | none => acc) s

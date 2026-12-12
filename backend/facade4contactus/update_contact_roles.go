@@ -84,8 +84,12 @@ func callerAuthorityOverContact(
 	params *dal4contactus.ContactWorkerParams,
 ) (callerBrief *briefs4contactus.ContactBrief, targetIsCaller bool) {
 	callerUserID := params.UserID()
-	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
-	targetIsCaller = (callerContactID != "" && callerContactID == params.Contact.ID) ||
+	_, callerBrief = params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
+	// The target's own brief and document decide whether it is the caller's,
+	// not a first-match lookup of the caller's brief, which with two legacy
+	// briefs binding the caller could name the other one.
+	targetBrief := params.SpaceModuleEntry.Data.Contacts[params.Contact.ID]
+	targetIsCaller = (targetBrief != nil && callerUserID != "" && targetBrief.UserID == callerUserID) ||
 		(params.Contact.Data.UserID != "" && params.Contact.Data.UserID == callerUserID)
 	return callerBrief, targetIsCaller
 }

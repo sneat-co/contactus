@@ -10,6 +10,7 @@ package facade4contactus
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -136,6 +137,21 @@ func TestMembershipFix_F9_InternalCreateBinding(t *testing.T) {
 		w.noteContact("nfree")
 		require.NoError(t, create(w, "A", "nfree", "D"))
 		require.Equal(t, "D", strOrEmpty(w.project().Docs["nfree"].UserID))
+	})
+	t.Run("a user another active document binds is refused", func(t *testing.T) {
+		// remove member leaves cA's active document bound to A (finding F10).
+		w := runFixOps(t, fx(), expect(mop("A2", "removeMember").on("cA"), classOK))
+		err := create(w, "A2", "ndupdoc", "A")
+		require.Equal(t, classBadRequest, classifyMembershipError(err), "%v", err)
+		_, created := w.project().Docs["ndupdoc"]
+		require.False(t, created)
+	})
+	t.Run("an archived document binds nobody", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "archived"}
+		}))
+		w.noteContact("nfree2")
+		require.NoError(t, create(w, "A", "nfree2", "D"))
 	})
 	t.Run("the client route refuses any binding", func(t *testing.T) {
 		runFixOps(t, fx(), expect(mop("C", "createContact").withRoles().withUser("D").withID("nuser"), classBadRequest))
@@ -619,4 +635,128 @@ func TestMembershipFix_R1_EndingWithoutNamedContact(t *testing.T) {
 			require.NotContains(t, s.ModuleUsers, "C")
 		})
 	}
+}
+
+// Review r2: every binding a restore activates is checked (descendant
+// documents included), and the contact a user's record names is confirmed by
+// its active document when its brief is missing.
+func TestMembershipFix_R2(t *testing.T) {
+	t.Run("a reactivated descendant whose user was bound again", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cC"}}
+			s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+		}),
+			expect(mop("B", "setStatus").status("archived", "cP"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cP"), classBadRequest))
+		s := w.project()
+		require.Equal(t, "archived", s.Docs["cC"].Status)
+		require.Empty(t, multiplyBound(s))
+	})
+	t.Run("the named contact's brief is missing", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), expect(mop("B", "deleteContact").on("cDup"), classOK))
+		require.Contains(t, w.project().SpaceUsers, "C")
+	})
+	t.Run("a role edit on another brief bound to the caller is self-elevation", func(t *testing.T) {
+		// Two legacy briefs bind C; cDup's document is unbound, so only its
+		// brief shows it is C's. A first-match lookup of C's brief may return
+		// cC; the target's own brief decides.
+		for range 8 {
+			w := runFixOps(t, fxWith(func(s *mState) {
+				s.Docs["cDup"] = mDoc{Roles: rolesOf("member"), Status: "active"}
+				s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+				s.Briefs["cC"] = mBrief{UserID: sp("C"), Roles: rolesOf("member", "admin")}
+				s.Docs["cC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member", "admin"), Status: "active"}
+			}))
+			g := w.runOp(setRolesOp("C", "cDup", []string{"admin"}, nil))
+			w.close()
+			require.Equal(t, classForbidden, g.class, g.err)
+		}
+	})
+}
+
+// failingReadsDB injects read failures into each transaction: the userID
+// query, or a GetMulti that reads the contact failGetMultiOf.
+type failingReadsDB struct {
+	dal.DB
+	failQuery      bool
+	failGetMultiOf string
+}
+
+func (d failingReadsDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return d.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return f(ctx, failingReadsTx{ReadwriteTransaction: tx, db: d})
+	}, options...)
+}
+
+type failingReadsTx struct {
+	dal.ReadwriteTransaction
+	db failingReadsDB
+}
+
+func (tx failingReadsTx) GetMulti(ctx context.Context, records []record.Record) error {
+	for _, r := range records {
+		if tx.db.failGetMultiOf != "" && fmt.Sprint(r.Key().ID) == tx.db.failGetMultiOf {
+			return errInjected
+		}
+	}
+	return tx.ReadwriteTransaction.GetMulti(ctx, records)
+}
+
+func (tx failingReadsTx) ExecuteQueryToRecordsReader(ctx context.Context, query dal.Query) (dal.RecordsReader, error) {
+	if tx.db.failQuery {
+		return nil, errInjected
+	}
+	return tx.ReadwriteTransaction.ExecuteQueryToRecordsReader(ctx, query)
+}
+
+// Review r2: the read errors of the new binding and ownership checks, and the
+// edges of namedContact.
+func TestMembershipFix_R2_Reads(t *testing.T) {
+	failing := func(w *membershipWorld, db failingReadsDB) {
+		db.DB = w.db
+		w.ctx = facade.WithSneatDB(w.ctx, db)
+	}
+	t.Run("createContact: the userID query fails", func(t *testing.T) {
+		w := runFixOps(t, fx())
+		failing(w, failingReadsDB{failQuery: true})
+		p := newPerson("nq", "D", nil)
+		req := dto4contactus.CreateContactRequest{SpaceRequest: w.spaceRequest(), Type: briefs4contactus.ContactTypePerson, Status: dbmodels.StatusActive, Person: &p}
+		_, err := CreateContact(userCtx(w.ctx, "A"), false, req)
+		require.ErrorIs(t, err, errInjected)
+	})
+	t.Run("setStatus active: the userID query fails", func(t *testing.T) {
+		w := runFixOps(t, fx(), expect(mop("B", "setStatus").status("archived", "cC"), classOK))
+		failing(w, failingReadsDB{failQuery: true})
+		g := w.runOp(mop("B", "setStatus").status("active", "cC"))
+		require.Equal(t, classOther, g.class, g.err)
+	})
+	t.Run("ending: reading the named contact's document fails", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}))
+		failing(w, failingReadsDB{failGetMultiOf: "cC"})
+		g := w.runOp(mop("B", "deleteContact").on("cDup"))
+		require.Equal(t, classOther, g.class, g.err)
+	})
+	t.Run("ending: the named cascade contact does not bind the user", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cC"] = mDoc{Roles: rolesOf("member"), Status: "active"}
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), expect(mop("B", "setStatus").status("archived", "cC", "cDup"), classOK))
+		require.NotContains(t, w.project().SpaceUsers, "C")
+	})
+	t.Run("contact edit: a second brief for one user", func(t *testing.T) {
+		runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		}), expect(mop("B", "editContact").on("cDupC"), classBadRequest))
+	})
 }

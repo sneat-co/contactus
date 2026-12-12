@@ -100,11 +100,16 @@ func CreateContactTx(
 	}
 	// The client routes refuse person.userID while decoding the body (finding
 	// F9). Internal callers may still pre-bind the contact they create, but
-	// never to a user another contact's brief already binds: a user is bound by
-	// at most one contact (REQ one-binding-per-user).
+	// never to a user another contact's brief or active document already
+	// binds: a user is bound by at most one contact (REQ one-binding-per-user;
+	// finding F10 at the write that establishes the binding).
 	if request.Person != nil && request.Person.UserID != "" {
-		if boundContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(request.Person.UserID); boundContactID != "" {
-			return contact, fmt.Errorf("%w: the user is already bound to contact %q", facade.ErrBadRequest, boundContactID)
+		bound, err := userBoundElsewhere(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, "", request.Person.UserID)
+		if err != nil {
+			return contact, err
+		}
+		if bound {
+			return contact, fmt.Errorf("%w: the user is already bound to another contact", facade.ErrBadRequest)
 		}
 	}
 

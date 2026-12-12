@@ -9,11 +9,13 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -162,9 +164,12 @@ func ensureSpaceMemberTx(
 	// bound, so the briefs alone do not show every binding (finding F10),
 	// while an archived or deleted stale document binds nobody. Every
 	// competing binding is checked, and only when this call would establish
-	// a binding: re-joining a contact whose document and brief already bind
-	// the user establishes none, so the SSO re-sign-in stays idempotent.
-	if params.Contact.Data.UserID != request.UserID || contactBrief.UserID != request.UserID {
+	// a binding: a Space user re-joining a contact whose document and brief
+	// already bind them establishes none, so the SSO re-sign-in stays
+	// idempotent. A contact created pre-bound for a user who is not yet a
+	// Space user (an internal path) is still checked here.
+	if params.Contact.Data.UserID != request.UserID || contactBrief.UserID != request.UserID ||
+		!slices.Contains(params.Space.Data.UserIDs, request.UserID) {
 		for id, brief := range params.SpaceModuleEntry.Data.Contacts {
 			if id != request.ContactID && brief != nil && brief.UserID == request.UserID {
 				return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
@@ -325,18 +330,39 @@ func authorizeBriefRecreation(params *dal4contactus.ContactusSpaceWorkerParams, 
 		callerRoles = callerBrief.Roles
 	}
 	targetIsCaller := doc.UserID != "" && doc.UserID == callerUserID
-	if err := facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, doc.Roles, nil); err != nil {
-		return err
+	return facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, doc.Roles, nil)
+}
+
+// refuseSecondBrief refuses re-creating contactID's brief from its document
+// when another contact's brief already binds the document's user (REQ
+// one-binding-per-user; setRoles and contact-edit check 8b): the user may have
+// been bound to another contact since this one ended.
+func refuseSecondBrief(module *dbo4contactus.ContactusSpaceDbo, contactID, userID string) error {
+	if userID == "" {
+		return nil
 	}
-	// The re-created brief binds the document's user, so it is refused when
-	// another brief already binds that user (REQ one-binding-per-user): an
-	// ended contact's user may have been bound to another contact since.
-	if doc.UserID != "" {
-		if boundContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(doc.UserID); boundContactID != "" {
+	for id, brief := range module.Contacts {
+		if id != contactID && brief != nil && brief.UserID == userID {
 			return fmt.Errorf("%w: the contact's user is bound to another contact", facade.ErrBadRequest)
 		}
 	}
 	return nil
+}
+
+// userBoundElsewhere reports whether a contact other than contactID binds
+// userID in the Space: by its brief, or by its active document (REQ
+// one-binding-per-user; an archived or deleted document binds nobody). The
+// documents come from the existing userID query, so call it before the
+// transaction's first write. contactID "" means a contact being created.
+func userBoundElsewhere(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, module *dbo4contactus.ContactusSpaceDbo, contactID, userID string) (bool, error) {
+	if refuseSecondBrief(module, contactID, userID) != nil {
+		return true, nil
+	}
+	ids, err := activeContactIDsByUserID(ctx, tx, spaceID, userID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(ids, func(id string) bool { return id != contactID }), nil
 }
 
 // briefBindsMember reports whether a Space brief binds a user with the member

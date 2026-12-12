@@ -144,6 +144,38 @@ func projectionViolations(s mState) map[int][]string {
 	return v
 }
 
+// multiplyBound lists the users more than one contact binds, through its
+// brief or its active document (REQ one-binding-per-user; an archived or
+// deleted document binds nobody).
+func multiplyBound(s mState) []string {
+	by := map[string]map[string]bool{}
+	bind := func(u *string, contactID string) {
+		if u == nil || *u == "" {
+			return
+		}
+		if by[*u] == nil {
+			by[*u] = map[string]bool{}
+		}
+		by[*u][contactID] = true
+	}
+	for id, b := range s.Briefs {
+		bind(b.UserID, id)
+	}
+	for id, d := range s.Docs {
+		if d.Status == "active" {
+			bind(d.UserID, id)
+		}
+	}
+	var users []string
+	for u, contacts := range by {
+		if len(contacts) > 1 {
+			users = append(users, u)
+		}
+	}
+	slices.Sort(users)
+	return users
+}
+
 // violation is one property failure after one op.
 type violation struct {
 	property string
@@ -165,6 +197,12 @@ func checkProperties(w *membershipWorld, pre mState, preSnap map[string]string, 
 				continue // carried over from an earlier op
 			}
 			out = append(out, violation{fmt.Sprintf("projections-consistent/%d", item), s})
+		}
+	}
+	boundBefore := multiplyBound(pre)
+	for _, u := range multiplyBound(post) {
+		if !slices.Contains(boundBefore, u) {
+			out = append(out, violation{"one-binding-per-user", u + " is bound by more than one contact"})
 		}
 	}
 	if g.class == classOK && (op.Op != "ensureMember" || !op.Owner) && !ambiguous {
@@ -215,7 +253,7 @@ func TestMembershipProperty(t *testing.T) {
 				ops = append(ops, op)
 				steps++
 				ambiguous := ambiguousLookup(pre, op) != ""
-				for _, p := range []string{"never-empty-space", "projections-consistent", "no-self-elevation", "refused-op-writes-nothing"} {
+				for _, p := range []string{"never-empty-space", "projections-consistent", "one-binding-per-user", "no-self-elevation", "refused-op-writes-nothing"} {
 					if p == "no-self-elevation" && ambiguous {
 						skipped[p]++
 						continue
