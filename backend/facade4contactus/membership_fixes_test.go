@@ -558,6 +558,14 @@ func TestMembershipFix_R1_RestoreAfterRebinding(t *testing.T) {
 			requireConsistent(t, s)
 		})
 	}
+	t.Run("two restored contacts binding one user", func(t *testing.T) {
+		w := runFixOps(t, fx(),
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cK"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC", "cK"), classBadRequest))
+		requireConsistent(t, w.project())
+	})
 	t.Run("a contact edit does not re-create it either", func(t *testing.T) {
 		w := runFixOps(t, fx(),
 			expect(mop("B", "setStatus").status("archived", "cC"), classOK),

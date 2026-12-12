@@ -407,6 +407,21 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("B", "setStatus").status("active", "cC"), classBadRequest),
 			expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK),
 		}},
+		{ac: "finding:R1-binding-competition", name: "restoring two contacts that bind one user in one call", fixture: fx(), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cK"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC", "cK"), classBadRequest),
+			expect(mop("B", "setStatus").status("active", "cK"), classOK),
+		}},
+		// A contact edit that would re-create a brief binding a user another
+		// brief binds is refused (setRoles/editContact check 8b).
+		{ac: "finding:R1-binding-competition", name: "an edit re-creating a second brief for one user", fixture: fxWith(func(s *mState) {
+			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "editContact").on("cDupC"), classBadRequest),
+			expect(setRolesOp("B", "cDupC", []string{"adult"}, nil), classBadRequest),
+		}},
 		// Review r1, major 2: the SSO re-sign-in of a bound member stays
 		// idempotent despite a stale duplicate document; an archived stale
 		// document binds nobody; every competing brief is checked.

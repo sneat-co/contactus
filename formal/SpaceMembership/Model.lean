@@ -693,6 +693,11 @@ def setStatus (p : Policy) (s : State) (caller : UserID) (cs : List ContactID) (
           require (briefFree s c) .badRequest s!"{op}.3b"
             "the re-created brief would bind a user another brief binds"
         | none => pure ()
+    -- 3b, within the call: two re-created briefs may not bind one user.
+    let restoredUsers := (listed.filter (fun c => (s.brief? c).isNone)).filterMap
+      (fun c => (s.doc? c).bind (·.user))
+    require (restoredUsers.eraseDups.length == restoredUsers.length) .badRequest s!"{op}.3b"
+      "two re-created briefs would bind the same user"
     let s1 := k.foldl (fun acc c => match acc.doc? c with
       | some d => { acc with docs := put acc.docs c { d with status := .active } }
       | none => acc) s

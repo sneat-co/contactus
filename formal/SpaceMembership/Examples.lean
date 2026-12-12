@@ -427,6 +427,12 @@ def fxNoBriefC : State := { fixture with briefs := del fixture.briefs "cC" }
   let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
                                   ("B", .ensureMember "cK" (some "C") false "manager")]
   refusal today s "B" (.editContact "cC") == none
+-- Restoring two brief-less contacts that bind one user in one call is refused.
+#guard
+  let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
+                                  ("B", .ensureMember "cK" (some "C") false "manager"),
+                                  ("B", .setStatus ["cK"] "archived")]
+  consistent s && refusal today s "B" (.setStatus ["cC", "cK"] "active") == some (.badRequest, "setStatus.3b")
 -- Binding competition: an idempotent re-join ignores a stale duplicate; an
 -- archived stale document binds nobody; an active one competes.
 def fxDupDocC : State :=

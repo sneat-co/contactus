@@ -179,6 +179,13 @@ func applyContactsStatusChange(
 			if err = authorizeBriefRecreation(params, contact.Data.ContactBase); err != nil {
 				return err
 			}
+			// Two listed contacts may bind the same user; only one brief may
+			// (REQ one-binding-per-user).
+			if userID := contact.Data.UserID; userID != "" && slices.ContainsFunc(recreate, func(c dal4contactus.ContactEntry) bool {
+				return c.Data.UserID == userID
+			}) {
+				return fmt.Errorf("%w: two restored contacts would bind the same user", facade.ErrBadRequest)
+			}
 			recreate = append(recreate, contact)
 		}
 	}
