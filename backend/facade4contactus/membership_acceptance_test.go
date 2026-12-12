@@ -16,7 +16,6 @@ package facade4contactus
 // it).
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,14 +26,6 @@ import (
 type acStep struct {
 	op   mOp
 	want string // the class the AC names for this step ("" = setup step, any agreed class)
-
-	// A pinned divergence: the finding id and the complete expected state and
-	// class on each side, built from the step's pre-state.
-	divergence string
-	modelClass string
-	modelState func(pre mState) mState
-	goClass    string
-	goState    func(pre mState) mState
 }
 
 type acCase struct {
@@ -354,6 +345,78 @@ func membershipAcceptanceCases() []acCase {
 		}), steps: []acStep{
 			expect(mop("B", "deleteContact").on("cDup"), classOK),
 		}},
+		// Review r1 of PR #213, blocker: a role edit copies the document's
+		// whole role set onto the brief, so on a drifted contact the
+		// effective change to the brief takes check 4's rules (setRoles 7b).
+		{ac: "finding:R1-brief-role-delta", name: "the copy would add admin to C's own brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cC"] = mDoc{UserID: sp("C"), Roles: rolesOf("admin", "member"), Status: "active"}
+		}), steps: []acStep{
+			expect(setRolesOp("C", "cC", []string{"adult"}, nil), classForbidden),
+			expect(setRolesOp("E", "cC", []string{"adult"}, nil), classForbidden),
+			expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK),
+		}},
+		{ac: "finding:R1-brief-role-delta", name: "the copy would strip owner from A's brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cA"] = mDoc{UserID: sp("A"), Roles: rolesOf("member", "creator", "contributor"), Status: "active"}
+		}), steps: []acStep{
+			expect(setRolesOp("C", "cA", []string{"adult"}, nil), classForbidden),
+			expect(setRolesOp("A2", "cA", []string{"adult"}, nil), classOK),
+		}},
+		// Review r1, major 1: ending a stale duplicate whose brief binds C
+		// while C's record names cC revokes nobody and notifies no departure.
+		{ac: "finding:R1-ending-ownership", name: "a stale duplicate with a bound brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cDup"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+		}},
+		{ac: "finding:R1-ending-ownership", name: "C ends their own stale duplicate", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("C", "setStatus").status("archived", "cDup"), classOK),
+		}},
+		// The contact C's record names has lost its brief (legacy drift):
+		// ending it ends the access nothing else represents.
+		{ac: "finding:R1-ending-ownership", name: "a document-only binding named by the user record", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+		}), steps: []acStep{
+			expect(mop("D", "setStatus").status("archived", "cC"), classUnauthorized),
+			expect(mop("E", "setStatus").status("archived", "cC"), classOK),
+		}},
+		{ac: "finding:R1-ending-ownership", name: "a document-only binding named by the user record, by an ordinary member", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+		}), steps: []acStep{
+			expect(mop("A2", "archiveContact").on("cA2"), classOK),
+			expect(mop("C", "deleteContact").on("cC"), classOK),
+		}},
+		// Review r1, major 2: the SSO re-sign-in of a bound member stays
+		// idempotent despite a stale duplicate document; an archived stale
+		// document binds nobody; every competing brief is checked.
+		{ac: "finding:R1-binding-competition", name: "SSO re-sign-in with a stale duplicate document", fixture: fxWith(func(s *mState) {
+			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("C", "ensureMember").on("cC").withUser("C").by("self_join"), classOK),
+			expect(mop("C", "ensureMember").on("cC").withUser("C").by("self_join"), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "an archived stale document binds nobody", fixture: fxWith(func(s *mState) {
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf(), Status: "archived"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "an active stale document competes", fixture: fxWith(func(s *mState) {
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf(), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classBadRequest),
+		}},
+		{ac: "finding:R1-binding-competition", name: "a second brief binding the user competes", fixture: fxWith(func(s *mState) {
+			s.Briefs["cK"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Briefs["cX"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Docs["cX"] = mDoc{Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classBadRequest),
+			expect(mop("B", "ensureMember").on("cX").withUser("D").by("manager"), classBadRequest),
+		}},
 		// deleteContact with a missing descendant document: refused up front
 		// (Other), before the membership gate.
 		{ac: "finding:D-delete-missing-doc", name: "a cascade child without a document", fixture: fxWith(func(s *mState) {
@@ -364,18 +427,6 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("B", "deleteContact").on("cNone"), classOther),
 		}},
 	}
-}
-
-// isRuleID reports whether id is one of the listed divergences the random
-// runs have a rule for. A pin of an unlisted finding must stay unexplained by
-// every rule.
-func isRuleID(id string) bool {
-	for _, r := range membershipDivergences {
-		if r.id == id {
-			return true
-		}
-	}
-	return false
 }
 
 // acNotices pins the notices the departure AC names, on top of the model
@@ -404,7 +455,7 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	askOracle(t, oracle, all)
 
 	failed := false
-	agreed, pinned := 0, map[string]int{}
+	agreed := 0
 	var failures []string
 	acs := map[string]bool{}
 	for i, c := range cases {
@@ -427,49 +478,17 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 						fail("AC notices: %s", strings.Join(d, "; "))
 					}
 				}
-				if s.divergence == "" {
-					v := compareStep(r)
-					if !v.agree {
-						why := "unexplained"
-						if v.divergence != "" {
-							why = "matches rule " + v.divergence + ", but this AC step is not pinned as a divergence"
-						}
-						fail("Go and the model disagree (%s):\n  model: %s %s %s\n  go:    %s %s\n  %s", why,
-							r.answer.class(), r.answer.Check, r.answer.Reason, r.goStep.class, r.goStep.err, strings.Join(v.diffs, "\n  "))
-						continue
-					}
-					if s.want != "" && r.answer.class() != s.want {
-						fail("both answered %s (%s), the AC names %s", r.answer.class(), r.answer.Check, s.want)
-						continue
-					}
-					agreed++
+				v := compareStep(r)
+				if !v.agree {
+					fail("Go and the model disagree:\n  model: %s %s %s\n  go:    %s %s\n  %s",
+						r.answer.class(), r.answer.Check, r.answer.Reason, r.goStep.class, r.goStep.err, strings.Join(v.diffs, "\n  "))
 					continue
 				}
-				// A pinned divergence: both sides exactly as written.
-				if r.answer.class() != s.modelClass {
-					fail("model class %s (%s %s), pinned %s", r.answer.class(), r.answer.Check, r.answer.Reason, s.modelClass)
+				if s.want != "" && r.answer.class() != s.want {
+					fail("both answered %s (%s), the AC names %s", r.answer.class(), r.answer.Check, s.want)
+					continue
 				}
-				if s.want != "" && s.modelClass != s.want {
-					fail("pinned model class %s is not the AC's %s", s.modelClass, s.want)
-				}
-				if d := diffStates(s.modelState(r.pre), *r.answer.State); len(d) > 0 {
-					fail("model state differs from the pin: %s", strings.Join(d, "; "))
-				}
-				if r.goStep.class != s.goClass {
-					fail("go class %s (%s), pinned %s", r.goStep.class, r.goStep.err, s.goClass)
-				}
-				if d := diffStates(s.goState(r.pre), r.post); len(d) > 0 {
-					fail("go state differs from the pin: %s", strings.Join(d, "; "))
-				}
-				v := compareStep(r)
-				if v.agree {
-					fail("STALE PIN: %s no longer diverges; Go now agrees with the model", s.divergence)
-				} else if v.divergence != s.divergence && (v.divergence != "" || isRuleID(s.divergence)) {
-					fail("pinned as %s, but the random-run rules explain it as %q", s.divergence, v.divergence)
-				}
-				if !t.Failed() {
-					pinned[s.divergence]++
-				}
+				agreed++
 			}
 			if t.Failed() {
 				failed = true
@@ -487,9 +506,8 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	}
 	slices.Sort(findingCases)
 	slices.Sort(acList)
-	b, _ := json.Marshal(pinned)
-	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree, pinned divergences %s",
-		len(cases), len(acList), findingCases, len(all), agreed, b)
+	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree",
+		len(cases), len(acList), findingCases, len(all), agreed)
 	return map[string]any{
 		"cases":              len(cases),
 		"acceptanceCriteria": acList,
@@ -497,7 +515,6 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 		"findingCases":       findingCases,
 		"steps":              len(all),
 		"agree":              agreed,
-		"pinnedDivergences":  pinned,
 		"failures":           failures,
 		"failed":             failed,
 	}

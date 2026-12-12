@@ -230,6 +230,12 @@ def boundOnlyTo (s : State) (c : ContactID) (u : UserID) : Bool :=
 /-- Bound to the caller: its document or its brief binds the caller. -/
 def boundTo (s : State) (c : ContactID) (u : UserID) : Bool := (boundUsers s c).contains u
 
+/-- A binding that competes with a new one: the contact's brief binds `u`, or
+its `active` document does. -/
+def bindsActively (s : State) (c : ContactID) (u : UserID) : Bool :=
+  ((s.brief? c).any (·.user == some u)) ||
+    ((s.doc? c).any (fun d => d.status == .active && d.user == some u))
+
 /-- A contact's rank: the highest of its document's and brief's roles (finding M6). -/
 def contactRank (s : State) (c : ContactID) : Nat :=
   rankOf ((((s.doc? c).map (·.roles)).getD []) ++ (((s.brief? c).map (·.roles)).getD []))
@@ -267,20 +273,28 @@ def holderUsers (s : State) (c : ContactID) : List UserID :=
 
 def isHolder (s : State) (c : ContactID) : Bool := !(holderUsers s c).isEmpty
 
-/-- The user whose access ends when the contact's brief is removed by an ending
-(`setStatus` archived/deleted, `deleteContact`): the user the brief binds, when
-the brief has `member` or that user is a Space user. The second keeps REQ
-`projections-consistent` item 3 after a contact lost `member` (finding M3). A
-user bound only by the document holds no access through this contact and keeps
-it (finding M5, resolved). -/
-def revokedBy (s : State) (c : ContactID) : Option UserID :=
-  match s.brief? c with
-  | some b => b.user.filter (fun u => b.roles.contains "member" || s.isSpaceUser u)
-  | none => none
+/-- A brief of a contact outside `k` binds `u`. -/
+def boundOutside (s : State) (k : List ContactID) (u : UserID) : Bool :=
+  s.briefs.any (fun e => !k.contains e.1 && e.2.user == some u)
+
+/-- The users whose access ends when contact `c` ends with the rest of the
+cascade `k` (`setStatus` archived/deleted, `deleteContact`; Feature vocabulary
+"ends access"): a Space user `c`'s brief binds, or `c`'s document binds while the
+user's record names `c`, when no brief outside `k` binds them. A user a
+surviving brief still binds keeps their access (a stale duplicate revokes
+nobody, finding M5); a user whose record names `c` and whose brief is already
+missing loses the access nothing else represents (finding M3; review r1 of
+PR #213). -/
+def revokedIn (s : State) (k : List ContactID) (c : ContactID) : List UserID :=
+  let viaBrief := ((s.brief? c).bind (·.user)).toList
+  let viaDoc := ((s.doc? c).bind (·.user)).toList.filter
+    (fun u => (s.entry? u).any (·.contactID == c))
+  (dedup (viaBrief ++ viaDoc)).filter (fun u => s.isSpaceUser u && !boundOutside s k u)
 
 /-- An ending of the contact ends a membership or access: it is a membership
-holder, or its brief binds a user whose access ends (finding M3). -/
-def endsAccess (s : State) (c : ContactID) : Bool := isHolder s c || (revokedBy s c).isSome
+holder, or it revokes someone (finding M3). -/
+def endsAccess (s : State) (k : List ContactID) (c : ContactID) : Bool :=
+  isHolder s c || !(revokedIn s k c).isEmpty
 
 /-- End `u`'s access (REQ `remove-member-effects`, the user-side part). -/
 def revokeUser (s : State) (u : UserID) : State :=
@@ -434,9 +448,16 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
       | throw { cls := .badRequest, check := s!"{op}.7", reason := "user record does not exist" }
     require ((doc.user.isNone || doc.user == some u) && (brief.user.isNone || brief.user == some u))
       .badRequest s!"{op}.7" "the contact is bound to another user"
-    let others := (dedup (s.docs.map (·.1) ++ s.briefs.map (·.1))).filter (· != c)
-    require (others.all (fun c' => !boundTo s c' u))
-      .badRequest s!"{op}.7" "another contact is bound to the user"
+    -- A competing binding is another contact's brief, or another contact's
+    -- `active` document (an archived or deleted stale document binds nobody;
+    -- REQ one-binding-per-user). Checked only when the call would establish a
+    -- binding: re-joining a contact whose document and brief already bind `u`
+    -- establishes none and stays idempotent (the SSO re-sign-in; review r1 of
+    -- PR #213).
+    if !(doc.user == some u && brief.user == some u) then
+      let others := (dedup (s.docs.map (·.1) ++ s.briefs.map (·.1))).filter (· != c)
+      require (others.all (fun c' => !bindsActively s c' u))
+        .badRequest s!"{op}.7" "another contact is bound to the user"
     require ((s.entry? u).all (fun e => e.contactID == c))
       .badRequest s!"{op}.7" "the user's record names another contact for the Space"
     let oldRoles := ((s.entry? u).map (·.roles)).getD []
@@ -518,6 +539,17 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
     | some b =>
       require ((newRoles.filter s.isServerAssigned) == (norm b.roles).filter s.isServerAssigned)
         .forbidden s!"{op}.7" "the edit would change the brief's server-assigned roles"
+      -- 7b (REQ authority-roles-need-a-grantor): the brief gets the document's
+      -- whole role set, so on a drifted contact the effective change to the
+      -- brief can differ from the request; it takes check 4's rules.
+      let bAdd := newRoles.filter (fun r => !(norm b.roles).contains r)
+      let bRemove := (norm b.roles).filter (fun r => !newRoles.contains r)
+      let effAuth := (union bAdd bRemove).filter isAuthorityRole
+      if !effAuth.isEmpty then
+        require (!(bAdd.any isAuthorityRole && boundTo s c caller)) .forbidden s!"{op}.7b"
+          "the edit would add an elevated space member role to the caller's own brief"
+        require (isGrantor s caller && rankOk p s caller effAuth (contactRank s c)) .forbidden s!"{op}.7b"
+          "the edit would change an authority-conferring role on the brief; that needs a caller with a grantor role"
     | none =>
       if doc.status == .active then check8 p s caller op c newRoles
   -- departures (a role edit can only end a membership through check 6a)
@@ -584,18 +616,17 @@ def archiveContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : 
 /-- `setStatus` checks 4-5 (and `deleteContact` check 3): gate every cascade
 contact whose ending ends a membership or access (`endsAccess`, finding M3), then
 apply `endingByStatusOrDelete`. Returns the users whose access ends (empty
-unless `revokeAccess` and such a contact exists): the users the removed briefs
-bind (`revokedBy`). -/
+unless `revokeAccess` and such a contact exists): `revokedIn`. -/
 def endingChecks (p : Policy) (s : State) (caller : UserID) (k : List ContactID)
     (gateCheck endCheck : String) : Except Refusal (List UserID) := do
-  let holders := k.filter (endsAccess s)
+  let holders := k.filter (endsAccess s k)
   require (holders.all (endingGate p s caller)) .forbidden gateCheck
     "only the contact's own user or a membership manager may end its membership"
   if holders.isEmpty then return []
   match p.endingByStatusOrDelete with
   | .refuse => throw { cls := .badRequest, check := endCheck,
                        reason := "ending a membership holder's contact is refused; use removeMember" }
-  | .revokeAccess => pure (dedup (holders.foldl (fun acc c => acc ++ (revokedBy s c).toList) []))
+  | .revokeAccess => pure (dedup (holders.foldl (fun acc c => acc ++ revokedIn s k c) []))
 
 /-- `removeMember` checks 2-3 for the holders' users together. -/
 def revokeChecks (p : Policy) (pre post : State) (users : List UserID) (check : String) : Except Refusal Unit := do

@@ -72,12 +72,14 @@ func deleteContactTxWorker(
 	}
 	changedContacts := make([]deletedContactChange, 0, len(cascade))
 	contactKeysToDelete := make([]*record.Key, 0, len(cascade))
-	ending := newMembershipEnding(params)
+	ending := newMembershipEnding(params, cascade, briefsBefore)
+	if err = ending.prepare(ctx, tx); err != nil {
+		return err
+	}
 	// Every gate runs before any brief is removed: the caller's own authority
 	// is read from the briefs.
 	for _, candidate := range cascade {
-		briefBefore := briefsBefore[candidate.ID]
-		ends, err := ending.gate(candidate, briefBefore)
+		ends, err := ending.gate(candidate)
 		if err != nil {
 			return err
 		}
@@ -118,12 +120,8 @@ func deleteContactTxWorker(
 	if len(changedContacts) == 0 {
 		return nil
 	}
-	// Evidence for the member-removal hook, and the records whose access
-	// ends, read before the first write.
-	userContacts, err := ending.readUsers(ctx, tx)
-	if err != nil {
-		return err
-	}
+	// Evidence for the member-removal hook, from the records prepare read.
+	userContacts := ending.readUsers()
 	epochs := new(briefs4contactus.ContactBase)
 	epochs.RotateAuthorityGenerations()
 	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted), update.ByFieldName("membershipGeneration", epochs.MembershipGeneration), update.ByFieldName("bindingGeneration", epochs.BindingGeneration)}

@@ -368,7 +368,7 @@ membership holders. Once a contact had lost `member` (archiveContact), any Space
 user could delete it: its brief went, its user kept access, and REQ
 `projections-consistent` item 3 failed; it also bypassed the last-owner rule.
 The Feature now gates and revokes for a contact whose brief binds a Space user
-too (`endsAccess`, `revokedBy`). -/
+too (`endsAccess`, `revokedIn`). -/
 
 #guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.deleteContact "cA") ==
   some (.forbidden, "deleteContact.3a")
@@ -391,6 +391,36 @@ def fxDuplicateDoc : State :=
   allowed today fxDuplicateDoc "B" (.deleteContact "cDup") && s.isSpaceUser "C" && consistent s
 #guard refusal today fxDuplicateDoc "E" (.deleteContact "cDup") == none
 #guard refusal today fxDuplicateDoc "A2" (.setStatus ["cDup"] "deleted") == none
+
+/-! Review r1 of PR #213 -/
+
+-- setRoles 7b: the brief gets the document's whole role set; on a drifted
+-- contact the effective change to the brief takes check 4's rules.
+def fxDocAdminC : State :=
+  { fixture with docs := put fixture.docs "cC" { user := some "C", roles := ["admin", "member"] } }
+#guard refusal today fxDocAdminC "C" (.setRoles "cC" ["adult"] []) == some (.forbidden, "setRoles.7b")
+#guard refusal today fxDocAdminC "E" (.setRoles "cC" ["adult"] []) == some (.forbidden, "setRoles.7b")
+#guard briefRoles (exec today fxDocAdminC "B" (.setRoles "cC" ["adult"] [])) "cC" == ["admin", "adult", "member"]
+-- Ending ownership: a stale duplicate whose brief binds C, while C's record
+-- names cC, revokes nobody; a document-only binding the record names does.
+def fxDupBoundC : State :=
+  { fixture with docs := fixture.docs ++ [("cDup", { user := some "C", roles := ["member"] })]
+                 briefs := fixture.briefs ++ [("cDup", { user := some "C", roles := ["member"] })] }
+#guard
+  let s := exec today fxDupBoundC "B" (.deleteContact "cDup")
+  s.isSpaceUser "C" && s.notices.isEmpty && consistent s
+#guard !(exec today fxDupBoundC "B" (.setStatus ["cC", "cDup"] "archived")).isSpaceUser "C"
+def fxNoBriefC : State := { fixture with briefs := del fixture.briefs "cC" }
+#guard !(exec today fxNoBriefC "E" (.setStatus ["cC"] "archived")).isSpaceUser "C"
+-- Binding competition: an idempotent re-join ignores a stale duplicate; an
+-- archived stale document binds nobody; an active one competes.
+def fxDupDocC : State :=
+  { fixture with docs := fixture.docs ++ [("cDupC", { user := some "C", roles := ["member"] })] }
+#guard allowed today fxDupDocC "C" (.ensureMember "cC" (some "C") false "self_join")
+def fxOldDocD (st : Status) : State :=
+  { fixture with docs := fixture.docs ++ [("cOldD", { user := some "D", status := st })] }
+#guard allowed today (fxOldDocD .archived) "B" (.ensureMember "cK" (some "D") false "manager")
+#guard refusal today (fxOldDocD .active) "B" (.ensureMember "cK" (some "D") false "manager") == some (.badRequest, "ensureMember.7")
 
 -- M5: revokeAccess ends access only; the archived document keeps `member`.
 #guard docRoles (exec revokeEnding fixture "B" (.setStatus ["cC"] "archived")) "cC" == ["member"]

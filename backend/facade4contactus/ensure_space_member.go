@@ -156,21 +156,28 @@ func ensureSpaceMemberTx(
 	if contactBrief.UserID != "" && contactBrief.UserID != request.UserID {
 		return fmt.Errorf("%w: contact brief is already bound to another user", facade.ErrBadRequest)
 	}
-	if existingContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(request.UserID); existingContactID != "" &&
-		existingContactID != request.ContactID {
-		return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
-	}
-	// A contact document can bind the user with no brief doing so -- remove
-	// member leaves the removed user's document bound -- so the briefs alone
-	// do not show every binding (finding F10). A user is bound by at most one
-	// contact (REQ one-binding-per-user).
-	boundDocIDs, err := contactIDsByUserID(ctx, tx, request.SpaceID, request.UserID)
-	if err != nil {
-		return err
-	}
-	for _, id := range boundDocIDs {
-		if id != request.ContactID {
-			return fmt.Errorf("%w: user is already bound to another contact", facade.ErrBadRequest)
+	// A user is bound by at most one contact (REQ one-binding-per-user). A
+	// competing binding is another contact's brief or another contact's
+	// active document: remove member leaves the removed user's document
+	// bound, so the briefs alone do not show every binding (finding F10),
+	// while an archived or deleted stale document binds nobody. Every
+	// competing binding is checked, and only when this call would establish
+	// a binding: re-joining a contact whose document and brief already bind
+	// the user establishes none, so the SSO re-sign-in stays idempotent.
+	if params.Contact.Data.UserID != request.UserID || contactBrief.UserID != request.UserID {
+		for id, brief := range params.SpaceModuleEntry.Data.Contacts {
+			if id != request.ContactID && brief != nil && brief.UserID == request.UserID {
+				return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
+			}
+		}
+		boundDocIDs, err := activeContactIDsByUserID(ctx, tx, request.SpaceID, request.UserID)
+		if err != nil {
+			return err
+		}
+		for _, id := range boundDocIDs {
+			if id != request.ContactID {
+				return fmt.Errorf("%w: user is already bound to another contact", facade.ErrBadRequest)
+			}
 		}
 	}
 

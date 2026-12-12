@@ -203,6 +203,16 @@ func updateContactTxWorker(
 				if err = facade4invitus.CheckPreservedServerRoles(params.Space.ID, contactBrief.Roles, contact.Data.Roles); err != nil {
 					return err
 				}
+				// The brief gets the document's whole role set, not only the
+				// requested change: on a drifted contact that copy can add or
+				// strip an authority-conferring role the request never named.
+				// The brief's roles are what every role gate reads as
+				// authority, so the effective change to the brief takes the
+				// same gate as a requested one (REQ
+				// authority-roles-need-a-grantor, setRoles check 7b).
+				if err = authorizeBriefRoleChange(params, contactBrief.Roles, contact.Data.Roles); err != nil {
+					return err
+				}
 				contactBrief.Roles = contact.Data.Roles
 				updateContactBriefField("roles", contact.Data.Roles)
 			}

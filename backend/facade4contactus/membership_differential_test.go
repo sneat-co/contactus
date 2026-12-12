@@ -11,13 +11,12 @@ package facade4contactus
 // fixture), and the two answers are compared in full: the error class (Go has
 // no check numbers) and the whole projected state, including this step's
 // departure notices. Asking from Go's pre-state lets a sequence continue past
-// a known divergence and makes every mismatch a one-step repro (state, op).
+// a mismatch and makes every mismatch a one-step repro (state, op).
 //
-// A mismatch is tolerated only when one of the rules in membershipDivergences
-// fires: each rule is a known finding (formal/PILOT.md) with a trigger and an
-// exact computation of what Go does instead. Anything else fails as
-// unexplained. Hand-written acceptance cases pin the complete state on both
-// sides, and fail if a pinned divergence stops diverging.
+// Every mismatch fails. (Until PR #213 fixed them, known findings were
+// tolerated by exact divergence rules and pinned acceptance steps; with none
+// open, that machinery was removed. A newly found divergence is fixed, or
+// reintroduces it with formal/PILOT.md's record.)
 //
 // Run (from backend/):
 //
@@ -53,17 +52,14 @@ type stepRecord struct {
 	goStep goStep
 	post   mState // Go's projected post-state with this step's notices
 
-	main         int // index of the main oracle scenario
-	shadow       int // index of the rule's shadow scenario, -1 if none
-	answer       mResult
-	shadowAnswer *mResult
+	main   int // index of the oracle scenario
+	answer mResult
 }
 
 // verdict is the comparison of one step.
 type verdict struct {
-	agree      bool
-	divergence string   // finding id of the rule that explained a mismatch
-	diffs      []string // why Go and the model disagree (empty when agree)
+	agree bool
+	diffs []string // why Go and the model disagree (empty when agree)
 }
 
 func compareStep(r *stepRecord) verdict {
@@ -79,41 +75,8 @@ func compareStep(r *stepRecord) verdict {
 	if len(diffs) == 0 {
 		return verdict{agree: true}
 	}
-	for _, rule := range membershipDivergences {
-		if !rule.applies(r) {
-			continue
-		}
-		wantClass, wantState, ok := rule.expectGo(r)
-		if !ok {
-			continue
-		}
-		if wantClass == r.goStep.class && len(diffStates(wantState, r.post)) == 0 {
-			return verdict{divergence: rule.id, diffs: diffs}
-		}
-	}
 	return verdict{diffs: diffs}
 }
-
-// ---------------------------------------------------------------------------
-// Open divergences, as exact rules.
-
-// divergenceRule explains one kind of mismatch. applies is the trigger, over
-// the step and the model's answer; expectGo computes Go's exact class and
-// post-state (ok=false when the rule cannot compute it for this step). A
-// mismatch is explained only when Go equals that computation in full.
-type divergenceRule struct {
-	id       string
-	applies  func(r *stepRecord) bool
-	shadow   func(r *stepRecord) *mScenario // an extra oracle question the rule needs, or nil
-	expectGo func(r *stepRecord) (class string, state mState, ok bool)
-}
-
-// membershipDivergences lists the open divergences. It is empty: every
-// finding the pilot listed (F3, F4, F9, F10, F11, F13, F13-order, F14) is
-// fixed, and Go must agree with the model on every compared step. A newly
-// listed finding gets a rule here, with an exact computation of what Go does
-// instead, until it is fixed.
-var membershipDivergences = []divergenceRule{}
 
 // cascadeOf is the listed contacts and their descendants (children,
 // transitively), as both the Feature and Go compute it.
@@ -146,7 +109,7 @@ func runSequence(t testing.TB, fixture mState, ops []mOp) (steps []*stepRecord) 
 	for _, op := range ops {
 		pre := w.project()
 		g := w.runOp(op)
-		steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
+		steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices)})
 	}
 	return steps
 }
@@ -158,27 +121,10 @@ func askOracle(t *testing.T, oracle string, steps []*stepRecord) {
 	for _, r := range steps {
 		r.main = len(scenarios)
 		scenarios = append(scenarios, stepScenario(r.pre, r.op))
-		r.shadow = -1
-		for _, rule := range membershipDivergences {
-			if rule.shadow == nil {
-				continue
-			}
-			if sc := rule.shadow(r); sc != nil {
-				if r.shadow >= 0 {
-					t.Fatalf("harness: two rules want a shadow scenario for %s", r.op)
-				}
-				r.shadow = len(scenarios)
-				scenarios = append(scenarios, *sc)
-			}
-		}
 	}
 	answers := runOracle(t, oracle, scenarios)
 	for _, r := range steps {
 		r.answer = answers[r.main].Results[0]
-		if r.shadow >= 0 {
-			a := answers[r.shadow].Results[0]
-			r.shadowAnswer = &a
-		}
 	}
 }
 
@@ -320,7 +266,7 @@ func recordMembershipEvidence(t *testing.T, suite string, outcome map[string]any
 				"feature":    "spec/features/space-membership",
 			},
 			"policy":       "Policy.today only (production has no policy switches); endingByStatusOrDelete = revokeAccess, the model's default (finding M2)",
-			"establishes":  "agreement with the model, or a listed divergence computed exactly, on the steps tried",
+			"establishes":  "agreement with the model on the steps tried",
 			"doesNotProve": "correctness of the Go code on all inputs",
 			"suites":       map[string]any{},
 		}
@@ -423,7 +369,7 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 				steps = append(steps, nil)
 				break
 			}
-			steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
+			steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices)})
 			all = append(all, steps[len(steps)-1])
 		}
 		w.close()
@@ -431,7 +377,6 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 	}
 	askOracle(t, oracle, all)
 
-	divergences := map[string]int{}
 	var unexplained []map[string]any
 	agreed := 0
 	for _, run := range runs {
@@ -443,8 +388,6 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			switch {
 			case v.agree:
 				agreed++
-			case v.divergence != "":
-				divergences[v.divergence]++
 			default:
 				repro := shrinkMismatch(t, oracle, run.fixture, run.ops[:i+1])
 				pre, _ := json.Marshal(r.pre)
@@ -463,25 +406,17 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			}
 		}
 	}
-	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v, %d unexplained; sequences ended at a step not compared %v",
-		len(runs), len(all), agreed, sumCounts(divergences), divergences, len(unexplained), excluded)
+	t.Logf("random: %d sequences, %d compared steps: %d agree, %d mismatches; sequences ended at a step not compared %v",
+		len(runs), len(all), agreed, len(unexplained), excluded)
 	return map[string]any{
 		"sequences":             len(runs),
 		"steps":                 len(all),
 		"agree":                 agreed,
-		"expectedDivergences":   divergences,
 		"unexplainedMismatches": unexplained,
 		"excludedSteps":         excluded,
 		"exclusionRule":         "a step is run but not compared when its outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); the sequence ends after it",
 		"failed":                len(unexplained) > 0,
 	}
-}
-
-func sumCounts(m map[string]int) (n int) {
-	for _, v := range m {
-		n += v
-	}
-	return n
 }
 
 // shrinkMismatch returns the shortest op prefix (from the fixture) that still
@@ -496,7 +431,7 @@ func shrinkMismatch(t *testing.T, oracle string, fixture mState, ops []mOp) stri
 		}
 		askOracle(t, oracle, steps[len(steps)-1:])
 		v := compareStep(steps[len(steps)-1])
-		return !v.agree && v.divergence == ""
+		return !v.agree
 	}
 	cur := slices.Clone(ops)
 	for i := 0; i < len(cur)-1; {

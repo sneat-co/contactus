@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -77,27 +78,30 @@ func collectContactsForStatusChange(
 	ctx context.Context, tx dal.ReadwriteTransaction, spaceID coretypes.SpaceID, contactIDs []string,
 ) (topContacts []dal4contactus.ContactEntry, cascade []dal4contactus.ContactEntry, err error) {
 	topContacts = make([]dal4contactus.ContactEntry, 0, len(contactIDs))
-	seen := make(map[string]bool, len(contactIDs))
+	records := make([]record.Record, 0, len(contactIDs))
 	for _, contactID := range contactIDs {
+		if slices.ContainsFunc(topContacts, func(c dal4contactus.ContactEntry) bool { return c.ID == contactID }) {
+			continue
+		}
 		contact := dal4contactus.NewContactEntry(spaceID, contactID)
-		if err = tx.Get(ctx, contact.Record); err != nil {
-			return nil, nil, fmt.Errorf("failed to get contact record id=[%s]: %w", contactID, err)
-		}
 		topContacts = append(topContacts, contact)
-
-		var relatedContacts []dal4contactus.ContactEntry
-		relatedContacts, err = GetRelatedContacts(ctx, tx, spaceID, "child", 0, -1, []dal4contactus.ContactEntry{contact})
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to get descendant contacts for contact id=[%s]: %w", contactID, err)
-		}
-
-		for _, c := range append(relatedContacts, contact) {
-			if !seen[c.ID] {
-				seen[c.ID] = true
-				cascade = append(cascade, c)
-			}
+		records = append(records, contact.Record)
+	}
+	if err = tx.GetMulti(ctx, records); err != nil {
+		return nil, nil, fmt.Errorf("failed to get contact records: %w", err)
+	}
+	for _, contact := range topContacts {
+		if !contact.Record.Exists() {
+			return nil, nil, fmt.Errorf("failed to get contact record id=[%s]: %w", contact.ID, record.ErrRecordNotFound)
 		}
 	}
+	// One traversal from all the listed contacts, with one visited set, so a
+	// descendant shared by several of them is read once.
+	var descendants []dal4contactus.ContactEntry
+	if descendants, err = GetRelatedContacts(ctx, tx, spaceID, RelatedAsChild, 0, -1, topContacts); err != nil {
+		return nil, nil, fmt.Errorf("failed to get descendant contacts: %w", err)
+	}
+	cascade = append(slices.Clone(topContacts), descendants...)
 	return topContacts, cascade, nil
 }
 
@@ -122,7 +126,16 @@ func applyContactsStatusChange(
 	// The briefs as they were before this change: the brief-sync below removes
 	// some, and a removed member brief is a departure the hook must see.
 	briefsBefore := maps.Clone(params.SpaceModuleEntry.Data.Contacts)
-	ending := newMembershipEnding(params)
+	ending := newMembershipEnding(params, cascade, briefsBefore)
+	if status != dbmodels.StatusActive {
+		if err = ending.prepare(ctx, tx); err != nil {
+			return err
+		}
+	}
+	// Every authorization check runs before any proposed write is validated
+	// or queued, so the answer does not depend on cascade order or on the
+	// stored data of a later contact.
+	changing := make([]dal4contactus.ContactEntry, 0, len(cascade))
 	for _, contactToUpdate := range cascade {
 		// A status repair cannot re-enable a reserved role, including when
 		// the directory projection disappeared during an earlier archive.
@@ -131,40 +144,27 @@ func applyContactsStatusChange(
 				return err
 			}
 		}
-		briefBefore := briefsBefore[contactToUpdate.ID]
 		// Archiving or deleting gates every contact whose ending ends a
 		// user's access, and the brief-sync below removes its brief even when
 		// the document already has the status.
 		var endsAccess bool
 		if status != dbmodels.StatusActive {
-			if endsAccess, err = ending.gate(contactToUpdate, briefBefore); err != nil {
+			if endsAccess, err = ending.gate(contactToUpdate); err != nil {
 				return err
 			}
 		}
 		if contactToUpdate.Data.Status != status || endsAccess {
-			changedContacts = append(changedContacts, statusChangedContact{
-				contact: contactToUpdate,
-				before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
-			})
-			contactToUpdate.Data.Status = status
-			contactKeys = append(contactKeys, contactToUpdate.Key)
-			if err = contactToUpdate.Data.Validate(); err != nil {
-				return err
-			}
+			changing = append(changing, contactToUpdate)
 		}
 	}
 	if err = ending.refuseEmptyingSpace(); err != nil {
 		return err
 	}
-	// Keep the space contacts brief in sync with the new status. AddSpaceModuleUpdates
-	// records each update and marks the module record as changed so that
-	// applySpaceModuleUpdates persists it (insert/update/delete-field) after the worker.
-	switch status {
-	case dbmodels.StatusArchived, dbmodels.StatusDeleted:
-		for _, contactToUpdate := range cascade {
-			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactToUpdate.ID))
-		}
-	case dbmodels.StatusActive:
+	// The listed contacts whose brief is re-created; each re-created brief
+	// carries the document's roles and binding, so it takes the gates of
+	// writing them (finding F3).
+	var recreate []dal4contactus.ContactEntry
+	if status == dbmodels.StatusActive {
 		for _, contact := range topContacts {
 			// Only (re)add a brief entry that is not already there -- typically
 			// one a prior Archived/Deleted transition removed via RemoveContact.
@@ -176,22 +176,40 @@ func applyContactsStatusChange(
 			if params.SpaceModuleEntry.Data.HasContact(contact.ID) {
 				continue
 			}
-			// The re-created brief carries the document's roles and binding,
-			// so it takes the gates of writing them (finding F3).
 			if err = authorizeBriefRecreation(params, contact.Data.ContactBase); err != nil {
 				return err
 			}
+			recreate = append(recreate, contact)
+		}
+	}
+
+	for _, contactToUpdate := range changing {
+		changedContacts = append(changedContacts, statusChangedContact{
+			contact: contactToUpdate,
+			before:  dal4contactus.NewContactAuthorityState(contactToUpdate.Data.ContactBase),
+		})
+		contactToUpdate.Data.Status = status
+		contactKeys = append(contactKeys, contactToUpdate.Key)
+		if err = contactToUpdate.Data.Validate(); err != nil {
+			return err
+		}
+	}
+	// Keep the space contacts brief in sync with the new status. AddSpaceModuleUpdates
+	// records each update and marks the module record as changed so that
+	// applySpaceModuleUpdates persists it (insert/update/delete-field) after the worker.
+	if status == dbmodels.StatusActive {
+		for _, contact := range recreate {
 			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.AddContact(contact.ID, &contact.Data.ContactBrief))
+		}
+	} else {
+		for _, contactToUpdate := range cascade {
+			params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactToUpdate.ID))
 		}
 	}
 
 	if len(contactKeys) > 0 {
-		// Evidence for the member-removal hook, read before the first write.
-		// The records of the users whose access ends are read here too.
-		var userContacts dal4contactus.UserSpaceContacts
-		if userContacts, err = ending.readUsers(ctx, tx); err != nil {
-			return err
-		}
+		// Evidence for the member-removal hook, from the records prepare read.
+		userContacts := ending.readUsers()
 		epochs := new(briefs4contactus.ContactBase)
 		epochs.RotateAuthorityGenerations()
 		if err = tx.UpdateMulti(ctx, contactKeys, []update.Update{

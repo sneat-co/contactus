@@ -10,14 +10,17 @@ package facade4contactus
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
 	"github.com/dal-go/record/update"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/require"
 )
@@ -340,4 +343,191 @@ func TestMembershipFix_F10_RemovedUserReAdded(t *testing.T) {
 	s := w.project()
 	requireSpaceUser(t, s, "C", true)
 	requireConsistent(t, s)
+}
+
+// Review r1 of PR #213, blocker: a role edit copies the document's whole role
+// set onto the brief; on a drifted contact the effective change to the brief
+// takes the grantor and no-self-elevation rules (setRoles check 7b).
+func TestMembershipFix_R1_BriefRoleDelta(t *testing.T) {
+	drifted := fxWith(func(s *mState) {
+		s.Docs["cC"] = mDoc{UserID: sp("C"), Roles: rolesOf("admin", "member"), Status: "active"}
+	})
+	t.Run("the copy would add admin to the caller's own brief", func(t *testing.T) {
+		w := runFixOps(t, drifted, expect(setRolesOp("C", "cC", []string{"adult"}, nil), classForbidden))
+		s := w.project()
+		require.Equal(t, rolesOf("member"), s.Briefs["cC"].Roles)
+		require.Equal(t, rolesOf("admin", "member"), s.Docs["cC"].Roles)
+	})
+	t.Run("a grantor may apply it", func(t *testing.T) {
+		w := runFixOps(t, drifted, expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK))
+		require.Equal(t, rolesOf("admin", "adult", "member"), w.project().Briefs["cC"].Roles)
+	})
+	t.Run("the copy would strip owner", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cA"] = mDoc{UserID: sp("A"), Roles: rolesOf("member", "creator", "contributor"), Status: "active"}
+		}), expect(setRolesOp("C", "cA", []string{"adult"}, nil), classForbidden))
+		require.Contains(t, w.project().Briefs["cA"].Roles, "owner")
+	})
+}
+
+// Review r1, major 1: whether an ending revokes a user is decided by the
+// briefs that survive it and the contact the user's record names.
+func TestMembershipFix_R1_EndingOwnership(t *testing.T) {
+	staleBound := fxWith(func(s *mState) {
+		s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+	})
+	for _, op := range []mOp{mop("B", "deleteContact").on("cDup"), mop("C", "setStatus").status("archived", "cDup")} {
+		t.Run("a stale duplicate with a bound brief: "+op.String(), func(t *testing.T) {
+			w := seedMembershipDB(t, staleBound)
+			defer w.close()
+			g := w.runOp(op)
+			require.Equal(t, classOK, g.class, g.err)
+			s := w.project()
+			requireSpaceUser(t, s, "C", true)
+			require.Empty(t, g.notices, "C keeps their membership through cC")
+			_, has := s.Briefs["cDup"]
+			require.False(t, has)
+			requireConsistent(t, s)
+		})
+	}
+	t.Run("ending both the canonical contact and the duplicate revokes", func(t *testing.T) {
+		w := seedMembershipDB(t, staleBound)
+		defer w.close()
+		g := w.runOp(mop("B", "setStatus").status("archived", "cC", "cDup"))
+		require.Equal(t, classOK, g.class, g.err)
+		requireSpaceUser(t, w.project(), "C", false)
+	})
+	t.Run("a document-only binding named by the user record", func(t *testing.T) {
+		w := seedMembershipDB(t, fxWith(func(s *mState) { delete(s.Briefs, "cC") }))
+		defer w.close()
+		g := w.runOp(mop("E", "setStatus").status("archived", "cC"))
+		require.Equal(t, classOK, g.class, g.err)
+		s := w.project()
+		requireSpaceUser(t, s, "C", false)
+		require.Equal(t, []mNotice{notice("cC", "C")}, g.notices)
+		requireConsistent(t, s)
+	})
+	t.Run("a document-only binding the user record does not name", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf(), Status: "active"}
+		}), expect(mop("C", "setStatus").status("archived", "cDup"), classOK))
+		requireSpaceUser(t, w.project(), "C", true)
+	})
+}
+
+// Review r1, major 2: a re-join that establishes no binding stays idempotent,
+// an archived or deleted stale document binds nobody, and every competing
+// brief is checked.
+func TestMembershipFix_R1_BindingCompetition(t *testing.T) {
+	t.Run("SSO re-sign-in with a stale duplicate document", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		}),
+			expect(mop("C", "ensureMember").on("cC").withUser("C").by("self_join"), classOK),
+			expect(mop("C", "ensureMember").on("cC").withUser("C").by("self_join"), classOK))
+		requireSpaceUser(t, w.project(), "C", true)
+	})
+	for _, status := range []string{"archived", "deleted"} {
+		t.Run(status+" stale document", func(t *testing.T) {
+			w := runFixOps(t, fxWith(func(s *mState) {
+				s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf(), Status: status}
+			}), expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classOK))
+			requireSpaceUser(t, w.project(), "D", true)
+		})
+	}
+	t.Run("an active stale document competes", func(t *testing.T) {
+		runFixOps(t, fxWith(func(s *mState) {
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf(), Status: "active"}
+		}), expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classBadRequest))
+	})
+	t.Run("a second brief binding the user competes", func(t *testing.T) {
+		w := runFixOps(t, fxWith(func(s *mState) {
+			s.Briefs["cK"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Briefs["cX"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Docs["cX"] = mDoc{Roles: rolesOf("member"), Status: "active"}
+		}),
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classBadRequest),
+			expect(mop("B", "ensureMember").on("cX").withUser("D").by("manager"), classBadRequest))
+		requireSpaceUser(t, w.project(), "D", false)
+	})
+}
+
+// setStatus reads the listed contacts once, a repeated ID included, and
+// refuses a missing listed document (Other).
+func TestMembershipFix_SetStatusListedContacts(t *testing.T) {
+	w := runFixOps(t, fx(),
+		expect(mop("B", "setStatus").status("archived", "cK", "cK"), classOK),
+		expect(mop("B", "setStatus").status("archived", "cNone"), classOther))
+	require.Equal(t, "archived", w.project().Docs["cK"].Status)
+}
+
+// Review r1, major 3: a Firestore transaction retry must not reuse a brief an
+// aborted attempt merged into the module object. retryingDB runs every
+// read-write transaction twice: the first attempt's writes are dropped (an
+// abort), and reads of the module record merge map entries into the existing
+// object, as Firestore's decoder does.
+func TestMembershipFix_R1_RetriedAttemptRecreatesBrief(t *testing.T) {
+	w := runFixOps(t, restoreFixture(), removeAByA2)
+	ctx := facade.WithSneatDB(w.ctx, retryingDB{DB: w.db})
+	err := SetContactsStatus(userCtx(ctx, "A2"), dto4contactus.SetContactsStatusRequest{
+		ContactsRequest: dto4contactus.ContactsRequest{SpaceRequest: w.spaceRequest(), ContactIDs: []string{"cA"}},
+		Status:          dbmodels.StatusActive,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "A", strOrEmpty(w.project().Briefs["cA"].UserID), "the retried attempt must re-create the brief")
+}
+
+type retryingDB struct{ dal.DB }
+
+func (db retryingDB) RunReadwriteTransaction(ctx context.Context, f dal.RWTxWorker, options ...dal.TransactionOption) error {
+	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		_ = f(ctx, abortedTx{mergingTx{tx}})
+		return f(ctx, mergingTx{tx})
+	}, options...)
+}
+
+// mergingTx decodes the module record the way Firestore does: entries of a
+// map the object already holds survive the read.
+type mergingTx struct{ dal.ReadwriteTransaction }
+
+func (tx mergingTx) GetMulti(ctx context.Context, records []record.Record) error {
+	kept := map[*dbo4contactus.ContactusSpaceDbo]map[string]*briefs4contactus.ContactBrief{}
+	for _, r := range records {
+		if data, ok := r.Data().(*dbo4contactus.ContactusSpaceDbo); ok && len(data.Contacts) > 0 {
+			kept[data] = maps.Clone(data.Contacts)
+		}
+	}
+	if err := tx.ReadwriteTransaction.GetMulti(ctx, records); err != nil {
+		return err
+	}
+	for data, contacts := range kept {
+		for id, brief := range contacts {
+			if _, ok := data.Contacts[id]; !ok {
+				data.AddContact(id, brief)
+			}
+		}
+	}
+	return nil
+}
+
+// abortedTx drops every write: the attempt is aborted before commit.
+type abortedTx struct{ mergingTx }
+
+func (abortedTx) Set(context.Context, record.Record) error                         { return nil }
+func (abortedTx) SetMulti(context.Context, []record.Record) error                  { return nil }
+func (abortedTx) Insert(context.Context, record.Record, ...dal.InsertOption) error { return nil }
+func (abortedTx) InsertMulti(context.Context, []record.Record, ...dal.InsertOption) error {
+	return nil
+}
+func (abortedTx) Delete(context.Context, *record.Key) error        { return nil }
+func (abortedTx) DeleteMulti(context.Context, []*record.Key) error { return nil }
+func (abortedTx) Update(context.Context, *record.Key, []update.Update, ...dal.Precondition) error {
+	return nil
+}
+func (abortedTx) UpdateRecord(context.Context, record.Record, []update.Update, ...dal.Precondition) error {
+	return nil
+}
+func (abortedTx) UpdateMulti(context.Context, []*record.Key, []update.Update, ...dal.Precondition) error {
+	return nil
 }

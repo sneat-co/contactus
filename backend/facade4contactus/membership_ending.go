@@ -17,60 +17,113 @@ import (
 
 // membershipEnding is what a bulk writer that ends contacts (DeleteContact,
 // SetContactsStatus to archived or deleted) does to the users those contacts
-// bind: it gates every ending, then ends the access of each user a removed
-// brief binds, exactly as RemoveSpaceMember does (spec/features/
-// space-membership, policy endingByStatusOrDelete = revokeAccess; findings F4
-// and M3). Without it the brief went and the user kept access with no brief:
-// a Space user nobody could see or manage.
+// bind: it gates every ending, then ends the access of each Space user whose
+// access the ending removes, exactly as RemoveSpaceMember does
+// (spec/features/space-membership, policy endingByStatusOrDelete =
+// revokeAccess; findings F4 and M3). Without it the brief went and the user
+// kept access with no brief: a Space user nobody could see or manage.
 //
-// Use: gate each cascade contact before any brief is removed, then
-// refuseEmptyingSpace, then readUsers before the first write, then revoke
-// after the writer's own writes, and pass lostAccess(contactID) to the
-// contact's authority transition so the member-removal hook notifies the
-// departure.
+// Use: newMembershipEnding with the whole cascade and the briefs before the
+// change, then prepare (reads), then gate each cascade contact before any
+// brief is removed, then refuseEmptyingSpace, then readUsers before the first
+// write, then revoke after the writer's own writes, and pass
+// lostAccess(contactID) to the contact's authority transition so the
+// member-removal hook notifies the departure.
 type membershipEnding struct {
-	params *dal4contactus.ContactusSpaceWorkerParams
+	params       *dal4contactus.ContactusSpaceWorkerParams
+	cascade      []dal4contactus.ContactEntry
+	briefsBefore map[string]*briefs4contactus.ContactBrief
 
-	users     []string            // users whose access ends, each once, in gate order
-	evidence  []string            // users whose records the hook needs: the revoked ones and every holder
-	byContact map[string][]string // contact ID -> the users its ending revokes
-	records   []dbo4userus.UserEntry
-	removed   []string // users actually removed from the Space's userIDs
+	records   map[string]dbo4userus.UserEntry // user records of every user a cascade contact binds
+	users     []string                        // users whose access ends, each once, in gate order
+	evidence  []string                        // users whose records the hook needs: the revoked ones and every holder
+	byContact map[string][]string             // contact ID -> the users its ending revokes
+	removed   []string                        // users actually removed from the Space's userIDs
 }
 
-func newMembershipEnding(params *dal4contactus.ContactusSpaceWorkerParams) *membershipEnding {
-	return &membershipEnding{params: params, byContact: map[string][]string{}}
+func newMembershipEnding(params *dal4contactus.ContactusSpaceWorkerParams, cascade []dal4contactus.ContactEntry, briefsBefore map[string]*briefs4contactus.ContactBrief) *membershipEnding {
+	return &membershipEnding{params: params, cascade: cascade, briefsBefore: briefsBefore, byContact: map[string][]string{}}
 }
 
-// revokedBy names the user whose access ends when briefBefore is removed: the
-// user it binds, when it carries the member role or that user is a Space user.
-// The second matters once a contact has lost member (archive_contact): its
-// brief still binds a Space user, and removing that brief without ending their
-// access leaves a Space user with no brief (finding M3). A user bound only by
-// the contact's document holds no access through it -- a stale duplicate of
-// the contact their own brief and record name -- and keeps their access.
-func (e *membershipEnding) revokedBy(briefBefore *briefs4contactus.ContactBrief) string {
-	if briefBefore == nil || briefBefore.UserID == "" {
-		return ""
+// prepare reads, in one round trip, the user records of every user a cascade
+// contact's document or brief binds: the gate needs the reference each record
+// holds to the user's contact, and the hook needs the records as evidence.
+// Call it before the gates and before the writer's first write.
+func (e *membershipEnding) prepare(ctx context.Context, tx dal.ReadSession) error {
+	e.records = map[string]dbo4userus.UserEntry{}
+	var records []dalrecord.Record
+	note := func(userID string) {
+		if _, ok := e.records[userID]; userID == "" || ok {
+			return
+		}
+		user := dbo4userus.NewUserEntry(userID)
+		e.records[userID] = user
+		records = append(records, user.Record)
 	}
-	if briefBindsMember(briefBefore) || slices.Contains(e.params.Space.Data.UserIDs, briefBefore.UserID) {
-		return briefBefore.UserID
+	for _, contact := range e.cascade {
+		note(contact.Data.UserID)
+		if brief := e.briefsBefore[contact.ID]; brief != nil {
+			note(brief.UserID)
+		}
 	}
-	return ""
+	if len(records) == 0 {
+		return nil
+	}
+	if err := tx.GetMulti(ctx, records); err != nil {
+		return fmt.Errorf("failed to read the user records of the users the contacts bind: %w", err)
+	}
+	return nil
 }
 
-// gate decides whether the caller may end contact, with briefBefore its brief
-// before the writer changed anything, and records whom the ending revokes.
-// It reports whether the ending ends a membership or access: the contact is a
-// membership holder (dal4contactus.MembershipHolders), or its brief binds a
-// user whose access ends. Any other contact passes. Those take the rule of
-// RemoveSpaceMember: every user the contact binds is the caller, or the caller
-// manages membership. Call it for every contact before any brief is removed:
-// the caller's own authority is read from the briefs.
-func (e *membershipEnding) gate(contact dal4contactus.ContactEntry, briefBefore *briefs4contactus.ContactBrief) (ends bool, err error) {
+// revokedBy lists the users whose access ends when contact ends with the rest
+// of the cascade (Feature vocabulary "ends access"): a Space user its brief
+// binds, or its document binds while the user's own record names this
+// contact, when no brief of a contact outside the cascade binds them. A user
+// whom a surviving brief still binds keeps their access, so ending a stale
+// duplicate revokes nobody; a user whose record names this contact and whose
+// brief is already missing loses the access nothing else represents (finding
+// M3; review r1 of PR #213).
+func (e *membershipEnding) revokedBy(contact dal4contactus.ContactEntry) (users []string) {
+	if brief := e.briefsBefore[contact.ID]; brief != nil && brief.UserID != "" {
+		users = append(users, brief.UserID)
+	}
+	if userID := contact.Data.UserID; userID != "" && !slices.Contains(users, userID) {
+		if user := e.records[userID]; user.Record.Exists() {
+			if info := user.Data.GetUserSpaceInfoByID(e.params.Space.ID); info != nil && info.UserContactID == contact.ID {
+				users = append(users, userID)
+			}
+		}
+	}
+	return slices.DeleteFunc(users, func(userID string) bool {
+		return !slices.Contains(e.params.Space.Data.UserIDs, userID) || e.boundOutsideCascade(userID)
+	})
+}
+
+// boundOutsideCascade reports whether a brief of a contact the ending leaves
+// in place binds userID.
+func (e *membershipEnding) boundOutsideCascade(userID string) bool {
+	for contactID, brief := range e.briefsBefore {
+		if brief != nil && brief.UserID == userID && !slices.ContainsFunc(e.cascade, func(c dal4contactus.ContactEntry) bool {
+			return c.ID == contactID
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// gate decides whether the caller may end contact, and records whom the
+// ending revokes. It reports whether the ending ends a membership or access:
+// the contact is a membership holder (dal4contactus.MembershipHolders), or it
+// revokes someone (revokedBy). Any other contact passes. Those take the rule
+// of RemoveSpaceMember: every user the contact binds is the caller, or the
+// caller manages membership. Call it for every contact before any brief is
+// removed: the caller's own authority is read from the briefs.
+func (e *membershipEnding) gate(contact dal4contactus.ContactEntry) (ends bool, err error) {
+	briefBefore := e.briefsBefore[contact.ID]
 	holders := dal4contactus.MembershipHolders(contact.Data.ContactBase, briefBefore)
-	revoked := e.revokedBy(briefBefore)
-	if len(holders) == 0 && revoked == "" {
+	revoked := e.revokedBy(contact)
+	if len(holders) == 0 && len(revoked) == 0 {
 		return false, nil
 	}
 	var briefUserID string
@@ -80,15 +133,15 @@ func (e *membershipEnding) gate(contact dal4contactus.ContactEntry, briefBefore 
 	if err = authorizeActingOnMembers(e.params, contact.Data.UserID, briefUserID); err != nil {
 		return true, err
 	}
-	for _, userID := range append(holders, revoked) {
-		if userID != "" && !slices.Contains(e.evidence, userID) {
+	for _, userID := range slices.Concat(holders, revoked) {
+		if !slices.Contains(e.evidence, userID) {
 			e.evidence = append(e.evidence, userID)
 		}
 	}
-	if revoked != "" {
-		e.byContact[contact.ID] = append(e.byContact[contact.ID], revoked)
-		if !slices.Contains(e.users, revoked) {
-			e.users = append(e.users, revoked)
+	e.byContact[contact.ID] = revoked
+	for _, userID := range revoked {
+		if !slices.Contains(e.users, userID) {
+			e.users = append(e.users, userID)
 		}
 	}
 	return true, nil
@@ -109,30 +162,17 @@ func (e *membershipEnding) refuseEmptyingSpace() error {
 	return fmt.Errorf("%w: the last member cannot leave the space; delete the space instead", facade.ErrBadRequest)
 }
 
-// readUsers reads the user records of the users whose access ends and of every
-// membership holder, and returns what each says about the Space: the
-// member-removal hook's evidence. Call it
-// before the writer's first write (Firestore refuses a read after a write).
-func (e *membershipEnding) readUsers(ctx context.Context, tx dal.ReadSession) (dal4contactus.UserSpaceContacts, error) {
+// readUsers returns what the records prepare read say about the Space, for
+// the users whose access ends and every membership holder: the member-removal
+// hook's evidence.
+func (e *membershipEnding) readUsers() dal4contactus.UserSpaceContacts {
 	evidence := make(dal4contactus.UserSpaceContacts, len(e.evidence))
-	if len(e.evidence) == 0 {
-		return evidence, nil
-	}
-	records := make([]dalrecord.Record, len(e.evidence))
-	for i, userID := range e.evidence {
-		user := dbo4userus.NewUserEntry(userID)
-		e.records = append(e.records, user)
-		records[i] = user.Record
-	}
-	if err := tx.GetMulti(ctx, records); err != nil {
-		return nil, fmt.Errorf("failed to read the user records of the departing users: %w", err)
-	}
-	for _, user := range e.records {
-		if user.Record.Exists() {
+	for _, userID := range e.evidence {
+		if user := e.records[userID]; user.Record.Exists() {
 			evidence.Note(e.params.Space.ID, user.ID, user.Data)
 		}
 	}
-	return evidence, nil
+	return evidence
 }
 
 // revoke ends the access of every user whose access ends: it drops them from the
@@ -163,8 +203,9 @@ func (e *membershipEnding) revoke(ctx context.Context, tx dal.ReadwriteTransacti
 		module.UserIDs = moduleUserIDs
 		e.params.AddSpaceModuleUpdates(update.ByFieldName("userIDs", moduleUserIDs))
 	}
-	for _, user := range e.records {
-		if !slices.Contains(e.users, user.ID) || !user.Record.Exists() || !userRecordListsSpace(user.Data, string(space.ID)) {
+	for _, userID := range e.users {
+		user := e.records[userID]
+		if !user.Record.Exists() || !userRecordListsSpace(user.Data, string(space.ID)) {
 			continue
 		}
 		if err := txUpdate(ctx, tx, user.Record.Key(), updateUserRecordOnSpaceMemberRemoved(user.Data, space.ID)); err != nil {

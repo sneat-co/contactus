@@ -59,6 +59,15 @@ func (m mockStatusTx) GetMulti(ctx context.Context, records []record.Record) err
 		if *m.getMultiCalls == m.failOnGetMulti {
 			return m.getMultiErr
 		}
+		if m.populateChild && *m.getMultiCalls == m.failOnGetMulti-1 {
+			for _, rec := range records {
+				if err := m.Get(ctx, rec); err != nil {
+					return err
+				}
+				rec.SetError(nil)
+			}
+			return nil
+		}
 		return nil
 	}
 	if m.getMultiErr != nil {
@@ -114,12 +123,13 @@ func TestSetContactsStatusTxWorker_Errors(t *testing.T) {
 		require.Contains(t, err.Error(), "failed to get space contacts brief record")
 	})
 
-	t.Run("collect contacts tx Get error", func(t *testing.T) {
+	t.Run("collect contacts read error", func(t *testing.T) {
 		p := newValidSpaceParams(testUserID, testSpaceID)
-		tx := mockStatusTx{getErr: errors.New("contact read fail")}
+		calls := 0
+		tx := mockStatusTx{getMultiCalls: &calls, failOnGetMulti: 2, getMultiErr: errors.New("contact read fail")}
 		err := setContactsStatusTxWorker(ctx, tx, p, []string{"c1"}, dbmodels.StatusActive)
 		require.Error(t, err)
-		require.Contains(t, err.Error(), "failed to get contact record")
+		require.Contains(t, err.Error(), "failed to get contact records")
 	})
 
 	t.Run("collect contacts GetRelatedContacts error", func(t *testing.T) {
@@ -128,7 +138,7 @@ func TestSetContactsStatusTxWorker_Errors(t *testing.T) {
 		tx := mockStatusTx{
 			populateChild:  true,
 			getMultiCalls:  &calls,
-			failOnGetMulti: 2,
+			failOnGetMulti: 3,
 			getMultiErr:    errors.New("child fetch fail"),
 		}
 		err := setContactsStatusTxWorker(ctx, tx, p, []string{"c1"}, dbmodels.StatusActive)

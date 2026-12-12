@@ -154,6 +154,31 @@ func contactIDsByUserID(ctx context.Context, tx dal.ReadSession, spaceID coretyp
 	return ids, nil
 }
 
+// activeContactIDsByUserID returns the IDs of the space's active contact
+// documents whose userID field equals userID. It filters on status in memory,
+// over the same single-field userID query as contactIDsByUserID, so it needs
+// no new index.
+func activeContactIDsByUserID(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, userID string) ([]string, error) {
+	parent := dbo4spaceus.NewSpaceModuleKey(spaceID, const4contactus.ExtensionID)
+	query := dal.From(dal.NewCollectionRef(const4contactus.ContactsCollection, "c", parent)).
+		NewQuery().
+		WhereField("userID", dal.Equal, userID).
+		SelectIntoRecord(func() record.Record {
+			return record.NewRecordWithData(record.NewIncompleteKey(const4contactus.ContactsCollection, reflect.String, parent), new(dbo4contactus.ContactDbo))
+		})
+	rows, err := dal.ExecuteQueryAndReadAllToRecords(ctx, query, tx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query contacts by userID: %w", err)
+	}
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if contact, _ := row.Data().(*dbo4contactus.ContactDbo); contact != nil && contact.Status == dbmodels.StatusActive {
+			ids = append(ids, fmt.Sprint(row.Key().ID))
+		}
+	}
+	return ids, nil
+}
+
 func verifyExistingUserContact(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, contactID, userID string, docIDs []string) error {
 	if len(docIDs) != 1 || docIDs[0] != contactID {
 		return fmt.Errorf("%w: contact documents by userID do not match the module brief", ErrNonMemberUserContactConflict)
