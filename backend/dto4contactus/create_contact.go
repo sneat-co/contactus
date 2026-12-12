@@ -125,5 +125,39 @@ func (v CreateContactRequest) Validate() error {
 	return nil
 }
 
+// RefuseClientUserBinding refuses a user binding sent by a client in the body
+// of a create request. A contact a client creates binds no user: a user is
+// bound to a contact, and gains access, only through EnsureSpaceMember or an
+// invite claim (finding F9 of spec/features/space-membership). field names
+// the offending JSON field in the error.
+func RefuseClientUserBinding(field, userID string) error {
+	if userID == "" {
+		return nil
+	}
+	return validation.NewErrBadRequestFieldValue(field,
+		"a contact created by a client must not name a user; a user joins through membership or an invite")
+}
+
+// ClientCreateContactRequest is the body of the create_contact route. It is a
+// CreateContactRequest whose Validate also refuses person.userID: the route is
+// a client path, while internal callers of facade4contactus.CreateContact
+// (sign-in flows that create the caller's own contact, product facades that
+// pre-bind a contact before EnsureSpaceMember) still pass a binding.
+type ClientCreateContactRequest struct {
+	CreateContactRequest
+}
+
+// Validate validates the request as CreateContactRequest does, then refuses a
+// client-supplied user binding.
+func (v ClientCreateContactRequest) Validate() error {
+	if err := v.CreateContactRequest.Validate(); err != nil {
+		return err
+	}
+	if v.Person != nil {
+		return RefuseClientUserBinding("person.userID", v.Person.UserID)
+	}
+	return nil
+}
+
 // CreateContactResponse DTO
 type CreateContactResponse = dbmodels.DtoWithID[*dbo4contactus.ContactDbo]

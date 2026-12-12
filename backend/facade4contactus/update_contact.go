@@ -13,6 +13,7 @@ import (
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 )
 
 // UpdateContact sets contact fields
@@ -202,6 +203,16 @@ func updateContactTxWorker(
 				if err = facade4invitus.CheckPreservedServerRoles(params.Space.ID, contactBrief.Roles, contact.Data.Roles); err != nil {
 					return err
 				}
+				// The brief gets the document's whole role set, not only the
+				// requested change: on a drifted contact that copy can add or
+				// strip an authority-conferring role the request never named.
+				// The brief's roles are what every role gate reads as
+				// authority, so the effective change to the brief takes the
+				// same gate as a requested one (REQ
+				// authority-roles-need-a-grantor, setRoles check 7b).
+				if err = authorizeBriefRoleChange(params, contactBrief.Roles, contact.Data.Roles); err != nil {
+					return err
+				}
 				contactBrief.Roles = contact.Data.Roles
 				updateContactBriefField("roles", contact.Data.Roles)
 			}
@@ -209,9 +220,31 @@ func updateContactTxWorker(
 	}
 
 	if len(params.ContactUpdates) > 0 {
-		if contactBrief == nil {
+		// A missing brief is re-created from the changed document, but only
+		// for an active document: an archived or deleted contact has no brief
+		// (REQ projections-consistent item 5, finding F11). The re-created
+		// brief carries the document's roles, so it takes the same gates as
+		// writing them: no server-assigned role, and an authority-conferring
+		// role only by a grantor on a contact not bound to them.
+		recreateBrief := contactBrief == nil && contact.Data.Status == dbmodels.StatusActive
+		if recreateBrief {
 			if err = facade4invitus.CheckClientAssignedSpaceRoles(params.Space.ID, contact.Data.Roles...); err != nil {
 				return err
+			}
+			if err = authorizeBriefRecreation(params.ContactusSpaceWorkerParams, contact.Data.ContactBase); err != nil {
+				return err
+			}
+			// Check 8b: the re-created brief may not bind a user another
+			// contact's brief or active document binds (REQ
+			// one-binding-per-user), the same rule as a restore's check 3b.
+			if userID := contact.Data.UserID; userID != "" {
+				bound, err := userBoundElsewhere(ctx, tx, params.Space.ID, params.SpaceModuleEntry.Data, contact.ID, userID)
+				if err != nil {
+					return err
+				}
+				if bound {
+					return fmt.Errorf("%w: the contact's user is bound to another contact", facade.ErrBadRequest)
+				}
 			}
 		}
 		contact.Data.IncreaseVersion(params.Started, params.UserID())
@@ -223,7 +256,7 @@ func updateContactTxWorker(
 		if err = dal4contactus.FlushContactUpdates(ctx, tx, params); err != nil {
 			return err
 		}
-		if contactBrief == nil {
+		if recreateBrief {
 			params.SpaceModuleUpdates = append(params.SpaceModuleUpdates,
 				params.SpaceModuleEntry.Data.SetContactBrief(contact.ID, &contact.Data.ContactBrief)...)
 			params.SpaceModuleEntry.Record.MarkAsChanged()

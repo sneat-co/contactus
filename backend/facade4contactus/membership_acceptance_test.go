@@ -16,7 +16,6 @@ package facade4contactus
 // it).
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,14 +26,6 @@ import (
 type acStep struct {
 	op   mOp
 	want string // the class the AC names for this step ("" = setup step, any agreed class)
-
-	// A pinned divergence: the finding id and the complete expected state and
-	// class on each side, built from the step's pre-state.
-	divergence string
-	modelClass string
-	modelState func(pre mState) mState
-	goClass    string
-	goState    func(pre mState) mState
 }
 
 type acCase struct {
@@ -71,8 +62,6 @@ func fxWith(edit func(s *mState)) mState {
 	return s.normalized()
 }
 
-func unchanged(pre mState) mState { return pre.clone() }
-
 // fxRoleDrift is the fixture of AC role-edit-ending-membership-gated: cB's
 // and cC's documents have lost member (roles [admin] and []) while their
 // briefs keep it.
@@ -94,50 +83,8 @@ func withDefaultSpaceS(s *mState) {
 	s.UserRecords["C"] = r
 }
 
-func without(l []string, x string) []string {
-	return slices.DeleteFunc(slices.Clone(l), func(v string) bool { return v == x })
-}
-
-// revoke is the effect of removeMember / revokeAccess on user u: u leaves
-// both user lists and loses S from their record (and defaultSpace).
-func revoke(s *mState, u string) {
-	s.SpaceUsers = without(s.SpaceUsers, u)
-	s.ModuleUsers = without(s.ModuleUsers, u)
-	r := s.UserRecords[u]
-	r.SpaceIDs = without(r.SpaceIDs, modelSpaceID)
-	delete(r.Spaces, modelSpaceID)
-	if strOrEmpty(r.DefaultSpace) == modelSpaceID {
-		r.DefaultSpace = nil
-	}
-	s.UserRecords[u] = r
-}
-
 func notice(contact, user string) mNotice {
 	return mNotice{Extension: membershipExtensionID, Space: modelSpaceID, Contact: contact, User: user}
-}
-
-// endedHolder is the state after cC ends with the given status: the model's
-// revokeAccess (C loses access) or Go's (the brief goes, C keeps access, F4).
-// Either way the departure notice for C is emitted.
-func endedHolder(status string, revokeC bool) func(pre mState) mState {
-	return func(pre mState) mState {
-		s := pre.clone()
-		d := s.Docs["cC"]
-		d.Status = status
-		s.Docs["cC"] = d
-		delete(s.Briefs, "cC")
-		if revokeC {
-			revoke(&s, "C")
-		}
-		s.Notices = []mNotice{notice("cC", "C")}
-		return s
-	}
-}
-
-func f4Ending(o mOp, status string) acStep {
-	return acStep{op: o, want: classOK, divergence: "F4",
-		modelClass: classOK, modelState: endedHolder(status, true),
-		goClass: classOK, goState: endedHolder(status, false)}
 }
 
 // afterRemovingA is the fixture after A2 called removeMember(cA): cA's
@@ -147,18 +94,6 @@ func restoreFixture() mState {
 	return fxWith(func(s *mState) {
 		s.Docs["cZ"] = mDoc{Roles: rolesOf("member"), Status: "archived"}
 	})
-}
-
-// archivedA is cA archived with its brief gone and A's departure notified,
-// A's access untouched (Go's side of F4).
-func archivedA(pre mState) mState {
-	s := pre.clone()
-	d := s.Docs["cA"]
-	d.Status = "archived"
-	s.Docs["cA"] = d
-	delete(s.Briefs, "cA")
-	s.Notices = []mNotice{notice("cA", "A")}
-	return s
 }
 
 var removeAByA2 = setup(mop("A2", "removeMember").on("cA"))
@@ -173,17 +108,12 @@ func membershipAcceptanceCases() []acCase {
 		expect(mop("D", "setStatus").status("archived", "cC"), classUnauthorized),
 		expect(mop("D", "deleteContact").on("cC"), classUnauthorized),
 	}
+	// F9 (fixed): a created contact binds no user; the route refuses a
+	// client-supplied binding while decoding the body.
 	f9 := func(user string) acCase {
-		return acCase{ac: "created-contact-binds-no-user", name: "user " + user, fixture: fx(), steps: []acStep{{
-			op: mop("C", "createMember").withRoles().withUser(user).withID("nuser"), want: classBadRequest, divergence: "F9",
-			modelClass: classBadRequest, modelState: unchanged,
-			goClass: classOK, goState: func(pre mState) mState {
-				s := pre.clone()
-				s.Docs["nuser"] = mDoc{UserID: sp(user), Roles: rolesOf("member"), Status: "active"}
-				s.Briefs["nuser"] = mBrief{UserID: sp(user), Roles: rolesOf("member")}
-				return s
-			},
-		}}}
+		return acCase{ac: "created-contact-binds-no-user", name: "user " + user, fixture: fx(), steps: []acStep{
+			expect(mop("C", "createMember").withRoles().withUser(user).withID("nuser"), classBadRequest),
+		}}
 	}
 	return []acCase{
 		{ac: "outsider-refused", fixture: fx(), steps: outsider},
@@ -225,19 +155,10 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classBadRequest),
 			expect(mop("B", "ensureMember").on("cC").withUser("D").by("manager"), classBadRequest),
 		}},
+		// F10 (fixed): cA's document still binds A after the removal.
 		{ac: "binding-is-unique", name: "(c)", fixture: fx(), steps: []acStep{
 			removeAByA2,
-			{op: mop("A2", "ensureMember").on("cK").withUser("A").by("manager"), want: classBadRequest, divergence: "F10",
-				modelClass: classBadRequest, modelState: unchanged,
-				goClass: classOK, goState: func(pre mState) mState {
-					s := pre.clone()
-					s.Docs["cK"] = mDoc{UserID: sp("A"), Roles: rolesOf("member"), Status: "active"}
-					s.Briefs["cK"] = mBrief{UserID: sp("A"), Roles: rolesOf("member")}
-					s.SpaceUsers = append(s.SpaceUsers, "A")
-					s.ModuleUsers = append(s.ModuleUsers, "A")
-					s.UserRecords["A"] = mUserRecord{SpaceIDs: []string{modelSpaceID}, Spaces: map[string]mSpaceEntry{modelSpaceID: {ContactID: "cK", Roles: rolesOf("member")}}}
-					return s
-				}},
+			expect(mop("A2", "ensureMember").on("cK").withUser("A").by("manager"), classBadRequest),
 		}},
 		{ac: "grantor-grants-authority-roles", name: "A adds owner", fixture: fx(), steps: []acStep{
 			expect(setRolesOp("A", "cC", []string{"owner"}, nil), classOK),
@@ -285,17 +206,11 @@ func membershipAcceptanceCases() []acCase {
 			expect(setRolesOp("D", "cC", []string{"adult"}, []string{"adult"}), classBadRequest),
 			expect(mop("D", "setStatus").status("archived", ""), classBadRequest),
 		}},
-		// F14 (found by this differential): an unknown status passes the
-		// route's validation; Go refuses it only when the contact record is
-		// validated on write, after check 0, as Other. The model refuses it
-		// as BadRequest at the request (setStatus.1). Not a listed id, so no
-		// random-run rule tolerates it (the generator only sends known
-		// statuses).
+		// F14 (fixed): an unknown status is refused at the request, as
+		// BadRequest, before check 0, for an outsider and a member alike.
 		{ac: "finding:F14", name: "unknown status", fixture: fx(), steps: []acStep{
-			{op: mop("D", "setStatus").status("bogus", "cC"), divergence: "F14",
-				modelClass: classBadRequest, modelState: unchanged, goClass: classUnauthorized, goState: unchanged},
-			{op: mop("B", "setStatus").status("bogus", "cC"), divergence: "F14",
-				modelClass: classBadRequest, modelState: unchanged, goClass: classOther, goState: unchanged},
+			expect(mop("D", "setStatus").status("bogus", "cC"), classBadRequest),
+			expect(mop("B", "setStatus").status("bogus", "cC"), classBadRequest),
 		}},
 		{ac: "server-assigned-roles-refused", fixture: fxWith(func(s *mState) {
 			s.ServerAssigned = []string{"seat"}
@@ -346,16 +261,16 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("C", "setStatus").status("archived", "cB"), classForbidden),
 		}},
 		{ac: "membership-ending-delete-and-status-gated", name: "B deletes cC (gate passes)", fixture: fx(), steps: []acStep{
-			f4Ending(mop("B", "deleteContact").on("cC"), "deleted"),
+			expect(mop("B", "deleteContact").on("cC"), classOK),
 		}},
 		{ac: "membership-ending-delete-and-status-gated", name: "C deletes cC (gate passes)", fixture: fx(), steps: []acStep{
-			f4Ending(mop("C", "deleteContact").on("cC"), "deleted"),
+			expect(mop("C", "deleteContact").on("cC"), classOK),
 		}},
 		{ac: "membership-ending-delete-and-status-gated", name: "C deletes cK (no user)", fixture: fx(), steps: []acStep{
 			expect(mop("C", "deleteContact").on("cK"), classOK),
 		}},
 		{ac: "membership-ending-keeps-projections", name: "B setStatus archived cC", fixture: fx(), steps: []acStep{
-			f4Ending(mop("B", "setStatus").status("archived", "cC"), "archived"),
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
 		}},
 		{ac: "delete-removes-descendant-briefs", name: "F6 fixed by #204", fixture: fxWith(func(s *mState) {
 			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cK"}}
@@ -363,47 +278,24 @@ func membershipAcceptanceCases() []acCase {
 		}), steps: []acStep{
 			expect(mop("B", "deleteContact").on("cP"), classOK),
 		}},
+		// F3 and F11 (fixed): re-creating cA's brief would write creator,
+		// owner and contributor for a caller with no grantor role; an
+		// archived document gets no brief.
 		{ac: "contact-edit-cannot-restore-briefs", name: "C setStatus active cA", fixture: restoreFixture(), steps: []acStep{
 			removeAByA2,
-			{op: mop("C", "setStatus").status("active", "cA"), want: classForbidden, divergence: "F3",
-				modelClass: classForbidden, modelState: unchanged,
-				goClass: classOK, goState: func(pre mState) mState {
-					s := pre.clone()
-					s.Briefs["cA"] = mBrief{UserID: sp("A"), Roles: rolesOf("contributor", "creator", "owner")}
-					return s
-				}},
+			expect(mop("C", "setStatus").status("active", "cA"), classForbidden),
 		}},
 		{ac: "contact-edit-cannot-restore-briefs", name: "C setRoles cA add adult", fixture: restoreFixture(), steps: []acStep{
 			removeAByA2,
-			{op: setRolesOp("C", "cA", []string{"adult"}, nil), want: classForbidden, divergence: "F11",
-				modelClass: classForbidden, modelState: unchanged,
-				goClass: classOK, goState: func(pre mState) mState {
-					s := pre.clone()
-					d := s.Docs["cA"]
-					d.Roles = rolesOf("adult", "contributor", "creator", "owner")
-					s.Docs["cA"] = d
-					s.Briefs["cA"] = mBrief{UserID: sp("A"), Roles: rolesOf("adult", "contributor", "creator", "owner")}
-					return s
-				}},
+			expect(setRolesOp("C", "cA", []string{"adult"}, nil), classForbidden),
 		}},
 		{ac: "contact-edit-cannot-restore-briefs", name: "B setRoles cZ add adult", fixture: restoreFixture(), steps: []acStep{
 			removeAByA2,
-			{op: setRolesOp("B", "cZ", []string{"adult"}, nil), want: classOK, divergence: "F11",
-				modelClass: classOK, modelState: func(pre mState) mState {
-					s := pre.clone()
-					d := s.Docs["cZ"]
-					d.Roles = rolesOf("adult", "member")
-					s.Docs["cZ"] = d
-					return s
-				},
-				goClass: classOK, goState: func(pre mState) mState {
-					s := pre.clone()
-					d := s.Docs["cZ"]
-					d.Roles = rolesOf("adult", "member")
-					s.Docs["cZ"] = d
-					s.Briefs["cZ"] = mBrief{Roles: rolesOf("adult", "member")}
-					return s
-				}},
+			expect(setRolesOp("B", "cZ", []string{"adult"}, nil), classOK),
+		}},
+		{ac: "contact-edit-cannot-restore-briefs", name: "A2 restores A's brief (grantor, not A's own)", fixture: restoreFixture(), steps: []acStep{
+			removeAByA2,
+			expect(mop("A2", "setStatus").status("active", "cA"), classOK),
 		}},
 		{ac: "departure-notified-once-committed", name: "remove commits; a refused write adds none (M11)", fixture: fx(), steps: []acStep{
 			expect(mop("C", "removeMember").on("cB"), classForbidden),
@@ -413,85 +305,202 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("C", "archiveContact").on("cC"), classOK),
 			expect(mop("B", "removeMember").on("cC"), classOK),
 		}},
-		// Findings that are not ACs, where Go and the model agree and both
-		// break a REQ (the property test flags them; formal/PILOT.md).
-		// F13 (a listed divergence since the Feature's check 5a): the model
-		// refuses the self-join; Go binds D and keeps the contact's
-		// contributor, so D becomes a membership manager.
+		// F13 (fixed): a self-join confers no authority-conferring role.
 		{ac: "self-join-acquires-no-authority", name: "D self-joins cm, which carries contributor", fixture: fx(), steps: []acStep{
 			expect(mop("B", "createContact").withRoles("contributor").withID("cm"), classOK),
-			{op: mop("D", "ensureMember").on("cm").withUser("D").by("self_join"), want: classForbidden, divergence: "F13",
-				modelClass: classForbidden, modelState: unchanged,
-				goClass: classOK, goState: func(pre mState) mState {
-					s := pre.clone()
-					roles := rolesOf("contributor", "member")
-					s.Briefs["cm"] = mBrief{UserID: sp("D"), Roles: roles}
-					d := s.Docs["cm"]
-					d.UserID, d.Roles = sp("D"), roles
-					s.Docs["cm"] = d
-					s.SpaceUsers = append(s.SpaceUsers, "D")
-					s.ModuleUsers = append(s.ModuleUsers, "D")
-					r := s.UserRecords["D"]
-					r.SpaceIDs = []string{modelSpaceID}
-					// The user record names member only; the brief, which the
-					// manager table reads, carries contributor.
-					r.Spaces = map[string]mSpaceEntry{modelSpaceID: {ContactID: "cm", Roles: rolesOf("member")}}
-					s.UserRecords["D"] = r
-					return s
-				}},
+			expect(mop("D", "ensureMember").on("cm").withUser("D").by("self_join"), classForbidden),
 		}},
-		// F13-order: both refuse, with different classes. cE carries
-		// contributor and binds E, so the model stops at 5a and Go at its
-		// binding check.
+		// F13-order (fixed): the authority check comes before the binding
+		// check, so a self-join onto cE (contributor, bound to E) is
+		// Forbidden, not BadRequest.
 		{ac: "finding:F13-order", name: "A2 self-joins cE, bound to E", fixture: fx(), steps: []acStep{
-			{op: mop("A2", "ensureMember").on("cE").withUser("A2").by("self_join"), divergence: "F13-order",
-				modelClass: classForbidden, modelState: unchanged, goClass: classBadRequest, goState: unchanged},
+			expect(mop("A2", "ensureMember").on("cE").withUser("A2").by("self_join"), classForbidden),
 		}},
 		{ac: "self-join-acquires-no-authority", name: "A re-joins cA (exempt)", fixture: fx(), steps: []acStep{
 			expect(mop("A", "ensureMember").on("cA").withUser("A").by("self_join"), classOK),
 		}},
-		{ac: "finding:F4+F11", name: "an archived owner restores their own authority brief", fixture: fx(), steps: []acStep{
-			{op: mop("A2", "setStatus").status("archived", "cA"), want: classOK, divergence: "F4",
-				modelClass: classOK, modelState: func(pre mState) mState {
-					s := archivedA(pre)
-					revoke(&s, "A")
-					return s
-				},
-				goClass: classOK, goState: archivedA},
-			{op: setRolesOp("A", "cA", []string{"adult"}, nil), want: classOK, divergence: "F11",
-				modelClass: classOK, modelState: func(pre mState) mState {
-					s := pre.clone()
-					d := s.Docs["cA"]
-					d.Roles = rolesOf("adult", "contributor", "creator", "member", "owner")
-					s.Docs["cA"] = d
-					return s
-				},
-				goClass: classOK, goState: func(pre mState) mState {
-					s := pre.clone()
-					d := s.Docs["cA"]
-					d.Roles = rolesOf("adult", "contributor", "creator", "member", "owner")
-					s.Docs["cA"] = d
-					s.Briefs["cA"] = mBrief{UserID: sp("A"), Roles: d.Roles}
-					return s
-				}},
+		// F4 and F11 (fixed): archiving A's contact ends A's access, and A
+		// can no longer restore their own authority brief.
+		{ac: "finding:F4+F11", name: "an archived owner cannot restore their own authority brief", fixture: fx(), steps: []acStep{
+			expect(mop("A2", "setStatus").status("archived", "cA"), classOK),
+			expect(setRolesOp("A", "cA", []string{"adult"}, nil), classUnauthorized),
 		}},
-		{ac: "finding:M3", name: "an archived member's contact deleted by an ordinary member", fixture: fx(), steps: []acStep{
+		// M3 (fixed in the Feature, the model and Go): once cA lost member,
+		// its brief still binds Space user A, so deleting it is gated and
+		// ends A's access.
+		{ac: "finding:M3", name: "an archived member's contact: an ordinary member is refused", fixture: fx(), steps: []acStep{
 			expect(mop("A", "archiveContact").on("cA"), classOK),
-			expect(mop("C", "deleteContact").on("cA"), classOK),
+			expect(mop("C", "deleteContact").on("cA"), classForbidden),
+			expect(mop("C", "setStatus").status("archived", "cA"), classForbidden),
+		}},
+		{ac: "finding:M3", name: "an archived member's contact: a manager ends the access", fixture: fx(), steps: []acStep{
+			expect(mop("A", "archiveContact").on("cA"), classOK),
+			expect(mop("B", "deleteContact").on("cA"), classOK),
+		}},
+		// A stale duplicate contact (only its document binds C) ends no
+		// access: C keeps their membership through cC.
+		{ac: "finding:M3", name: "a stale duplicate contact ends no access", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cDup"), classOK),
+		}},
+		// Review r1 of PR #213, blocker: a role edit copies the document's
+		// whole role set onto the brief, so on a drifted contact the
+		// effective change to the brief takes check 4's rules (setRoles 7b).
+		{ac: "finding:R1-brief-role-delta", name: "the copy would add admin to C's own brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cC"] = mDoc{UserID: sp("C"), Roles: rolesOf("admin", "member"), Status: "active"}
+		}), steps: []acStep{
+			expect(setRolesOp("C", "cC", []string{"adult"}, nil), classForbidden),
+			expect(setRolesOp("E", "cC", []string{"adult"}, nil), classForbidden),
+			expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK),
+		}},
+		{ac: "finding:R1-brief-role-delta", name: "the copy would strip owner from A's brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cA"] = mDoc{UserID: sp("A"), Roles: rolesOf("member", "creator", "contributor"), Status: "active"}
+		}), steps: []acStep{
+			expect(setRolesOp("C", "cA", []string{"adult"}, nil), classForbidden),
+			expect(setRolesOp("A2", "cA", []string{"adult"}, nil), classOK),
+		}},
+		// Review r1, major 1: ending a stale duplicate whose brief binds C
+		// while C's record names cC revokes nobody and notifies no departure.
+		{ac: "finding:R1-ending-ownership", name: "a stale duplicate with a bound brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cDup"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+		}},
+		{ac: "finding:R1-ending-ownership", name: "C ends their own stale duplicate", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("C", "setStatus").status("archived", "cDup"), classOK),
+		}},
+		// The contact C's record names has lost its brief (legacy drift):
+		// ending it ends the access nothing else represents.
+		{ac: "finding:R1-ending-ownership", name: "a document-only binding named by the user record", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+		}), steps: []acStep{
+			expect(mop("D", "setStatus").status("archived", "cC"), classUnauthorized),
+			expect(mop("E", "setStatus").status("archived", "cC"), classOK),
+		}},
+		{ac: "finding:R1-ending-ownership", name: "a document-only binding named by the user record, by an ordinary member", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+		}), steps: []acStep{
+			expect(mop("A2", "archiveContact").on("cA2"), classOK),
+			expect(mop("C", "deleteContact").on("cC"), classOK),
+		}},
+		{ac: "finding:R1-ending-ownership", name: "the named contact ends while a duplicate's brief survives", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "restoring an ended contact whose user was bound again", fixture: fx(), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC"), classBadRequest),
+		}},
+		{ac: "finding:R1-binding-competition", name: "restoring a deleted contact whose user was bound again", fixture: fx(), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC"), classBadRequest),
+			expect(setRolesOp("B", "cC", []string{"adult"}, nil), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "restoring two contacts that bind one user in one call", fixture: fx(), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cC"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cK"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC", "cK"), classBadRequest),
+			expect(mop("B", "setStatus").status("active", "cK"), classOK),
+		}},
+		// A contact edit that would re-create a brief binding a user another
+		// brief binds is refused (setRoles/editContact check 8b).
+		{ac: "finding:R1-binding-competition", name: "an edit re-creating a second brief for one user", fixture: fxWith(func(s *mState) {
+			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "editContact").on("cDupC"), classBadRequest),
+			expect(setRolesOp("B", "cDupC", []string{"adult"}, nil), classBadRequest),
+		}},
+		// Review r2, major 1: check 3b covers every binding a restore activates.
+		{ac: "finding:R2-restore-activations", name: "a reactivated descendant whose user was bound again", fixture: fxWith(func(s *mState) {
+			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cC"}}
+			s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cP"), classOK),
+			expect(mop("B", "ensureMember").on("cK").withUser("C").by("manager"), classOK),
+			expect(mop("B", "setStatus").status("active", "cP"), classBadRequest),
+		}},
+		{ac: "finding:R2-restore-activations", name: "a restored document against an active document without a brief", fixture: fxWith(func(s *mState) {
+			s.Docs["cOldA"] = mDoc{UserID: sp("A"), Roles: rolesOf("member"), Status: "archived"}
+		}), steps: []acStep{
+			removeAByA2,
+			expect(mop("B", "setStatus").status("active", "cOldA"), classBadRequest),
+		}},
+		{ac: "finding:R2-restore-activations", name: "a descendant and a listed contact binding one user", fixture: fxWith(func(s *mState) {
+			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cOldD"}}
+			s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "archived"}
+			s.Docs["cOldD2"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "archived"}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("active", "cP", "cOldD2"), classBadRequest),
+			expect(mop("B", "setStatus").status("active", "cP"), classOK),
+		}},
+		// Review r2, major 2: only a Space user's re-join skips the competition
+		// check; a contact pre-bound for a newcomer is still checked.
+		{ac: "finding:R2-binding-boundary", name: "a pre-bound contact for a user another active document binds", fixture: fxWith(func(s *mState) {
+			s.Docs["cPre"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cPre"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cPre").withUser("D").by("manager"), classBadRequest),
+		}},
+		// Review r2, minor 1: the contact C's record names is confirmed by its
+		// active document when its brief is missing.
+		{ac: "finding:R1-ending-ownership", name: "the named contact's brief is missing", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cDup"), classOK),
+		}},
+		// Review r1, major 2: the SSO re-sign-in of a bound member stays
+		// idempotent despite a stale duplicate document; an archived stale
+		// document binds nobody; every competing brief is checked.
+		{ac: "finding:R1-binding-competition", name: "SSO re-sign-in with a stale duplicate document", fixture: fxWith(func(s *mState) {
+			s.Docs["cDupC"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("C", "ensureMember").on("cC").withUser("C").by("self_join"), classOK),
+			expect(mop("C", "ensureMember").on("cC").withUser("C").by("self_join"), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "an archived stale document binds nobody", fixture: fxWith(func(s *mState) {
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf(), Status: "archived"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classOK),
+		}},
+		{ac: "finding:R1-binding-competition", name: "an active stale document competes", fixture: fxWith(func(s *mState) {
+			s.Docs["cOldD"] = mDoc{UserID: sp("D"), Roles: rolesOf(), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classBadRequest),
+		}},
+		{ac: "finding:R1-binding-competition", name: "a second brief binding the user competes", fixture: fxWith(func(s *mState) {
+			s.Briefs["cK"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Briefs["cX"] = mBrief{UserID: sp("D"), Roles: rolesOf("member")}
+			s.Docs["cX"] = mDoc{Roles: rolesOf("member"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "ensureMember").on("cK").withUser("D").by("manager"), classBadRequest),
+			expect(mop("B", "ensureMember").on("cX").withUser("D").by("manager"), classBadRequest),
+		}},
+		// deleteContact with a missing descendant document: refused up front
+		// (Other), before the membership gate.
+		{ac: "finding:D-delete-missing-doc", name: "a cascade child without a document", fixture: fxWith(func(s *mState) {
+			s.Docs["cP"] = mDoc{Roles: rolesOf("member"), Status: "active", Children: []string{"cGhost"}}
+			s.Briefs["cP"] = mBrief{Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "deleteContact").on("cP"), classOther),
+			expect(mop("B", "deleteContact").on("cNone"), classOther),
 		}},
 	}
-}
-
-// isRuleID reports whether id is one of the listed divergences the random
-// runs have a rule for. A pin of an unlisted finding must stay unexplained by
-// every rule.
-func isRuleID(id string) bool {
-	for _, r := range membershipDivergences {
-		if r.id == id {
-			return true
-		}
-	}
-	return false
 }
 
 // acNotices pins the notices the departure AC names, on top of the model
@@ -520,7 +529,7 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	askOracle(t, oracle, all)
 
 	failed := false
-	agreed, pinned := 0, map[string]int{}
+	agreed := 0
 	var failures []string
 	acs := map[string]bool{}
 	for i, c := range cases {
@@ -543,49 +552,17 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 						fail("AC notices: %s", strings.Join(d, "; "))
 					}
 				}
-				if s.divergence == "" {
-					v := compareStep(r)
-					if !v.agree {
-						why := "unexplained"
-						if v.divergence != "" {
-							why = "matches rule " + v.divergence + ", but this AC step is not pinned as a divergence"
-						}
-						fail("Go and the model disagree (%s):\n  model: %s %s %s\n  go:    %s %s\n  %s", why,
-							r.answer.class(), r.answer.Check, r.answer.Reason, r.goStep.class, r.goStep.err, strings.Join(v.diffs, "\n  "))
-						continue
-					}
-					if s.want != "" && r.answer.class() != s.want {
-						fail("both answered %s (%s), the AC names %s", r.answer.class(), r.answer.Check, s.want)
-						continue
-					}
-					agreed++
+				v := compareStep(r)
+				if !v.agree {
+					fail("Go and the model disagree:\n  model: %s %s %s\n  go:    %s %s\n  %s",
+						r.answer.class(), r.answer.Check, r.answer.Reason, r.goStep.class, r.goStep.err, strings.Join(v.diffs, "\n  "))
 					continue
 				}
-				// A pinned divergence: both sides exactly as written.
-				if r.answer.class() != s.modelClass {
-					fail("model class %s (%s %s), pinned %s", r.answer.class(), r.answer.Check, r.answer.Reason, s.modelClass)
+				if s.want != "" && r.answer.class() != s.want {
+					fail("both answered %s (%s), the AC names %s", r.answer.class(), r.answer.Check, s.want)
+					continue
 				}
-				if s.want != "" && s.modelClass != s.want {
-					fail("pinned model class %s is not the AC's %s", s.modelClass, s.want)
-				}
-				if d := diffStates(s.modelState(r.pre), *r.answer.State); len(d) > 0 {
-					fail("model state differs from the pin: %s", strings.Join(d, "; "))
-				}
-				if r.goStep.class != s.goClass {
-					fail("go class %s (%s), pinned %s", r.goStep.class, r.goStep.err, s.goClass)
-				}
-				if d := diffStates(s.goState(r.pre), r.post); len(d) > 0 {
-					fail("go state differs from the pin: %s", strings.Join(d, "; "))
-				}
-				v := compareStep(r)
-				if v.agree {
-					fail("STALE PIN: %s no longer diverges; Go now agrees with the model", s.divergence)
-				} else if v.divergence != s.divergence && (v.divergence != "" || isRuleID(s.divergence)) {
-					fail("pinned as %s, but the random-run rules explain it as %q", s.divergence, v.divergence)
-				}
-				if !t.Failed() {
-					pinned[s.divergence]++
-				}
+				agreed++
 			}
 			if t.Failed() {
 				failed = true
@@ -603,9 +580,8 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 	}
 	slices.Sort(findingCases)
 	slices.Sort(acList)
-	b, _ := json.Marshal(pinned)
-	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree, pinned divergences %s",
-		len(cases), len(acList), findingCases, len(all), agreed, b)
+	t.Logf("acceptance: %d cases over %d ACs (+ finding cases %v), %d steps: %d agree",
+		len(cases), len(acList), findingCases, len(all), agreed)
 	return map[string]any{
 		"cases":              len(cases),
 		"acceptanceCriteria": acList,
@@ -613,7 +589,6 @@ func runAcceptanceCases(t *testing.T, oracle string) map[string]any {
 		"findingCases":       findingCases,
 		"steps":              len(all),
 		"agree":              agreed,
-		"pinnedDivergences":  pinned,
 		"failures":           failures,
 		"failed":             failed,
 	}

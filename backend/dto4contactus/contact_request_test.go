@@ -7,6 +7,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/strongo/validation"
 )
 
 func TestContactRequest_Validate(t *testing.T) {
@@ -90,6 +91,26 @@ func TestSetContactsStatusRequest_Validate(t *testing.T) {
 		r := valid
 		r.Status = "  "
 		require.Error(t, r.Validate())
+	})
+
+	t.Run("known_statuses", func(t *testing.T) {
+		for _, status := range []string{"active", "archived", "deleted"} {
+			r := valid
+			r.Status = status
+			require.NoError(t, r.Validate(), status)
+		}
+	})
+
+	t.Run("unknown_status_is_bad_request", func(t *testing.T) {
+		// F14: refused at the request, as a client error, not later as a
+		// record-validation failure.
+		for _, status := range []string{"bogus", "Active", "draft"} {
+			r := valid
+			r.Status = status
+			err := r.Validate()
+			require.Error(t, err, status)
+			require.True(t, validation.IsBadRequestError(err), "%s: %v", status, err)
+		}
 	})
 }
 

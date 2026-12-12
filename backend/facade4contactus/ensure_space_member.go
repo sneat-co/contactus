@@ -9,11 +9,13 @@ import (
 	dalrecord "github.com/dal-go/record"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/userus/dbo4userus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
@@ -96,8 +98,6 @@ func ensureSpaceMemberTx(
 		}
 	}
 
-	// A normal membership operation must never attach or reactivate a
-	// server-assigned role from a stale contact or user projection.
 	var userRolesBefore []string
 	if targetUser.Data != nil {
 		if info := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); info != nil {
@@ -105,6 +105,24 @@ func ensureSpaceMemberTx(
 		}
 	}
 	projections := slices.Concat(params.Contact.Data.Roles, contactBrief.Roles, userRolesBefore)
+
+	// A self-join admits the caller as a member; it never makes them a manager
+	// (REQ access-grant-channels, finding F13). The extension's join policy
+	// decides who may become a member, not who may manage, so a self-join onto
+	// a contact whose document or brief carries an authority-conferring role,
+	// or by a user whose own record carries one for this Space, is refused:
+	// binding them would hand them that role. Only the manager channel or an
+	// invite may bind a user to a contact that confers authority. A Space user
+	// re-joining the contact that already binds them confers nothing new (the
+	// SSO sign-in flow repeats that on every sign-in) and stays allowed.
+	if request.Authorisation == dto4contactus.SpaceMembershipBySelfJoin &&
+		!isOwnRejoin(params, contactBrief, actorUserID) &&
+		facade4invitus.HasSpaceManagementAuthority(projections) {
+		return fmt.Errorf("%w: a self-join may not bind the caller to a contact that confers authority over the space", facade.ErrForbidden)
+	}
+
+	// A normal membership operation must never attach or reactivate a
+	// server-assigned role from a stale contact or user projection.
 	slices.Sort(projections)
 	for _, role := range slices.Compact(projections) {
 		if !facade4invitus.IsServerAssignedSpaceRole(request.SpaceID, role) {
@@ -140,9 +158,32 @@ func ensureSpaceMemberTx(
 	if contactBrief.UserID != "" && contactBrief.UserID != request.UserID {
 		return fmt.Errorf("%w: contact brief is already bound to another user", facade.ErrBadRequest)
 	}
-	if existingContactID, _ := params.SpaceModuleEntry.Data.GetContactBriefByUserID(request.UserID); existingContactID != "" &&
-		existingContactID != request.ContactID {
-		return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
+	// A user is bound by at most one contact (REQ one-binding-per-user). A
+	// competing binding is another contact's brief or another contact's
+	// active document: remove member leaves the removed user's document
+	// bound, so the briefs alone do not show every binding (finding F10),
+	// while an archived or deleted stale document binds nobody. Every
+	// competing binding is checked, and only when this call would establish
+	// a binding: a Space user re-joining a contact whose document and brief
+	// already bind them establishes none, so the SSO re-sign-in stays
+	// idempotent. A contact created pre-bound for a user who is not yet a
+	// Space user (an internal path) is still checked here.
+	if params.Contact.Data.UserID != request.UserID || contactBrief.UserID != request.UserID ||
+		!slices.Contains(params.Space.Data.UserIDs, request.UserID) {
+		for id, brief := range params.SpaceModuleEntry.Data.Contacts {
+			if id != request.ContactID && brief != nil && brief.UserID == request.UserID {
+				return fmt.Errorf("%w: user is already represented by another contact", facade.ErrBadRequest)
+			}
+		}
+		boundDocIDs, err := activeContactIDsByUserID(ctx, tx, request.SpaceID, request.UserID)
+		if err != nil {
+			return err
+		}
+		for _, id := range boundDocIDs {
+			if id != request.ContactID {
+				return fmt.Errorf("%w: user is already bound to another contact", facade.ErrBadRequest)
+			}
+		}
 	}
 
 	updateContactUserBinding(params, contactBrief, request.UserID)
@@ -182,6 +223,13 @@ func ensureSpaceMemberTx(
 		Updates: userUpdates,
 	})
 	return nil
+}
+
+// isOwnRejoin reports whether a self-join is a Space user re-joining the
+// contact whose document and brief already bind them.
+func isOwnRejoin(params *dal4contactus.ContactWorkerParams, brief *briefs4contactus.ContactBrief, actorUserID string) bool {
+	return slices.Contains(params.Space.Data.UserIDs, actorUserID) &&
+		params.Contact.Data.UserID == actorUserID && brief.UserID == actorUserID
 }
 
 // canManageMembership reports whether brief's holder may manage the space's
@@ -242,27 +290,6 @@ func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error 
 	return authorizeActingOnMembers(params.ContactusSpaceWorkerParams, params.Contact.Data.UserID, briefUserID)
 }
 
-// authorizeMembershipEnd gates the bulk writers (DeleteContact,
-// SetContactsStatus) when they end a user's membership through a contact --
-// an active, user-bound member document, or a brief (briefBefore, as it was
-// before the change) that binds a user with the member role -- by the same
-// rule authorizeMembershipChange applies to RemoveSpaceMember and
-// ArchiveContact. Without it, any member of a Space could delete or archive
-// another member's contact -- the payer's included -- and so trigger every
-// extension's member-removal hook (seat release, payer-left cancellation).
-// Any other contact passes. Call it before the writer removes any brief: the
-// caller's own authority is read from the briefs.
-func authorizeMembershipEnd(params *dal4contactus.ContactusSpaceWorkerParams, contact dal4contactus.ContactEntry, briefBefore *briefs4contactus.ContactBrief) error {
-	if len(dal4contactus.MembershipHolders(contact.Data.ContactBase, briefBefore)) == 0 {
-		return nil
-	}
-	var briefUserID string
-	if briefBefore != nil {
-		briefUserID = briefBefore.UserID
-	}
-	return authorizeActingOnMembers(params, contact.Data.UserID, briefUserID)
-}
-
 // authorizeActingOnMembers passes when the caller can manage membership in the
 // Space, or when every one of boundUserIDs that is set is the caller (and at
 // least one is). It is the single SELF rule of the membership-ending gates.
@@ -286,6 +313,42 @@ func authorizeActingOnMembers(params *dal4contactus.ContactusSpaceWorkerParams, 
 		return nil
 	}
 	return errSpaceMembershipManagementRequired()
+}
+
+// authorizeBriefRecreation gates re-creating a contact's missing brief from
+// its document, by a status restore or a contact edit (findings F3, F11). The
+// brief would carry the document's roles, and every Contactus role gate reads
+// authority from briefs, so this is a write of those roles: an
+// authority-conferring role among them needs a caller with a grantor role,
+// and nobody may write one onto a contact bound to them (REQ
+// authority-roles-need-a-grantor; the same shared table update_contact uses).
+// The brief is absent, so only the document can bind the caller.
+func authorizeBriefRecreation(params *dal4contactus.ContactusSpaceWorkerParams, doc briefs4contactus.ContactBase) error {
+	callerUserID := params.UserID()
+	var callerRoles []const4contactus.SpaceMemberRole
+	if _, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID); callerBrief != nil {
+		callerRoles = callerBrief.Roles
+	}
+	targetIsCaller := doc.UserID != "" && doc.UserID == callerUserID
+	return facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, doc.Roles, nil)
+}
+
+// userBoundElsewhere reports whether a contact other than contactID binds
+// userID in the Space: by its brief, or by its active document (REQ
+// one-binding-per-user; an archived or deleted document binds nobody). The
+// documents come from the existing userID query, so call it before the
+// transaction's first write. contactID "" means a contact being created.
+func userBoundElsewhere(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, module *dbo4contactus.ContactusSpaceDbo, contactID, userID string) (bool, error) {
+	for id, brief := range module.Contacts {
+		if id != contactID && brief != nil && brief.UserID == userID {
+			return true, nil
+		}
+	}
+	ids, err := activeContactIDsByUserID(ctx, tx, spaceID, userID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(ids, func(id string) bool { return id != contactID }), nil
 }
 
 // briefBindsMember reports whether a Space brief binds a user with the member

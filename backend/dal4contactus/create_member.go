@@ -27,6 +27,10 @@ func (v *CreateMemberRequest) Validate() error {
 	if err := v.CreatePersonRequest.Validate(); err != nil {
 		return err
 	}
+	// A created member contact binds no user (finding F9).
+	if err := dto4contactus.RefuseClientUserBinding("userID", v.UserID); err != nil {
+		return err
+	}
 	if err := v.WithRelated.Validate(); err != nil {
 		return validation.NewBadRequestError(err)
 	}

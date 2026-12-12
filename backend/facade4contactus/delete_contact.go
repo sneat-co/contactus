@@ -41,11 +41,21 @@ func deleteContactTxWorker(
 	if err = params.GetRecords(ctx, tx, contact.Record); err != nil {
 		return err
 	}
+	if !contact.Record.Exists() {
+		return fmt.Errorf("contact %q does not exist", contactID)
+	}
 
 	var subContacts []dal4contactus.ContactEntry
 	subContacts, err = GetRelatedContacts(ctx, tx, params.Space.ID, RelatedAsChild, 0, -1, []dal4contactus.ContactEntry{contact})
 	if err != nil {
 		return fmt.Errorf("failed to get related contacts: %w", err)
+	}
+	// Every document of the cascade must exist, checked up front: before the
+	// membership gate, and before anything is written.
+	for _, descendant := range subContacts {
+		if !descendant.Record.Exists() {
+			return fmt.Errorf("descendant contact %q of contact %q does not exist", descendant.ID, contactID)
+		}
 	}
 
 	// The briefs as they were before this change, for the gate and the
@@ -62,20 +72,22 @@ func deleteContactTxWorker(
 	}
 	changedContacts := make([]deletedContactChange, 0, len(cascade))
 	contactKeysToDelete := make([]*record.Key, 0, len(cascade))
-	var holders []string
+	ending := newMembershipEnding(params, cascade, briefsBefore)
+	if err = ending.prepare(ctx, tx); err != nil {
+		return err
+	}
 	// Every gate runs before any brief is removed: the caller's own authority
 	// is read from the briefs.
 	for _, candidate := range cascade {
-		briefBefore := briefsBefore[candidate.ID]
-		// An already deleted document is skipped unless this deletion removes
-		// a brief that still binds a member.
-		if candidate.Data.Status == dbmodels.StatusDeleted && !briefBindsMember(briefBefore) {
-			continue
-		}
-		if err = authorizeMembershipEnd(params, candidate, briefBefore); err != nil {
+		ends, err := ending.gate(candidate)
+		if err != nil {
 			return err
 		}
-		holders = append(holders, dal4contactus.MembershipHolders(candidate.Data.ContactBase, briefBefore)...)
+		// An already deleted document is skipped unless this deletion ends
+		// the access of a user its brief still binds.
+		if candidate.Data.Status == dbmodels.StatusDeleted && !ends {
+			continue
+		}
 		changedContacts = append(changedContacts, deletedContactChange{
 			contact: candidate,
 			before:  dal4contactus.NewContactAuthorityState(candidate.Data.ContactBase),
@@ -88,6 +100,10 @@ func deleteContactTxWorker(
 	// persist the update (a raw append to SpaceModuleUpdates fails that guard).
 	// Every deleted contact loses its brief, descendants included: a brief left
 	// behind would keep a deleted contact's member binding in the Space.
+	if err = ending.refuseEmptyingSpace(); err != nil {
+		return err
+	}
+
 	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactID))
 	for _, descendant := range subContacts {
 		if params.SpaceModuleEntry.Data.HasContact(descendant.ID) {
@@ -104,22 +120,22 @@ func deleteContactTxWorker(
 	if len(changedContacts) == 0 {
 		return nil
 	}
-	// Evidence for the member-removal hook, read before the first write.
-	userContacts, err := dal4contactus.ReadUserSpaceContacts(ctx, tx, params.Space.ID, holders...)
-	if err != nil {
-		return err
-	}
+	// Evidence for the member-removal hook, from the records prepare read.
+	userContacts := ending.readUsers()
 	epochs := new(briefs4contactus.ContactBase)
 	epochs.RotateAuthorityGenerations()
 	contactsUpdates := []update.Update{update.ByFieldName("status", dbmodels.StatusDeleted), update.ByFieldName("membershipGeneration", epochs.MembershipGeneration), update.ByFieldName("bindingGeneration", epochs.BindingGeneration)}
 	if err = tx.UpdateMulti(ctx, contactKeysToDelete, contactsUpdates); err != nil {
 		return fmt.Errorf("failed to set contacts status to %v: %w", contactsUpdates[0].Value(), err)
 	}
+	if err = ending.revoke(ctx, tx); err != nil {
+		return err
+	}
 	for _, changed := range changedContacts {
 		changed.contact.Data.Status = dbmodels.StatusDeleted
 		changed.contact.Data.MembershipGeneration = epochs.MembershipGeneration
 		changed.contact.Data.BindingGeneration = epochs.BindingGeneration
-		if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, userContacts, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started); err != nil {
+		if err = dal4contactus.RecordContactAuthorityTransition(ctx, tx, params.SpaceModuleEntry.Data, userContacts, params.Space.ID, changed.contact.ID, &changed.before, briefsBefore[changed.contact.ID], changed.contact.Data.ContactBase, params.Started, ending.lostAccess(changed.contact.ID)...); err != nil {
 			return err
 		}
 	}

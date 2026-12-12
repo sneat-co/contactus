@@ -52,6 +52,21 @@ func validateContactRoleWrite(
 		callerRoles, targetIsCaller, roles.Add, roles.Remove)
 }
 
+// authorizeBriefRoleChange gates the effective change of a brief's roles from
+// before to after with the rules of validateContactRoleWrite: an added or
+// removed authority-conferring role needs a caller with a grantor role, and
+// nobody may add one to their own contact.
+func authorizeBriefRoleChange(params *dal4contactus.ContactWorkerParams, before, after []const4contactus.SpaceMemberRole) error {
+	added := slices.DeleteFunc(slices.Clone(after), func(role string) bool { return slices.Contains(before, role) })
+	removed := slices.DeleteFunc(slices.Clone(before), func(role string) bool { return slices.Contains(after, role) })
+	callerBrief, targetIsCaller := callerAuthorityOverContact(params)
+	var callerRoles []const4contactus.SpaceMemberRole
+	if callerBrief != nil {
+		callerRoles = callerBrief.Roles
+	}
+	return facade4invitus.ValidateSpaceMemberRoleWrite(callerRoles, targetIsCaller, added, removed)
+}
+
 // callerAuthorityOverContact resolves, for the contact this worker is about to
 // write, the caller's OWN brief in the same space (the thing every role gate in
 // this package reads as authority) and whether the target contact IS the
@@ -69,8 +84,12 @@ func callerAuthorityOverContact(
 	params *dal4contactus.ContactWorkerParams,
 ) (callerBrief *briefs4contactus.ContactBrief, targetIsCaller bool) {
 	callerUserID := params.UserID()
-	callerContactID, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
-	targetIsCaller = (callerContactID != "" && callerContactID == params.Contact.ID) ||
+	_, callerBrief = params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
+	// The target's own brief and document decide whether it is the caller's,
+	// not a first-match lookup of the caller's brief, which with two legacy
+	// briefs binding the caller could name the other one.
+	targetBrief := params.SpaceModuleEntry.Data.Contacts[params.Contact.ID]
+	targetIsCaller = (targetBrief != nil && callerUserID != "" && targetBrief.UserID == callerUserID) ||
 		(params.Contact.Data.UserID != "" && params.Contact.Data.UserID == callerUserID)
 	return callerBrief, targetIsCaller
 }

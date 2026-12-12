@@ -11,13 +11,12 @@ package facade4contactus
 // fixture), and the two answers are compared in full: the error class (Go has
 // no check numbers) and the whole projected state, including this step's
 // departure notices. Asking from Go's pre-state lets a sequence continue past
-// a known divergence and makes every mismatch a one-step repro (state, op).
+// a mismatch and makes every mismatch a one-step repro (state, op).
 //
-// A mismatch is tolerated only when one of the rules in membershipDivergences
-// fires: each rule is a known finding (formal/PILOT.md) with a trigger and an
-// exact computation of what Go does instead. Anything else fails as
-// unexplained. Hand-written acceptance cases pin the complete state on both
-// sides, and fail if a pinned divergence stops diverging.
+// Every mismatch fails. (Until PR #213 fixed them, known findings were
+// tolerated by exact divergence rules and pinned acceptance steps; with none
+// open, that machinery was removed. A newly found divergence is fixed, or
+// reintroduces it with formal/PILOT.md's record.)
 //
 // Run (from backend/):
 //
@@ -53,17 +52,14 @@ type stepRecord struct {
 	goStep goStep
 	post   mState // Go's projected post-state with this step's notices
 
-	main         int // index of the main oracle scenario
-	shadow       int // index of the rule's shadow scenario, -1 if none
-	answer       mResult
-	shadowAnswer *mResult
+	main   int // index of the oracle scenario
+	answer mResult
 }
 
 // verdict is the comparison of one step.
 type verdict struct {
-	agree      bool
-	divergence string   // finding id of the rule that explained a mismatch
-	diffs      []string // why Go and the model disagree (empty when agree)
+	agree bool
+	diffs []string // why Go and the model disagree (empty when agree)
 }
 
 func compareStep(r *stepRecord) verdict {
@@ -79,345 +75,7 @@ func compareStep(r *stepRecord) verdict {
 	if len(diffs) == 0 {
 		return verdict{agree: true}
 	}
-	for _, rule := range membershipDivergences {
-		if !rule.applies(r) {
-			continue
-		}
-		wantClass, wantState, ok := rule.expectGo(r)
-		if !ok {
-			continue
-		}
-		if wantClass == r.goStep.class && len(diffStates(wantState, r.post)) == 0 {
-			return verdict{divergence: rule.id, diffs: diffs}
-		}
-	}
 	return verdict{diffs: diffs}
-}
-
-// ---------------------------------------------------------------------------
-// Known divergences on origin/main, as exact rules.
-
-// divergenceRule explains one kind of mismatch. applies is the trigger, over
-// the step and the model's answer; expectGo computes Go's exact class and
-// post-state (ok=false when the rule cannot compute it for this step). A
-// mismatch is explained only when Go equals that computation in full.
-type divergenceRule struct {
-	id       string
-	summary  string
-	applies  func(r *stepRecord) bool
-	shadow   func(r *stepRecord) *mScenario // an extra oracle question the rule needs, or nil
-	expectGo func(r *stepRecord) (class string, state mState, ok bool)
-}
-
-const phantomUser = "ZZphantom"
-
-var membershipDivergences = []divergenceRule{
-	{
-		id:      "F9",
-		summary: "createMember/createContact naming a user: the model refuses (BadRequest .0a); Go binds that user to the new contact",
-		applies: func(r *stepRecord) bool {
-			return (r.op.Op == "createMember" || r.op.Op == "createContact") && r.op.User != "" &&
-				r.answer.Error == classBadRequest && strings.HasSuffix(r.answer.Check, ".0a")
-		},
-		// The model's answer to the same request without the user.
-		shadow: func(r *stepRecord) *mScenario {
-			if (r.op.Op != "createMember" && r.op.Op != "createContact") || r.op.User == "" {
-				return nil
-			}
-			op := r.op
-			op.User = ""
-			sc := stepScenario(r.pre, op)
-			return &sc
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			if r.shadowAnswer == nil || r.shadowAnswer.State == nil {
-				return "", mState{}, false
-			}
-			s := r.shadowAnswer.State.clone()
-			if r.shadowAnswer.OK {
-				id := r.shadowAnswer.NewContact
-				d, b := s.Docs[id], s.Briefs[id]
-				d.UserID, b.UserID = sp(r.op.User), sp(r.op.User)
-				s.Docs[id], s.Briefs[id] = d, b
-			}
-			return r.shadowAnswer.class(), s, true
-		},
-	},
-	{
-		id:      "F10",
-		summary: "ensureMember binding a user another contact's document still binds: the model refuses (BadRequest .7); Go looks only at briefs",
-		applies: func(r *stepRecord) bool {
-			return r.op.Op == "ensureMember" && r.op.User != "" && r.answer.Check == "ensureMember.7" && len(docOnlyBindings(r.pre, r.op.Contact, r.op.User)) > 0
-		},
-		// The model on a pre-state where those documents bind nobody.
-		shadow: func(r *stepRecord) *mScenario {
-			if r.op.Op != "ensureMember" || r.op.User == "" || f13Candidate(r) {
-				return nil // F13's shadow clears these bindings too
-			}
-			ids := docOnlyBindings(r.pre, r.op.Contact, r.op.User)
-			if len(ids) == 0 {
-				return nil
-			}
-			pre := r.pre.clone()
-			for _, id := range ids {
-				d := pre.Docs[id]
-				d.UserID = nil
-				pre.Docs[id] = d
-			}
-			sc := stepScenario(pre, r.op)
-			return &sc
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			if r.shadowAnswer == nil || r.shadowAnswer.State == nil || f13Candidate(r) {
-				return "", mState{}, false
-			}
-			s := r.shadowAnswer.State.clone()
-			for _, id := range docOnlyBindings(r.pre, r.op.Contact, r.op.User) {
-				d := s.Docs[id]
-				d.UserID = sp(r.op.User)
-				s.Docs[id] = d
-			}
-			return r.shadowAnswer.class(), s, true
-		},
-	},
-	{
-		id:      "F13",
-		summary: "a self-join onto a contact (or by a user record) carrying an authority-conferring role: the model refuses (Forbidden .5a); Go has no such check, binds the user and keeps the roles",
-		applies: func(r *stepRecord) bool {
-			return f13Candidate(r) && r.answer.Check == "ensureMember.5a" && r.shadowAnswer != nil && r.shadowAnswer.OK
-		},
-		// The model on a pre-state without those authority roles (and, as
-		// F10's shadow, without document-only bindings of the user): what
-		// Go's remaining checks answer.
-		shadow: func(r *stepRecord) *mScenario {
-			if !f13Candidate(r) {
-				return nil
-			}
-			pre := r.pre.clone()
-			d, b := pre.Docs[r.op.Contact], pre.Briefs[r.op.Contact]
-			d.Roles, b.Roles = withoutAuthority(d.Roles), withoutAuthority(b.Roles)
-			pre.Docs[r.op.Contact] = d
-			if _, ok := pre.Briefs[r.op.Contact]; ok {
-				pre.Briefs[r.op.Contact] = b
-			}
-			if rec, ok := pre.UserRecords[r.op.User]; ok {
-				if e, ok := rec.Spaces[modelSpaceID]; ok {
-					rec.Spaces = maps.Clone(rec.Spaces)
-					e.Roles = withoutAuthority(e.Roles)
-					rec.Spaces[modelSpaceID] = e
-					pre.UserRecords[r.op.User] = rec
-				}
-			}
-			for _, id := range docOnlyBindings(r.pre, r.op.Contact, r.op.User) {
-				dd := pre.Docs[id]
-				dd.UserID = nil
-				pre.Docs[id] = dd
-			}
-			sc := stepScenario(pre, r.op)
-			return &sc
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			if r.shadowAnswer == nil || r.shadowAnswer.State == nil {
-				return "", mState{}, false
-			}
-			s := r.shadowAnswer.State.clone()
-			c := r.op.Contact
-			if d, ok := s.Docs[c]; ok {
-				d.Roles = sortedSet(append(slices.Clone(d.Roles), r.pre.Docs[c].Roles...))
-				s.Docs[c] = d
-			}
-			if b, ok := s.Briefs[c]; ok {
-				b.Roles = sortedSet(append(slices.Clone(b.Roles), r.pre.Briefs[c].Roles...))
-				s.Briefs[c] = b
-			}
-			if rec, ok := s.UserRecords[r.op.User]; ok {
-				if e, ok := rec.Spaces[modelSpaceID]; ok {
-					if old, ok := r.pre.UserRecords[r.op.User].Spaces[modelSpaceID]; ok && old.ContactID == e.ContactID {
-						rec.Spaces = maps.Clone(rec.Spaces)
-						e.Roles = sortedSet(append(slices.Clone(e.Roles), old.Roles...))
-						rec.Spaces[modelSpaceID] = e
-						s.UserRecords[r.op.User] = rec
-					}
-				}
-			}
-			for _, id := range docOnlyBindings(r.pre, c, r.op.User) {
-				d := s.Docs[id]
-				d.UserID = sp(r.op.User)
-				s.Docs[id] = d
-			}
-			return classOK, s.normalized(), true
-		},
-	},
-	{
-		// The check-order consequence of F13: both refuse, with different
-		// classes. Uses F13's shadow answer (the model without the authority
-		// roles), which must refuse at check 7.
-		id:      "F13-order",
-		summary: "a self-join F13 covers, that Go refuses anyway at its binding check: the model refuses first at .5a (Forbidden); Go has no check 5a and refuses at check 7 (BadRequest), changing nothing",
-		applies: func(r *stepRecord) bool {
-			return f13Candidate(r) && r.answer.Check == "ensureMember.5a" && r.shadowAnswer != nil &&
-				!r.shadowAnswer.OK && r.shadowAnswer.Check == "ensureMember.7" && r.shadowAnswer.class() == classBadRequest
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			s := r.pre.clone()
-			s.Notices = nil
-			return classBadRequest, s, true
-		},
-	},
-	{
-		id:      "F3",
-		summary: "setStatus(active) re-creating a brief with authority roles: the model refuses (Forbidden .3, incl. M4's no-self rule); Go re-creates it for any caller",
-		applies: func(r *stepRecord) bool {
-			return r.op.Op == "setStatus" && r.op.Status == "active" && r.answer.Check == "setStatus.3" &&
-				len(r.pre.ServerAssigned) == 0
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			s := r.pre.clone()
-			for _, c := range cascadeOf(r.pre, r.op.Contacts) {
-				if d, ok := s.Docs[c]; ok {
-					d.Status = "active"
-					s.Docs[c] = d
-				}
-			}
-			for _, c := range r.op.Contacts {
-				if _, has := s.Briefs[c]; has {
-					continue
-				}
-				if d, ok := s.Docs[c]; ok {
-					s.Briefs[c] = mBrief{UserID: d.UserID, Roles: d.Roles}
-				}
-			}
-			s.Notices = nil
-			return classOK, s, true
-		},
-	},
-	{
-		id:      "F11",
-		summary: "a contact edit re-creating an absent brief: the model applies the grantor check (.8) and creates none for a non-active document; Go re-creates it without the check, whatever the status",
-		applies: func(r *stepRecord) bool {
-			if r.op.Op != "setRoles" && r.op.Op != "editContact" {
-				return false
-			}
-			d, hasDoc := r.pre.Docs[r.op.Contact]
-			_, hasBrief := r.pre.Briefs[r.op.Contact]
-			if !hasDoc || hasBrief || len(r.pre.ServerAssigned) > 0 {
-				return false
-			}
-			refusedAt8 := r.answer.Check == r.op.Op+".8"
-			allowedNoBrief := r.answer.OK && d.Status != "active"
-			return refusedAt8 || allowedNoBrief
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			s := r.pre.clone()
-			d := s.Docs[r.op.Contact]
-			if r.op.Op == "setRoles" {
-				roles := slices.DeleteFunc(slices.Clone(d.Roles), func(x string) bool { return slices.Contains(derefRoles(r.op.Remove), x) })
-				roles = sortedSet(append(roles, derefRoles(r.op.Add)...))
-				if slices.Equal(roles, d.Roles) {
-					return "", mState{}, false // no change: Go writes nothing
-				}
-				d.Roles = roles
-			}
-			s.Docs[r.op.Contact] = d
-			s.Briefs[r.op.Contact] = mBrief{UserID: d.UserID, Roles: d.Roles}
-			s.Notices = nil
-			return classOK, s, true
-		},
-	},
-	{
-		id:      "F4",
-		summary: "deleteContact/setStatus(archived|deleted) of a membership holder: the model (revokeAccess) ends the user's access; Go removes the brief and keeps the access",
-		applies: func(r *stepRecord) bool {
-			return r.op.Op == "deleteContact" || (r.op.Op == "setStatus" && r.op.Status != "active")
-		},
-		// The model with a phantom Space user, so that a revocation the
-		// model refuses as emptying the Space (check .5 / .3b) still yields
-		// the model's post-state; Go has no such check because it revokes
-		// nothing.
-		shadow: func(r *stepRecord) *mScenario {
-			if r.op.Op != "deleteContact" && (r.op.Op != "setStatus" || r.op.Status == "active") {
-				return nil
-			}
-			pre := r.pre.clone()
-			pre.SpaceUsers = append(pre.SpaceUsers, phantomUser)
-			pre.ModuleUsers = append(pre.ModuleUsers, phantomUser)
-			sc := stepScenario(pre, r.op)
-			return &sc
-		},
-		expectGo: func(r *stepRecord) (string, mState, bool) {
-			var m mState
-			switch {
-			case r.answer.OK:
-				m = r.answer.State.clone()
-			case (r.answer.Check == "setStatus.5" || r.answer.Check == "deleteContact.3b") && r.shadowAnswer != nil && r.shadowAnswer.OK:
-				m = r.shadowAnswer.State.clone()
-				m.SpaceUsers = slices.DeleteFunc(m.SpaceUsers, func(u string) bool { return u == phantomUser })
-				m.ModuleUsers = slices.DeleteFunc(m.ModuleUsers, func(u string) bool { return u == phantomUser })
-			default:
-				return "", mState{}, false
-			}
-			revoked := false
-			for _, u := range r.pre.SpaceUsers {
-				if !slices.Contains(m.SpaceUsers, u) {
-					revoked = true
-					m.SpaceUsers = append(m.SpaceUsers, u)
-					if rec, ok := r.pre.UserRecords[u]; ok {
-						m.UserRecords[u] = rec
-					}
-				}
-			}
-			for _, u := range r.pre.ModuleUsers {
-				if !slices.Contains(m.ModuleUsers, u) {
-					m.ModuleUsers = append(m.ModuleUsers, u)
-				}
-			}
-			if !revoked {
-				return "", mState{}, false
-			}
-			return classOK, m.normalized(), true
-		},
-	},
-}
-
-// f13Candidate: a self-join where the model's check 5a can refuse: the
-// contact's document or brief, or the user's record for the Space, carries an
-// authority-conferring role, and the exemption (a Space user re-joining the
-// contact whose document and brief already bind them) does not hold.
-func f13Candidate(r *stepRecord) bool {
-	if r.op.Op != "ensureMember" || r.op.By != "self_join" || r.op.User == "" {
-		return false
-	}
-	d, hasDoc := r.pre.Docs[r.op.Contact]
-	b := r.pre.Briefs[r.op.Contact]
-	if !hasDoc {
-		return false
-	}
-	if slices.Contains(r.pre.SpaceUsers, r.op.Caller) && strOrEmpty(d.UserID) == r.op.Caller && strOrEmpty(b.UserID) == r.op.Caller {
-		return false
-	}
-	roles := append(append(slices.Clone(d.Roles), b.Roles...), r.pre.UserRecords[r.op.User].Spaces[modelSpaceID].Roles...)
-	return slices.ContainsFunc(roles, func(x string) bool { return slices.Contains(authorityRoles, x) })
-}
-
-func withoutAuthority(roles []string) []string {
-	return slices.DeleteFunc(slices.Clone(roles), func(x string) bool { return slices.Contains(authorityRoles, x) })
-}
-
-// docOnlyBindings lists the contacts other than contact whose document binds
-// user while no brief binds user through that contact: the bindings Go's
-// ensureMember does not see (F10).
-func docOnlyBindings(s mState, contact, user string) (ids []string) {
-	for id, d := range s.Docs {
-		if id == contact || strOrEmpty(d.UserID) != user {
-			continue
-		}
-		if b, ok := s.Briefs[id]; ok && strOrEmpty(b.UserID) == user {
-			continue
-		}
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	return ids
 }
 
 // cascadeOf is the listed contacts and their descendants (children,
@@ -451,7 +109,7 @@ func runSequence(t testing.TB, fixture mState, ops []mOp) (steps []*stepRecord) 
 	for _, op := range ops {
 		pre := w.project()
 		g := w.runOp(op)
-		steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
+		steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices)})
 	}
 	return steps
 }
@@ -463,27 +121,10 @@ func askOracle(t *testing.T, oracle string, steps []*stepRecord) {
 	for _, r := range steps {
 		r.main = len(scenarios)
 		scenarios = append(scenarios, stepScenario(r.pre, r.op))
-		r.shadow = -1
-		for _, rule := range membershipDivergences {
-			if rule.shadow == nil {
-				continue
-			}
-			if sc := rule.shadow(r); sc != nil {
-				if r.shadow >= 0 {
-					t.Fatalf("harness: two rules want a shadow scenario for %s", r.op)
-				}
-				r.shadow = len(scenarios)
-				scenarios = append(scenarios, *sc)
-			}
-		}
 	}
 	answers := runOracle(t, oracle, scenarios)
 	for _, r := range steps {
 		r.answer = answers[r.main].Results[0]
-		if r.shadow >= 0 {
-			a := answers[r.shadow].Results[0]
-			r.shadowAnswer = &a
-		}
 	}
 }
 
@@ -625,7 +266,7 @@ func recordMembershipEvidence(t *testing.T, suite string, outcome map[string]any
 				"feature":    "spec/features/space-membership",
 			},
 			"policy":       "Policy.today only (production has no policy switches); endingByStatusOrDelete = revokeAccess, the model's default (finding M2)",
-			"establishes":  "agreement with the model, or a listed divergence computed exactly, on the steps tried",
+			"establishes":  "agreement with the model on the steps tried",
 			"doesNotProve": "correctness of the Go code on all inputs",
 			"suites":       map[string]any{},
 		}
@@ -728,7 +369,7 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 				steps = append(steps, nil)
 				break
 			}
-			steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices), shadow: -1})
+			steps = append(steps, &stepRecord{pre: pre, op: op, goStep: g, post: stateWithNotices(w.project(), g.notices)})
 			all = append(all, steps[len(steps)-1])
 		}
 		w.close()
@@ -736,7 +377,6 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 	}
 	askOracle(t, oracle, all)
 
-	divergences := map[string]int{}
 	var unexplained []map[string]any
 	agreed := 0
 	for _, run := range runs {
@@ -748,8 +388,6 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			switch {
 			case v.agree:
 				agreed++
-			case v.divergence != "":
-				divergences[v.divergence]++
 			default:
 				repro := shrinkMismatch(t, oracle, run.fixture, run.ops[:i+1])
 				pre, _ := json.Marshal(r.pre)
@@ -768,26 +406,17 @@ func runRandomSequences(t *testing.T, oracle string, seed uint64, cases int) map
 			}
 		}
 	}
-	t.Logf("random: %d sequences, %d compared steps: %d agree, %d listed divergences %v, %d unexplained; sequences ended at a step not compared %v",
-		len(runs), len(all), agreed, sumCounts(divergences), divergences, len(unexplained), excluded)
+	t.Logf("random: %d sequences, %d compared steps: %d agree, %d mismatches; sequences ended at a step not compared %v",
+		len(runs), len(all), agreed, len(unexplained), excluded)
 	return map[string]any{
 		"sequences":             len(runs),
 		"steps":                 len(all),
 		"agree":                 agreed,
-		"expectedDivergences":   divergences,
-		"f13Note":               "F13 counts only Go-allowed authority acquisitions; F13-order counts self-joins both refuse: the model at ensureMember.5a (Forbidden), Go at its binding check 7 (BadRequest), unchanged",
 		"unexplainedMismatches": unexplained,
 		"excludedSteps":         excluded,
 		"exclusionRule":         "a step is run but not compared when its outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); the sequence ends after it",
 		"failed":                len(unexplained) > 0,
 	}
-}
-
-func sumCounts(m map[string]int) (n int) {
-	for _, v := range m {
-		n += v
-	}
-	return n
 }
 
 // shrinkMismatch returns the shortest op prefix (from the fixture) that still
@@ -802,7 +431,7 @@ func shrinkMismatch(t *testing.T, oracle string, fixture mState, ops []mOp) stri
 		}
 		askOracle(t, oracle, steps[len(steps)-1:])
 		v := compareStep(steps[len(steps)-1])
-		return !v.agree && v.divergence == ""
+		return !v.agree
 	}
 	cur := slices.Clone(ops)
 	for i := 0; i < len(cur)-1; {

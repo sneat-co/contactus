@@ -363,20 +363,99 @@ def archivedC : State :=
 
 /-! ## Model findings, as executable witnesses (see formal/PILOT.md)
 
-M3: under the Feature's text, `setStatus` and `deleteContact` gate and revoke
-only for membership holders. Once a contact has lost `member` (archiveContact),
-any Space user can delete it: its brief goes, its user keeps access, and REQ
-`projections-consistent` item 3 fails. It also bypasses the last-owner rule. -/
+M3 (resolved): `setStatus` and `deleteContact` used to gate and revoke only for
+membership holders. Once a contact had lost `member` (archiveContact), any Space
+user could delete it: its brief went, its user kept access, and REQ
+`projections-consistent` item 3 failed; it also bypassed the last-owner rule.
+The Feature now gates and revokes for a contact whose brief binds a Space user
+too (`endsAccess`, `revokedIn`). -/
 
+#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.deleteContact "cA") ==
+  some (.forbidden, "deleteContact.3a")
+#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.setStatus ["cA"] "archived") ==
+  some (.forbidden, "setStatus.4")
 #guard
-  let s := execAll today fixture [("A", .archiveContact "cA"), ("C", .deleteContact "cA")]
-  allowed today (exec today fixture "A" (.archiveContact "cA")) "C" (.deleteContact "cA") &&
-    s.isSpaceUser "A" && briefOf s "cA" == none && !consistent s
+  let s := execAll today fixture [("A", .archiveContact "cA"), ("B", .deleteContact "cA")]
+  allowed today (exec today fixture "A" (.archiveContact "cA")) "B" (.deleteContact "cA") &&
+    !s.isSpaceUser "A" && briefOf s "cA" == none && consistent s
 #guard
   let p : Policy := { lastOwnerMayStepDown := false }
   let s0 := execAll p fixture [("A2", .setRoles "cA2" [] ["owner"]), ("A", .archiveContact "cA")]
-  let s := exec p s0 "C" (.deleteContact "cA")
-  owners s0 == ["A"] && allowed p s0 "C" (.deleteContact "cA") && owners s == [] && !s.spaceUsers.isEmpty
+  owners s0 == ["A"] && refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
+-- A stale duplicate (only its document binds the user) ends no access.
+def fxDuplicateDoc : State :=
+  { fixture with docs := fixture.docs ++ [("cDup", { user := some "C", roles := ["member"] })]
+                 briefs := fixture.briefs ++ [("cDup", { roles := ["member"] })] }
+#guard
+  let s := exec today fxDuplicateDoc "B" (.deleteContact "cDup")
+  allowed today fxDuplicateDoc "B" (.deleteContact "cDup") && s.isSpaceUser "C" && consistent s
+#guard refusal today fxDuplicateDoc "E" (.deleteContact "cDup") == none
+#guard refusal today fxDuplicateDoc "A2" (.setStatus ["cDup"] "deleted") == none
+
+/-! Review r1 of PR #213 -/
+
+-- setRoles 7b: the brief gets the document's whole role set; on a drifted
+-- contact the effective change to the brief takes check 4's rules.
+def fxDocAdminC : State :=
+  { fixture with docs := put fixture.docs "cC" { user := some "C", roles := ["admin", "member"] } }
+#guard refusal today fxDocAdminC "C" (.setRoles "cC" ["adult"] []) == some (.forbidden, "setRoles.7b")
+#guard refusal today fxDocAdminC "E" (.setRoles "cC" ["adult"] []) == some (.forbidden, "setRoles.7b")
+#guard briefRoles (exec today fxDocAdminC "B" (.setRoles "cC" ["adult"] [])) "cC" == ["admin", "adult", "member"]
+-- Ending ownership: a stale duplicate whose brief binds C, while C's record
+-- names cC, revokes nobody; a document-only binding the record names does.
+def fxDupBoundC : State :=
+  { fixture with docs := fixture.docs ++ [("cDup", { user := some "C", roles := ["member"] })]
+                 briefs := fixture.briefs ++ [("cDup", { user := some "C", roles := ["member"] })] }
+#guard
+  let s := exec today fxDupBoundC "B" (.deleteContact "cDup")
+  s.isSpaceUser "C" && s.notices.isEmpty && consistent s
+#guard !(exec today fxDupBoundC "B" (.setStatus ["cC", "cDup"] "archived")).isSpaceUser "C"
+def fxNoBriefC : State := { fixture with briefs := del fixture.briefs "cC" }
+#guard !(exec today fxNoBriefC "E" (.setStatus ["cC"] "archived")).isSpaceUser "C"
+-- Ending the contact C's record names revokes C even while a duplicate's
+-- brief survives.
+#guard
+  let s := exec today fxDupBoundC "B" (.setStatus ["cC"] "archived")
+  !s.isSpaceUser "C" && consistent s
+-- Restoring an ended contact whose user was bound to another contact since is
+-- refused (one binding per user).
+#guard
+  let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
+                                  ("B", .ensureMember "cK" (some "C") false "manager")]
+  s.isSpaceUser "C" && refusal today s "B" (.setStatus ["cC"] "active") == some (.badRequest, "setStatus.3b")
+#guard
+  let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
+                                  ("B", .ensureMember "cK" (some "C") false "manager")]
+  refusal today s "B" (.editContact "cC") == none
+-- Restoring two brief-less contacts that bind one user in one call is refused.
+#guard
+  let s := execAll today fixture [("B", .setStatus ["cC"] "archived"),
+                                  ("B", .ensureMember "cK" (some "C") false "manager"),
+                                  ("B", .setStatus ["cK"] "archived")]
+  consistent s && refusal today s "B" (.setStatus ["cC", "cK"] "active") == some (.badRequest, "setStatus.3b")
+-- Review r2: a restore checks every binding it activates, descendants too.
+def fxParentOfC : State :=
+  { fixture with docs := fixture.docs ++ [("cP", { roles := ["member"], children := ["cC"] })]
+                 briefs := fixture.briefs ++ [("cP", { roles := ["member"] })] }
+#guard
+  let s := execAll today fxParentOfC [("B", .setStatus ["cP"] "archived"),
+                                      ("B", .ensureMember "cK" (some "C") false "manager")]
+  refusal today s "B" (.setStatus ["cP"] "active") == some (.badRequest, "setStatus.3b")
+-- Review r2: only a Space user's re-join skips the competition check.
+def fxPreBoundD : State :=
+  { fixture with docs := fixture.docs ++ [("cPre", { user := some "D", roles := ["member"] }),
+                                          ("cOldD", { user := some "D", roles := ["member"] })]
+                 briefs := fixture.briefs ++ [("cPre", { user := some "D", roles := ["member"] })] }
+#guard refusal today fxPreBoundD "B" (.ensureMember "cPre" (some "D") false "manager") == some (.badRequest, "ensureMember.7")
+-- Binding competition: an idempotent re-join ignores a stale duplicate; an
+-- archived stale document binds nobody; an active one competes.
+def fxDupDocC : State :=
+  { fixture with docs := fixture.docs ++ [("cDupC", { user := some "C", roles := ["member"] })] }
+#guard allowed today fxDupDocC "C" (.ensureMember "cC" (some "C") false "self_join")
+def fxOldDocD (st : Status) : State :=
+  { fixture with docs := fixture.docs ++ [("cOldD", { user := some "D", status := st })] }
+#guard allowed today (fxOldDocD .archived) "B" (.ensureMember "cK" (some "D") false "manager")
+#guard refusal today (fxOldDocD .active) "B" (.ensureMember "cK" (some "D") false "manager") == some (.badRequest, "ensureMember.7")
 
 -- M5: revokeAccess ends access only; the archived document keeps `member`.
 #guard docRoles (exec revokeEnding fixture "B" (.setStatus ["cC"] "archived")) "cC" == ["member"]
@@ -400,7 +479,11 @@ def fxOwnDoc : State := { fixture with docs := fixture.docs ++ [("cY", { user :=
 #guard refusal today fxOwnDoc "A2" (.setRoles "cY" ["adult"] []) == some (.forbidden, "setRoles.8")
 #guard refusal today fxOwnDoc "A2" (.setStatus ["cY"] "active") == some (.forbidden, "setStatus.3")
 #guard refusal today fxOwnDoc "A2" (.editContact "cY") == some (.forbidden, "editContact.8")
-#guard allowed today fxOwnDoc "A" (.editContact "cY")
+-- A passes the grantor rule, but A2's brief cA2 already binds A2, so the
+-- re-created brief is refused (one binding per user; review r1 of PR #213).
+#guard refusal today fxOwnDoc "A" (.editContact "cY") == some (.badRequest, "editContact.8b")
+def fxDocD : State := { fixture with docs := fixture.docs ++ [("cY", { user := some "D", roles := ["owner"] })] }
+#guard allowed today fxDocD "A" (.editContact "cY")
 -- M6: a contact's rank counts document and brief roles.
 def fxRankDrift : State :=
   { fixture with docs := fixture.docs ++ [("cW", { roles := ["owner"] })]

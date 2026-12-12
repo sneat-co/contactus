@@ -437,6 +437,12 @@ type mockTxForEnsure struct {
 	modifyUser func(user *dbo4userus.UserDbo)
 }
 
+// ExecuteQueryToRecordsReader answers the binding query (contacts whose
+// document binds the user) with no rows.
+func (m mockTxForEnsure) ExecuteQueryToRecordsReader(context.Context, dal.Query) (dal.RecordsReader, error) {
+	return dal.EmptyReader{}, nil
+}
+
 func (m mockTxForEnsure) GetMulti(ctx context.Context, records []record.Record) error {
 	for _, r := range records {
 		r.SetError(record.ErrNoError)

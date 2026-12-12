@@ -5,12 +5,7 @@ package facade4contactus
 // properties checked after every op.
 //
 //   - never-empty-space (REQ never-empty-space): spaceUsers is never empty.
-//   - projections-consistent (REQ projections-consistent), the items production
-//     claims: 1 (spaceUsers = moduleUsers), 2 (spaceUsers = users whose record
-//     lists S), 4 (a contact's document and brief bind the same user) and 6
-//     (defaultSpace is one of spaceIDs). Items 3 and 5 are known to break on
-//     origin/main (F4 and F11); their violations are counted and attributed,
-//     and an unattributed one fails.
+//   - projections-consistent (REQ projections-consistent), items 1 to 6.
 //   - no-self-elevation (REQ authority-roles-need-a-grantor): an allowed op
 //     never adds an authority-conferring role to the caller's own briefs.
 //     ensureMember's `owner` is exempt: today's policy lets a manager mint
@@ -20,8 +15,9 @@ package facade4contactus
 //   - repeated-remove: removeMember repeated at once by the same caller is
 //     refused, or allowed and changes nothing (no state change, no notice).
 //
-// A violation is tolerated only when it is attributed to a finding by an exact
-// trigger (see attributeViolation); anything else fails.
+// Every violation fails. (Until the membership fixes, violations of items 3
+// and 5 and of no-self-elevation were attributed to findings F3, F4, F9,
+// F11, F13 and M3; those are fixed, so nothing is attributed.)
 
 import (
 	"context"
@@ -148,110 +144,42 @@ func projectionViolations(s mState) map[int][]string {
 	return v
 }
 
+// multiplyBound lists the users more than one contact binds, through its
+// brief or its active document (REQ one-binding-per-user; an archived or
+// deleted document binds nobody).
+func multiplyBound(s mState) []string {
+	by := map[string]map[string]bool{}
+	bind := func(u *string, contactID string) {
+		if u == nil || *u == "" {
+			return
+		}
+		if by[*u] == nil {
+			by[*u] = map[string]bool{}
+		}
+		by[*u][contactID] = true
+	}
+	for id, b := range s.Briefs {
+		bind(b.UserID, id)
+	}
+	for id, d := range s.Docs {
+		if d.Status == "active" {
+			bind(d.UserID, id)
+		}
+	}
+	var users []string
+	for u, contacts := range by {
+		if len(contacts) > 1 {
+			users = append(users, u)
+		}
+	}
+	slices.Sort(users)
+	return users
+}
+
 // violation is one property failure after one op.
 type violation struct {
 	property string
 	detail   string
-}
-
-// attributeViolation names the finding an exact trigger explains, or "".
-//
-//   - projections-consistent item 3 (a Space user without exactly one brief
-//     that their record names): F9 when the op created a second contact
-//     bound to that user; F3 / F11 when the op re-created a brief that binds
-//     the user a second time; F4 when the op ended a holder's contact by
-//     deleteContact/setStatus and the user was bound by it; M3 when that
-//     contact was no longer a holder (archived first: the Feature's own text
-//     lets it be ended without revoking access). Carried-over violations
-//     (present before the op) are not re-counted.
-//   - item 5 (a brief for a non-active or missing document): F11 when this op
-//     was a contact edit that created the brief.
-//   - no-self-elevation: F13 when a self-join bound the caller to a contact
-//     (or record) that already carried the role (the model refuses at 5a);
-//     F3 when the roles came with a brief setStatus(active)
-//     re-created; F11 when update_contact re-created it; F9 when the op
-//     created a contact bound to the caller.
-func attributeViolation(pre, post mState, op mOp, v violation) string {
-	switch v.property {
-	case "projections-consistent/3":
-		if (op.Op == "createMember" || op.Op == "createContact") && op.User == v.detail {
-			return "F9" // a second brief binds the user
-		}
-		if id := recreatedBriefFor(pre, post, op, v.detail); id != "" {
-			return id // a re-created brief now binds the user a second time
-		}
-		if op.Op == "deleteContact" || (op.Op == "setStatus" && op.Status != "active") {
-			contacts := []string{op.Contact}
-			if op.Op == "setStatus" {
-				contacts = op.Contacts
-			}
-			for _, c := range cascadeOf(pre, contacts) {
-				b, hasB := pre.Briefs[c]
-				d := pre.Docs[c]
-				if (hasB && strOrEmpty(b.UserID) == v.detail) || strOrEmpty(d.UserID) == v.detail {
-					if (hasB && slices.Contains(b.Roles, "member")) || (d.Status == "active" && slices.Contains(d.Roles, "member")) {
-						return "F4"
-					}
-					return "M3"
-				}
-			}
-		}
-	case "projections-consistent/5":
-		_, had := pre.Briefs[v.detail]
-		_, has := post.Briefs[v.detail]
-		if !had && has && (op.Op == "setRoles" || op.Op == "editContact") && op.Contact == v.detail {
-			return "F11"
-		}
-	case "no-self-elevation":
-		// F13 (listed since the Feature's check 5a): a self-join acquires
-		// the authority roles already on the contact or the user's record.
-		// The property reads briefs, so the role must have been on the
-		// target's brief before the join, and that brief must bind the caller
-		// after it.
-		if r := (&stepRecord{pre: pre, op: op}); f13Candidate(r) && op.User == op.Caller {
-			gained := v.detail[strings.LastIndex(v.detail, " ")+1:]
-			preBrief, hadBrief := pre.Briefs[op.Contact]
-			postBrief, hasBrief := post.Briefs[op.Contact]
-			if hadBrief && hasBrief && slices.Contains(preBrief.Roles, gained) && strOrEmpty(postBrief.UserID) == op.Caller {
-				return "F13"
-			}
-		}
-		for id, b := range post.Briefs {
-			if strOrEmpty(b.UserID) != op.Caller {
-				continue
-			}
-			if _, had := pre.Briefs[id]; had {
-				continue
-			}
-			switch {
-			case op.Op == "setStatus" && op.Status == "active" && slices.Contains(op.Contacts, id):
-				return "F3"
-			case (op.Op == "setRoles" || op.Op == "editContact") && op.Contact == id:
-				return "F11"
-			case (op.Op == "createMember" || op.Op == "createContact") && op.ID == id && op.User == op.Caller:
-				return "F9"
-			}
-		}
-	}
-	return ""
-}
-
-// recreatedBriefFor names the finding when this op re-created a brief, from
-// its document, that binds user: F3 for setStatus(active), F11 for a contact
-// edit.
-func recreatedBriefFor(pre, post mState, op mOp, user string) string {
-	for id, b := range post.Briefs {
-		if _, had := pre.Briefs[id]; had || strOrEmpty(b.UserID) != user {
-			continue
-		}
-		switch {
-		case op.Op == "setStatus" && op.Status == "active" && slices.Contains(op.Contacts, id):
-			return "F3"
-		case (op.Op == "setRoles" || op.Op == "editContact") && op.Contact == id:
-			return "F11"
-		}
-	}
-	return ""
 }
 
 // checkProperties checks one step. With ambiguous set (the step's outcome can
@@ -269,6 +197,12 @@ func checkProperties(w *membershipWorld, pre mState, preSnap map[string]string, 
 				continue // carried over from an earlier op
 			}
 			out = append(out, violation{fmt.Sprintf("projections-consistent/%d", item), s})
+		}
+	}
+	boundBefore := multiplyBound(pre)
+	for _, u := range multiplyBound(post) {
+		if !slices.Contains(boundBefore, u) {
+			out = append(out, violation{"one-binding-per-user", u + " is bound by more than one contact"})
 		}
 	}
 	if g.class == classOK && (op.Op != "ensureMember" || !op.Owner) && !ambiguous {
@@ -301,8 +235,6 @@ func TestMembershipProperty(t *testing.T) {
 
 	checked := map[string]int{}
 	skipped := map[string]int{} // steps whose outcome can depend on an ambiguous lookup
-	attributed := map[string]int{}
-	examples := map[string]string{}
 	var failures []string
 	steps, repeats := 0, 0
 	for i := range cases {
@@ -321,7 +253,7 @@ func TestMembershipProperty(t *testing.T) {
 				ops = append(ops, op)
 				steps++
 				ambiguous := ambiguousLookup(pre, op) != ""
-				for _, p := range []string{"never-empty-space", "projections-consistent", "no-self-elevation", "refused-op-writes-nothing"} {
+				for _, p := range []string{"never-empty-space", "projections-consistent", "one-binding-per-user", "no-self-elevation", "refused-op-writes-nothing"} {
 					if p == "no-self-elevation" && ambiguous {
 						skipped[p]++
 						continue
@@ -332,15 +264,6 @@ func TestMembershipProperty(t *testing.T) {
 					var parts []string
 					for _, o := range ops {
 						parts = append(parts, o.String())
-					}
-					if id := attributeViolation(pre, post, op, v); id != "" {
-						key := v.property + " (" + id + ")"
-						if attributed[key] == 0 {
-							examples[key] = fmt.Sprintf("%s after %s; sequence from the fixture: [%s]", v.detail, op, strings.Join(parts, ","))
-							t.Logf("first %s: %s", key, examples[key])
-						}
-						attributed[key]++
-						continue
 					}
 					msg := fmt.Sprintf("%s: %s after %s (go: %s %s)\n  sequence from the fixture: [%s]", v.property, v.detail, op, g.class, g.err, strings.Join(parts, ","))
 					failures = append(failures, msg)
@@ -398,8 +321,8 @@ func TestMembershipProperty(t *testing.T) {
 		}
 		w.close()
 	}
-	t.Logf("properties: %d sequences, %d steps (%d repeated removes); checks %v; attributed violations %v; unattributed %d; not checked (ambiguous lookup) %v",
-		cases, steps, repeats, checked, attributed, len(failures), skipped)
+	t.Logf("properties: %d sequences, %d steps (%d repeated removes); checks %v; violations %d; not checked (ambiguous lookup) %v",
+		cases, steps, repeats, checked, len(failures), skipped)
 	recordMembershipEvidence(t, "properties", map[string]any{
 		"outcome":                outcomeOf(len(failures) > 0),
 		"generator":              "seeded random op sequences over the fixture's users and contacts (membershipOpGenerator), production only",
@@ -409,9 +332,7 @@ func TestMembershipProperty(t *testing.T) {
 		"checks":                 checked,
 		"notCheckedAmbiguous":    skipped,
 		"exclusionRule":          "no-self-elevation and repeated-remove are not checked on a step whose outcome can depend on Go's lookup of a user two briefs bind (ambiguousLookup; finding M1); every other property is, and the sequence ends after that step",
-		"attributedViolations":   attributed,
-		"unattributedViolations": failures,
-		"claimedProjectionItems": []int{1, 2, 4, 6},
-		"attributedOnlyItems":    map[string]string{"3": "F4, M3", "5": "F11"},
+		"violations":             failures,
+		"claimedProjectionItems": []int{1, 2, 3, 4, 5, 6},
 	})
 }

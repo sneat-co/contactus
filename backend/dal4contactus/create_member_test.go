@@ -10,6 +10,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/stretchr/testify/assert"
 	"github.com/strongo/strongoapp/person"
+	"github.com/strongo/validation"
 )
 
 func TestCreateMemberRequest_Validate(t *testing.T) {
@@ -60,5 +61,17 @@ func TestCreateMemberRequest_Validate(t *testing.T) {
 		}
 		err := req.Validate()
 		assert.NoError(t, err)
+	})
+
+	t.Run("user_binding_refused", func(t *testing.T) {
+		// Finding F9: a created member contact binds no user.
+		req := &CreateMemberRequest{
+			SpaceRequest:        dto4spaceus.SpaceRequest{SpaceID: "space1"},
+			CreatePersonRequest: validPerson,
+		}
+		req.UserID = "u2"
+		err := req.Validate()
+		assert.Error(t, err)
+		assert.True(t, validation.IsBadRequestError(err), "%v", err)
 	})
 }
