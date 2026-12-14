@@ -1,43 +1,13 @@
-import { CUSTOM_ELEMENTS_SCHEMA, Directive, forwardRef } from '@angular/core';
-import {
-  ControlValueAccessor,
-  FormsModule,
-  NG_VALUE_ACCESSOR,
-} from '@angular/forms';
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SneatApiService } from '@sneat/api';
 import { SneatAuthStateService } from '@sneat/auth-core';
 import { APP_INFO } from '@sneat/core';
-import { of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 
 import { JoinSpacePageComponent } from './join-space-page.component';
-
-// Stands in for Ionic's value accessor, so the real template's ngModel works
-// on the stubbed ion-input.
-@Directive({
-  // eslint-disable-next-line @angular-eslint/directive-selector -- must match Ionic's element
-  selector: 'ion-input',
-  providers: [
-    {
-      provide: NG_VALUE_ACCESSOR,
-      useExisting: forwardRef(() => IonInputStubDirective),
-      multi: true,
-    },
-  ],
-})
-class IonInputStubDirective implements ControlValueAccessor {
-  writeValue(): void {
-    // nothing to render in a stub
-  }
-  registerOnChange(): void {
-    // the specs do not type into the form
-  }
-  registerOnTouched(): void {
-    // the specs do not type into the form
-  }
-}
 
 // The invitee's very first screen. Its failure mode is not a crash but a
 // SILENT one: with nothing to render it shows "Loading your invite…" and never
@@ -57,11 +27,12 @@ describe('JoinSpacePageComponent', () => {
     fragment = 'pin=1234',
     authUser: unknown = null,
     realTemplate = false,
-    authStatus = 'notAuthenticated',
+    authStatus: string | BehaviorSubject<string> = 'notAuthenticated',
   ) => {
     const authState = {
-      authStatus: of(authStatus),
+      authStatus: typeof authStatus === 'string' ? of(authStatus) : authStatus,
       authUser: of(authUser),
+      signInWith: vi.fn().mockResolvedValue(undefined),
       createUserWithEmailAndPassword: vi.fn().mockResolvedValue({
         userID: 'new-user',
         token: 'new-user-token',
@@ -96,13 +67,11 @@ describe('JoinSpacePageComponent', () => {
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     }).overrideComponent(JoinSpacePageComponent, {
-      set: realTemplate
-        ? {
-            imports: [FormsModule, IonInputStubDirective],
-            providers: [],
-            schemas: [CUSTOM_ELEMENTS_SCHEMA],
-          }
-        : { imports: [], template: '', providers: [] },
+      set: {
+        imports: [],
+        providers: [],
+        ...(realTemplate ? {} : { template: '' }),
+      },
     });
     const fixture = TestBed.createComponent(JoinSpacePageComponent);
     fixture.detectChanges();
@@ -197,45 +166,6 @@ describe('JoinSpacePageComponent', () => {
       message: expect.stringContaining('incomplete'),
       retryable: false,
     });
-  });
-
-  it('creates an account through the auth facade in sign-up mode', () => {
-    const { component, authState } = setup(() =>
-      of({
-        spaceID: 's1',
-        space: { type: 'team', title: 'A team' },
-      }),
-    );
-    component.email = 'new@example.com';
-    component.password = 'secret';
-
-    component.continueWithEmail();
-
-    expect(authState.createUserWithEmailAndPassword).toHaveBeenCalledWith(
-      'new@example.com',
-      'secret',
-    );
-    expect(authState.signInWithEmailAndPassword).not.toHaveBeenCalled();
-  });
-
-  it('signs in through the auth facade after switching modes', () => {
-    const { component, authState } = setup(() =>
-      of({
-        spaceID: 's1',
-        space: { type: 'team', title: 'A team' },
-      }),
-    );
-    component.email = 'member@example.com';
-    component.password = 'secret';
-    component.toggleSignUp();
-
-    component.continueWithEmail();
-
-    expect(authState.signInWithEmailAndPassword).toHaveBeenCalledWith(
-      'member@example.com',
-      'secret',
-    );
-    expect(authState.createUserWithEmailAndPassword).not.toHaveBeenCalled();
   });
 
   // Firebase reports providerId "firebase" for an account with several linked
@@ -511,6 +441,103 @@ describe('JoinSpacePageComponent', () => {
         b.textContent?.includes(label),
       ) as HTMLElement | undefined;
 
+    it.each([
+      ['Google', 'signInWith', ['google.com']],
+      [
+        'email sign-in',
+        'signInWithEmailAndPassword',
+        ['member@example.com', 'secret'],
+      ],
+      [
+        'email sign-up',
+        'createUserWithEmailAndPassword',
+        ['member@example.com', 'secret'],
+      ],
+    ] as const)(
+      'requires an explicit Join after %s',
+      async (mode, method, credentials) => {
+        const authStatus = new BehaviorSubject('notAuthenticated');
+        const postAsAnonymous = vi.fn(() => of(joinInfo()));
+        const { fixture, authState } = setup(
+          postAsAnonymous,
+          'pin=1234',
+          { email: 'member@example.com' },
+          true,
+          authStatus,
+        );
+        const root: HTMLElement = fixture.nativeElement;
+        const shadow = root.querySelector('sneat-sign-in')?.shadowRoot;
+        await vi.waitFor(() =>
+          expect(shadow?.querySelector('form')).toBeTruthy(),
+        );
+
+        expect(root.textContent).toContain('Bob');
+        expect(button(root, 'Join A team')).toBeUndefined();
+        expect(shadow?.querySelectorAll('[data-provider]')).toHaveLength(1);
+        authState[method].mockImplementationOnce(async () => {
+          authStatus.next('authenticated');
+        });
+
+        if (mode === 'Google') {
+          shadow
+            ?.querySelector<HTMLButtonElement>('[data-provider="google.com"]')
+            ?.click();
+        } else {
+          const email = shadow?.querySelector<HTMLInputElement>('[name=email]');
+          const password =
+            shadow?.querySelector<HTMLInputElement>('[name=password]');
+          if (!email || !password) {
+            throw new Error('Expected the shared email and password controls');
+          }
+          expect(password.autocomplete).toBe('new-password');
+          if (mode === 'email sign-in') {
+            const links =
+              shadow.querySelectorAll<HTMLButtonElement>('[part=text-button]');
+            expect(links).toHaveLength(1);
+            links[0].click();
+            await vi.waitFor(() =>
+              expect(password.autocomplete).toBe('current-password'),
+            );
+          }
+          email.value = credentials[0];
+          password.value = credentials[1];
+          shadow
+            .querySelector('form')
+            ?.dispatchEvent(new SubmitEvent('submit', { cancelable: true }));
+        }
+        expect(authState[method]).toHaveBeenCalledExactlyOnceWith(
+          ...credentials,
+        );
+        await fixture.whenStable();
+        expect(root.querySelector('sneat-sign-in')).toBeNull();
+        expect(root.textContent).toContain('Signed in as member@example.com');
+        expect(root.textContent).toContain('Bob');
+        expect(postAsAnonymous).toHaveBeenCalledTimes(1);
+        expect(post).not.toHaveBeenCalled();
+        expect(navigate).not.toHaveBeenCalled();
+        expect(navigateByUrl).not.toHaveBeenCalled();
+
+        post.mockReturnValue(of({}));
+        button(root, 'Join A team')?.click();
+        expect(post).toHaveBeenNthCalledWith(
+          2,
+          'invites/accept_personal_invite',
+          {
+            inviteID: 'invite-1',
+            pin: '1234',
+            spaceID: 's1',
+            operation: 'accept',
+          },
+          { retryUnauthorizedOnce: true },
+        );
+        expect(navigate).toHaveBeenCalledExactlyOnceWith([
+          'space',
+          'team',
+          's1',
+        ]);
+      },
+    );
+
     it('renders a working retry for a response arriving after render', async () => {
       const first = new Subject<unknown>();
       const second = new Subject<unknown>();
@@ -592,7 +619,7 @@ describe('JoinSpacePageComponent', () => {
       lookup.next(joinInfo());
       await fixture.whenStable();
       expect(root.textContent).toContain('Signed in as member@example.com');
-      expect(root.querySelector('ion-input')).toBeNull();
+      expect(root.querySelector('sneat-sign-in')).toBeNull();
 
       const claim = new Subject<unknown>();
       apiPost.mockReturnValueOnce(of({})).mockReturnValueOnce(claim);

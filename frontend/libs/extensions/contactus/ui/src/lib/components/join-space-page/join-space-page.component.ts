@@ -1,4 +1,5 @@
 import {
+  CUSTOM_ELEMENTS_SCHEMA,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -6,7 +7,6 @@ import {
   signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   IonButton,
@@ -17,8 +17,6 @@ import {
   IonCardTitle,
   IonContent,
   IonHeader,
-  IonInput,
-  IonItem,
   IonNote,
   IonSpinner,
   IonText,
@@ -27,6 +25,10 @@ import {
 } from '@ionic/angular';
 import { SneatApiService } from '@sneat/api';
 import { loginRedirectPath, SneatAuthStateService } from '@sneat/auth-core';
+import {
+  defineSneatSignIn,
+  type SneatSignInActions,
+} from '@sneat/auth-ui/web-component';
 import { APP_INFO } from '@sneat/core';
 import { switchMap } from 'rxjs/operators';
 
@@ -239,9 +241,17 @@ const JOIN_FAILED = 'We could not join you. Please try again.';
     .preview {
       border-left: 3px solid var(--ion-color-primary);
     }
+    sneat-sign-in {
+      --sneat-sign-in-accent: var(--ion-color-primary, Highlight);
+      --sneat-sign-in-accent-text: var(
+        --ion-color-primary-contrast,
+        HighlightText
+      );
+      --sneat-sign-in-surface: var(--ion-background-color, Canvas);
+      --sneat-sign-in-danger: var(--ion-color-danger, #b52731);
+    }
   `,
   imports: [
-    FormsModule,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -251,13 +261,12 @@ const JOIN_FAILED = 'We could not join you. Please try again.';
     IonCardTitle,
     IonCardSubtitle,
     IonCardContent,
-    IonItem,
-    IonInput,
     IonButton,
     IonNote,
     IonSpinner,
     IonText,
   ],
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 export class JoinSpacePageComponent {
   private readonly route = inject(ActivatedRoute);
@@ -280,10 +289,13 @@ export class JoinSpacePageComponent {
   protected readonly $joining = signal(false);
   protected readonly $joinError = signal<string | undefined>(undefined);
 
-  protected email = '';
-  protected password = '';
-  protected readonly signUpMode = signal(true);
-  protected readonly authError = signal('');
+  protected readonly signInActions: SneatSignInActions = {
+    signInWithProvider: () => this.authState.signInWith('google.com'),
+    signInWithEmail: (email, password) =>
+      this.authState.signInWithEmailAndPassword(email, password),
+    signUpWithEmail: (email, password) =>
+      this.authState.createUserWithEmailAndPassword(email, password),
+  };
 
   private readonly authStatus = toSignal(this.authState.authStatus);
   private readonly authUser = toSignal(this.authState.authUser);
@@ -305,6 +317,7 @@ export class JoinSpacePageComponent {
       });
       return;
     }
+    defineSneatSignIn();
     this.loadInvite();
   }
 
@@ -352,30 +365,6 @@ export class JoinSpacePageComponent {
       return;
     }
     void this.router.navigate([...action.commands]);
-  }
-
-  protected signInWithGoogle(): void {
-    this.authError.set('');
-    this.authState
-      .signInWith('google.com')
-      .catch((err: unknown) =>
-        this.authError.set(err instanceof Error ? err.message : String(err)),
-      );
-  }
-
-  protected toggleSignUp(): void {
-    this.signUpMode.update((v) => !v);
-    this.authError.set('');
-  }
-
-  protected continueWithEmail(): void {
-    this.authError.set('');
-    const attempt = this.signUpMode()
-      ? this.authState.createUserWithEmailAndPassword(this.email, this.password)
-      : this.authState.signInWithEmailAndPassword(this.email, this.password);
-    attempt.catch((err: unknown) =>
-      this.authError.set(err instanceof Error ? err.message : String(err)),
-    );
   }
 
   protected join(): void {
