@@ -1,3 +1,58 @@
+## 0.14.23 (2026-12-14)
+
+### 🚀 Features
+
+- **backend:** generic durable member-removal hook for extensions ([3cee5da](https://github.com/sneat-co/contactus/commit/3cee5da))
+- **backend:** member-removal hook records the founder's Task 20 rulings ([ae36e67](https://github.com/sneat-co/contactus/commit/ae36e67))
+- **backend:** durable member-removal hook (CodeGrapher Team Task 20) ([#204](https://github.com/sneat-co/contactus/pull/204))
+
+### 🩹 Fixes
+
+- **backend:** gate membership-ending DeleteContact and SetContactsStatus ([b102d3c](https://github.com/sneat-co/contactus/commit/b102d3c))
+- **backend:** member-removal hook decides who left from briefs too; review round 1 ([390a72f](https://github.com/sneat-co/contactus/commit/390a72f))
+- **backend:** refuse an invite claim of a contact whose document names another user ([2ebe1cb](https://github.com/sneat-co/contactus/commit/2ebe1cb))
+- **backend:** member-removal hook decides departures on the user's own evidence; review round 2 ([b545c5a](https://github.com/sneat-co/contactus/commit/b545c5a))
+- **backend:** member-removal hook review round 3 ([4faf5d4](https://github.com/sneat-co/contactus/commit/4faf5d4))
+- **backend:** UpdateContact reads holder evidence before ending a membership ([1fd7469](https://github.com/sneat-co/contactus/commit/1fd7469))
+- **backend:** a fixed-ID contact create cannot replace a member brief ([5a2a0e7](https://github.com/sneat-co/contactus/commit/5a2a0e7))
+- **deps:** update module github.com/sneat-co/sneat-go-core to v0.90.4 ([d49a97d](https://github.com/sneat-co/contactus/commit/d49a97d))
+- **deps:** update module github.com/sneat-co/sneat-go-core to v0.90.4 ([#208](https://github.com/sneat-co/contactus/pull/208))
+- **deps:** update sneat-co dependencies to v0.27.56 ([f4b660c](https://github.com/sneat-co/contactus/commit/f4b660c))
+- **deps:** update sneat-co dependencies to v0.27.56 ([#211](https://github.com/sneat-co/contactus/pull/211))
+- **deps:** update module github.com/sneat-co/sneat-core-modules to v0.142.3 ([5d2e2c7](https://github.com/sneat-co/contactus/commit/5d2e2c7))
+- **deps:** update module github.com/sneat-co/sneat-core-modules to v0.142.3 ([#212](https://github.com/sneat-co/contactus/pull/212))
+- **deps:** update module github.com/sneat-co/sneat-core-modules to v0.142.4 ([3cd0bf5](https://github.com/sneat-co/contactus/commit/3cd0bf5))
+- **deps:** update module github.com/sneat-co/sneat-core-modules to v0.142.4 ([#215](https://github.com/sneat-co/contactus/pull/215))
+- **deps:** update module github.com/sneat-co/sneat-go-core to v0.91.1 ([1a3178e](https://github.com/sneat-co/contactus/commit/1a3178e))
+- **deps:** update module github.com/sneat-co/sneat-go-core to v0.91.1 ([#216](https://github.com/sneat-co/contactus/pull/216))
+- **deps:** update sneat-co dependencies ([cc7159c](https://github.com/sneat-co/contactus/commit/cc7159c))
+- **deps:** update sneat-co dependencies ([#217](https://github.com/sneat-co/contactus/pull/217))
+- **deps:** update module github.com/sneat-co/sneat-core-modules to v0.142.6 ([61d64ae](https://github.com/sneat-co/contactus/commit/61d64ae))
+- **deps:** update module github.com/sneat-co/sneat-core-modules to v0.142.6 ([#218](https://github.com/sneat-co/contactus/pull/218))
+- **deps:** update sneat-co dependencies ([b0c5b79](https://github.com/sneat-co/contactus/commit/b0c5b79))
+- **deps:** update sneat-co dependencies ([#220](https://github.com/sneat-co/contactus/pull/220))
+- **deps:** update sneat-co dependencies ([783a84a](https://github.com/sneat-co/contactus/commit/783a84a))
+- **deps:** update sneat-co dependencies ([#222](https://github.com/sneat-co/contactus/pull/222))
+- **deps:** update sneat-co dependencies to v0.27.61 ([327764a](https://github.com/sneat-co/contactus/commit/327764a))
+- **deps:** update sneat-co dependencies to v0.27.61 ([#224](https://github.com/sneat-co/contactus/pull/224))
+- **deps:** update dependency @sneat/auth-ui to v0.27.61 ([b690a38](https://github.com/sneat-co/contactus/commit/b690a38))
+- **deps:** update dependency @sneat/auth-ui to v0.27.61 ([#225](https://github.com/sneat-co/contactus/pull/225))
+- **invites:** use shared sign-in before accepting ([2287af7](https://github.com/sneat-co/contactus/commit/2287af7))
+- **invites:** use shared sign-in when accepting a Contactus invitation ([#223](https://github.com/sneat-co/contactus/pull/223))
+- **membership:** close findings F3, F4, F9, F10, F11, F13, F14, M3 ([d6faaaa](https://github.com/sneat-co/contactus/commit/d6faaaa))
+- **membership:** address review r1 on #213 ([#213](https://github.com/sneat-co/contactus/issues/213))
+- **membership:** named-contact precedence and no duplicate brief on restore ([2b1907f](https://github.com/sneat-co/contactus/commit/2b1907f))
+- **membership:** one brief per user when restoring several contacts ([79d0465](https://github.com/sneat-co/contactus/commit/79d0465))
+- **membership:** address review r2 on #213 ([#213](https://github.com/sneat-co/contactus/issues/213))
+- **membership:** one binding rule for the edit path; newcomer test ([adea9a8](https://github.com/sneat-co/contactus/commit/adea9a8))
+- **membership:** close findings F3, F4, F9, F10, F11, F13, F14, M3 ([#213](https://github.com/sneat-co/contactus/pull/213))
+- **security:** patch transitive cross-spawn ([b4672ae](https://github.com/sneat-co/contactus/commit/b4672ae))
+- **security:** patch transitive cross-spawn ([#221](https://github.com/sneat-co/contactus/pull/221))
+
+### ❤️ Thank You
+
+- Alexander Trakhimenok @trakhimenok
+
 ## 0.14.22 (2026-12-11)
 
 ### 🚀 Features
