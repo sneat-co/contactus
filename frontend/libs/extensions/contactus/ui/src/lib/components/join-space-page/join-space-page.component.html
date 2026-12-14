@@ -57,47 +57,12 @@
             </ion-card-subtitle>
           </ion-card-header>
           <ion-card-content>
-            <ion-button expand="block" (click)="signInWithGoogle()">
-              Continue with Google
-            </ion-button>
-            <ion-item>
-              <ion-input
-                label="Email"
-                labelPlacement="stacked"
-                type="email"
-                autocomplete="email"
-                [(ngModel)]="email"
-              />
-            </ion-item>
-            <ion-item>
-              <ion-input
-                label="Password"
-                labelPlacement="stacked"
-                type="password"
-                [autocomplete]="
-                  signUpMode() ? 'new-password' : 'current-password'
-                "
-                [(ngModel)]="password"
-              />
-            </ion-item>
-            <ion-button
-              expand="block"
-              fill="outline"
-              [disabled]="!email || !password"
-              (click)="continueWithEmail()"
-            >
-              {{ signUpMode() ? 'Sign up with email' : 'Sign in with email' }}
-            </ion-button>
-            <ion-button fill="clear" size="small" (click)="toggleSignUp()">
-              {{
-                signUpMode()
-                  ? 'Already have an account? Sign in'
-                  : 'New here? Sign up'
-              }}
-            </ion-button>
-            @if (authError()) {
-              <ion-note color="danger">{{ authError() }}</ion-note>
-            }
+            <sneat-sign-in
+              providers="google.com"
+              email
+              initial-mode="sign-up"
+              [actions]="signInActions"
+            />
           </ion-card-content>
         </ion-card>
       } @else {
