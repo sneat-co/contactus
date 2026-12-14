@@ -25,7 +25,7 @@ overrides:
   '@sneat/app': 0.27.61
   '@sneat/auth-core': 0.27.61
   '@sneat/auth-models': 0.27.61
-  '@sneat/auth-ui': 0.27.60
+  '@sneat/auth-ui': 0.27.61
   '@sneat/components': 0.27.61
   '@sneat/core-public': 0.27.61
   '@sneat/core': 0.27.61
@@ -108,8 +108,8 @@ importers:
         specifier: 0.27.61
         version: 0.27.61(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@sneat/extension-media-contract@0.1.1)
       '@sneat/auth-ui':
-        specifier: 0.27.60
-        version: 0.27.60(b81af98d94694e222c65c0b176dcc647)
+        specifier: 0.27.61
+        version: 0.27.61(b81af98d94694e222c65c0b176dcc647)
       '@sneat/components':
         specifier: 0.27.61
         version: 0.27.61(@angular/common@22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2))(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(@ionic/angular@9.0.15(82f365b1cc41757d4d30682a265a3f31))(@sneat/core-public@0.27.61(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2)))
@@ -4428,8 +4428,8 @@ packages:
       '@angular/core': 22.3.2
       '@sneat/extension-media-contract': ^0.1.1
 
-  '@sneat/auth-ui@0.27.60':
-    resolution: {integrity: sha512-ia2Vs0PU/cEBT2DGnxVgWphzJb5onj6lF9jF4LmVIE0lnvk6kRvwzbWCQApdoUQCoGbdzPISMGpDWTaV7N/zhA==}
+  '@sneat/auth-ui@0.27.61':
+    resolution: {integrity: sha512-9i568tFZV2iCAQmiPoZIiaGHOwKyr57eSShWvzwu0CgUq3KTVVywV5eg87bkzX1yGy/hiO1GFA7XB2QNS0NBuw==}
     peerDependencies:
       '@angular/common': 22.3.2
       '@angular/core': 22.3.2
@@ -14148,7 +14148,7 @@ snapshots:
       '@sneat/extension-media-contract': 0.1.1
       tslib: 2.9.1
 
-  '@sneat/auth-ui@0.27.60(b81af98d94694e222c65c0b176dcc647)':
+  '@sneat/auth-ui@0.27.61(b81af98d94694e222c65c0b176dcc647)':
     dependencies:
       '@angular/common': 22.3.2(@angular/core@22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2))(rxjs@7.8.2)
       '@angular/core': 22.3.2(@angular/compiler@22.3.2)(rxjs@7.8.2)

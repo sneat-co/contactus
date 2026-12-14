@@ -25,7 +25,7 @@
     "@sneat/app": "0.27.61",
     "@sneat/auth-core": "0.27.61",
     "@sneat/auth-models": "0.27.61",
-    "@sneat/auth-ui": "0.27.60",
+    "@sneat/auth-ui": "0.27.61",
     "@sneat/components": "0.27.61",
     "@sneat/core": "0.27.61",
     "@sneat/dto": "0.27.61",
