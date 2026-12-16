@@ -55,36 +55,6 @@ const who = [
 ---
 
 <BaseLayout>
-  <script type="application/ld+json" set:html={JSON.stringify({
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebSite",
-        "name": "Contactius",
-        "url": "https://contactius.app/",
-        "publisher": {
-          "@id": "https://sneat.co/#organization"
-        }
-      },
-      {
-        "@type": "Organization",
-        "name": "Sneat Co.",
-        "url": "https://sneat.co",
-        "@id": "https://sneat.co/#organization"
-      },
-      {
-        "@type": "SoftwareApplication",
-        "name": "Contactius",
-        "url": "https://contactius.app/",
-        "publisher": {
-          "@id": "https://sneat.co/#organization"
-        },
-        "description": "Contactius keeps every person and organisation that matters to you — and the relationships between them — as one trusted graph.",
-        "applicationCategory": "BusinessApplication",
-        "operatingSystem": "Web"
-      }
-    ]
-  })} />
   <!-- Hero -->
   <section class="hero">
     <div class="container">
@@ -237,6 +207,36 @@ const who = [
       <a class="btn btn-primary" href="/login">Add your first contact free</a>
     </div>
   </section>
+  <script type="application/ld+json" set:html={JSON.stringify({
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "Contactius",
+        "url": "https://contactius.app/",
+        "publisher": {
+          "@id": "https://sneat.co/#organization"
+        }
+      },
+      {
+        "@type": "Organization",
+        "name": "Sneat Co.",
+        "url": "https://sneat.co",
+        "@id": "https://sneat.co/#organization"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "Contactius",
+        "url": "https://contactius.app/",
+        "publisher": {
+          "@id": "https://sneat.co/#organization"
+        },
+        "description": "Contactius keeps every person and organisation that matters to you — and the relationships between them — as one trusted graph.",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web"
+      }
+    ]
+  })} />
 </BaseLayout>
 
 <style>
