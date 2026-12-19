@@ -1,11 +1,11 @@
 ---
-format: https://specscore.md/feature-specification
+format: https://specscore.org/feature-specification
 status: Draft
 ---
 
 # Feature: Space Membership
 
-> [SpecScore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=request-change) |
+> [SpecsCore.**Studio**](https://specscore.studio): | [Explore](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=explore) | [Edit](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=edit) | [Ask question](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=ask) | [Request change](https://specscore.studio/app/github.com/sneat-co/contactus/spec/features/space-membership?op=request-change) |
 
 **Status:** Draft
 **Source Ideas:** —
@@ -534,4 +534,4 @@ Each is a policy parameter above unless it says otherwise.
 8. **Who may add `member` to an existing contact?** (`memberLabelBy`.) Today any Space user may (`grantable_member_role.go:195-199`), so C can undo a manager's `archiveContact(cB)` with `setRoles(cB, add [member])`. Yet `archive_contact.go:47-49` calls manager-gated `ensureMember` the add side of archiving, while `grantable_member_role.go:78-85` lets any contact grant `member` by invite. See finding F12.
 
 ---
-*This document follows the https://specscore.md/feature-specification*
+*This document follows the https://specscore.org/feature-specification*
