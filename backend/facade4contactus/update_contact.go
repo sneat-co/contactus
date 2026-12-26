@@ -185,11 +185,7 @@ func updateContactTxWorker(
 			// authority (every bound user is the caller, or the caller manages
 			// membership), since it triggers the member-removal hook.
 			if len(holdersBefore) > 0 && !slices.Contains(contact.Data.Roles, const4contactus.SpaceMemberRoleMember) {
-				var briefUserID string
-				if contactBrief != nil {
-					briefUserID = contactBrief.UserID
-				}
-				if err = authorizeActingOnMembers(params.ContactusSpaceWorkerParams, contact.Data.UserID, briefUserID); err != nil {
+				if err = authorizeActingOnMembers(params.ContactusSpaceWorkerParams, contact.Data.ContactBase, contactBrief); err != nil {
 					return err
 				}
 				// The holders' own user records, read before the first write,
@@ -211,6 +207,11 @@ func updateContactTxWorker(
 				// same gate as a requested one (REQ
 				// authority-roles-need-a-grantor, setRoles check 7b).
 				if err = authorizeBriefRoleChange(params, contactBrief.Roles, contact.Data.Roles); err != nil {
+					return err
+				}
+				// Check 7c: whether the edit asked for it or the copy did it,
+				// the Space keeps an owner (REQ last-owner-stays).
+				if err = refuseLosingLastOwnerByRoles(params.ContactusSpaceWorkerParams, contact.ID, contact.Data.Roles); err != nil {
 					return err
 				}
 				contactBrief.Roles = contact.Data.Roles

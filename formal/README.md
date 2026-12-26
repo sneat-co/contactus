@@ -86,8 +86,9 @@ Unknown keys anywhere (scenario, policy, op, state) are protocol errors.
 
 | key | values | default (`Policy.today`) |
 |---|---|---|
-| `lastOwnerMayStepDown` | `true`, `false` | `true` |
+| `lastOwnerMayStepDown` | `true`, `false` | `false`, the founder's ruling of 2026-12-26 |
 | `contributorManages` | `true`, `false` | `true` |
+| `contributorEndsGrantors` | `true`, `false` | `false`, the founder's ruling of 2026-12-26 |
 | `ownerFlagBy` | `"manager"`, `"grantorNotSelf"` | `"manager"` |
 | `actOnHigherRank` | `true`, `false` | `true` |
 | `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, the founder's ruling of 2026-12-12, implemented in PR #213 (finding M2 resolved); it also covers `archiveContact` since the ruling of 2026-12-26 |

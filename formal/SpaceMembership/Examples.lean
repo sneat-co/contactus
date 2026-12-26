@@ -83,10 +83,12 @@ def fxRestore : State :=
 def fxExt : State := { fixture with extensions := ["x"] }
 def noticeC : Notice := { extension := "x", space := "S", contact := "cC", user := "C" }
 
-/-- The four non-default values of AC `non-default-policy-branches`. -/
+/-- The non-default values of AC `non-default-policy-branches`. -/
 def nonDefault : Policy :=
-  { lastOwnerMayStepDown := false, ownerFlagBy := .grantorNotSelf
-    actOnHigherRank := false, memberLabelBy := .managerOrSelf }
+  { ownerFlagBy := .grantorNotSelf, actOnHigherRank := false, memberLabelBy := .managerOrSelf }
+
+/-- The rules before the founder's decisions of 2026-12-26. -/
+def unprotected : Policy := { lastOwnerMayStepDown := true, contributorEndsGrantors := true }
 
 /-- Contact `c` without `member`, still binding `u`, who has access.
 `archiveContact` made this state until 2026-12-26; no operation makes it now. -/
@@ -209,7 +211,7 @@ def fxNonDefault : State :=
 #guard briefRoles (exec today fixture "A" (.setRoles "cA" [] ["owner"])) "cA" == ["contributor", "creator", "member"]
 #guard refusal today fixture "C" (.setRoles "cE" [] ["contributor"]) == some (.forbidden, "setRoles.4")
 -- lastOwnerMayStepDown = false: A may step down while A2 remains an owner
-#guard allowed { lastOwnerMayStepDown := false } fixture "A" (.setRoles "cA" [] ["owner"])
+#guard allowed today fixture "A" (.setRoles "cA" [] ["owner"])
 
 /-! ## AC role-edit-request-validated -/
 
@@ -368,21 +370,65 @@ def fxNonDefault : State :=
 -- (h) the check reads the request
 #guard refusal nonDefault fxNonDefault "C" (.setRoles "cB" ["member"] []) == some (.forbidden, "setRoles.5")
 -- the last owner may not step down by role edit either
-#guard refusal nonDefault fxNonDefault "A" (.setRoles "cA" [] ["owner"]) == some (.badRequest, "setRoles.6")
+#guard refusal nonDefault fxNonDefault "A" (.setRoles "cA" [] ["owner"]) == some (.badRequest, "setRoles.7c")
 
 -- The same calls under today's values, for contrast (each branch is live).
-#guard allowed today fxNonDefault "A" (.removeMember "cA")
-#guard allowed today fxNonDefault "B" (.setRoles "cA" [] ["owner"])
+#guard refusal today fxNonDefault "B" (.setRoles "cA" [] ["owner"]) == some (.badRequest, "setRoles.7c")
 #guard allowed today fxNonDefault "E" (.ensureMember "cK" (some "D") true "manager")
 #guard allowed today fxNonDefault "A" (.ensureMember "cA" (some "A") true "manager")
 #guard allowed today fxNonDefault "C" (.setRoles "cB" ["member"] [])
-#guard allowed today fxNonDefault "A" (.setRoles "cA" [] ["owner"])
 -- contributorManages = false: E is no longer a manager
 #guard refusal { contributorManages := false } fixture "E" (.removeMember "cC") == some (.forbidden, "removeMember.1")
 #guard allowed today fixture "E" (.removeMember "cC")
 -- actOnHigherRank = false: contributor E may not remove an owner
-#guard refusal { actOnHigherRank := false } fixture "E" (.removeMember "cA") == some (.forbidden, "removeMember.1")
-#guard allowed today fixture "E" (.removeMember "cA")
+#guard refusal { unprotected with actOnHigherRank := false } fixture "E" (.removeMember "cA") == some (.forbidden, "removeMember.1")
+
+/-! ## AC contributor-cannot-end-grantors -/
+
+def endings (c : ContactID) : List Op :=
+  [.removeMember c, .archiveContact c, .setStatus [c] "archived", .setStatus [c] "deleted", .deleteContact c]
+
+#guard ["cA", "cA2", "cB"].all fun c => (endings c).all fun op =>
+  ((refusal today fixture "E" op).map (·.1)) == some .forbidden && allowed unprotected fixture "E" op
+-- grantors keep their authority over each other; E still ends ordinary members and leaves
+#guard (endings "cA").all (allowed today fixture "B")
+#guard (endings "cC").all (allowed today fixture "E")
+#guard (endings "cE").all (allowed today fixture "E")
+-- the role counts on the document or the brief alone, and without a bound user
+def fxGrantorContact (doc brief : List Role) : State :=
+  { fixture with docs := fixture.docs ++ [("cG", { roles := doc })]
+                 briefs := fixture.briefs ++ [("cG", { roles := brief })] }
+#guard [(["creator"], []), ([], ["admin"]), (["owner"], ["owner"])].all fun (d, b) =>
+  (endings "cG").all fun op =>
+    ["E", "C"].all (fun u => ((refusal today (fxGrantorContact d b) u op).map (·.1)) == some .forbidden) &&
+      allowed today (fxGrantorContact d b) "B" op
+
+/-! ## AC last-owner-stays -/
+
+/-- A2 stepped down: A is the only owner. -/
+def fxOneOwner : State := exec today fixture "A2" (.setRoles "cA2" [] ["owner"])
+
+#guard owners fxOneOwner == ["A"]
+#guard (endings "cA" ++ [Op.setRoles "cA" [] ["owner"]]).all fun op => ["A", "B"].all fun u =>
+  ((refusal today fxOneOwner u op).map (·.1)) == some .badRequest && allowed unprotected fxOneOwner u op
+-- after someone else is made an owner, A may leave
+#guard allowed today (exec today fxOneOwner "A" (.setRoles "cC" ["owner"] [])) "A" (.removeMember "cA")
+-- both owners in one call, or in one cascade
+#guard refusal today fixture "B" (.setStatus ["cA", "cA2"] "archived") == some (.badRequest, "setStatus.5")
+#guard refusal today { fixture with docs := fixture.docs ++ [("cP", { children := ["cA", "cA2"] })] }
+  "B" (.deleteContact "cP") == some (.badRequest, "deleteContact.3b")
+-- a copy of the document's roles that would strip `owner` from the last owner's brief
+#guard refusal today { fxOneOwner with docs := put fxOneOwner.docs "cA" { user := some "A", roles := ["creator", "member"] } }
+  "A2" (.setRoles "cA" ["adult"] []) == some (.forbidden, "setRoles.7b")
+#guard refusal today { fxOneOwner with docs := put fxOneOwner.docs "cA" { user := some "A", roles := ["creator", "contributor", "member"] } }
+  "B" (.setRoles "cA" ["adult"] []) == some (.badRequest, "setRoles.7c")
+-- a duplicate brief that alone carries A's `owner`: ending it ends no access
+#guard
+  let s := { fxOneOwner with
+    briefs := put fxOneOwner.briefs "cA" { user := some "A", roles := ["member"] } ++
+      [("cDup", { user := some "A", roles := ["owner"] })]
+    docs := fxOneOwner.docs ++ [("cDup", { user := some "A", roles := ["owner"] })] }
+  refusal today s "B" (.deleteContact "cDup") == some (.badRequest, "deleteContact.3b")
 
 /-! ## Model findings, as executable witnesses (see formal/PILOT.md)
 
@@ -403,7 +449,7 @@ too (`endsAccess`, `revokedIn`). -/
   allowed today fxWithoutMemberA "B" (.deleteContact "cA") &&
     !s.isSpaceUser "A" && briefOf s "cA" == none && consistent s
 #guard
-  let p : Policy := { lastOwnerMayStepDown := false }
+  let p := today
   let s0 := withoutMember (exec p fixture "A2" (.setRoles "cA2" [] ["owner"])) "cA" "A" ["contributor", "creator", "owner"]
   owners s0 == ["A"] && refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b") &&
     refusal p s0 "B" (.archiveContact "cA") == some (.badRequest, "archiveContact.2")
@@ -486,8 +532,8 @@ def fxOldDocD (st : Status) : State :=
 #guard docRoles (exec revokeEnding fixture "B" (.setStatus ["cC"] "archived")) "cC" == ["member"]
 -- M7: in a Space that already has no owner, lastOwnerMayStepDown = false blocks nothing.
 #guard
-  let s0 := execAll today fixture [("A2", .setRoles "cA" [] ["owner"]), ("A", .setRoles "cA2" [] ["owner"])]
-  owners s0 == [] && allowed { lastOwnerMayStepDown := false } s0 "B" (.removeMember "cC")
+  let s0 := execAll unprotected fixture [("A2", .setRoles "cA" [] ["owner"]), ("A", .setRoles "cA2" [] ["owner"])]
+  owners s0 == [] && allowed today s0 "B" (.removeMember "cC")
 -- M9: removeUnbindsDocument applies only when the brief binds a user.
 #guard docRoles (execAll { removeUnbindsDocument := true } fixture
   [("B", .setRoles "cK" ["adult"] []), ("B", .removeMember "cK")]) "cK" == ["adult"]
@@ -526,7 +572,7 @@ def fxDangling : State :=
 #guard refusal revokeEnding lonely "A" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
 #guard refusal revokeEnding lonely "A" (.setStatus ["cA"] "archived") == some (.badRequest, "setStatus.5")
 #guard
-  let p : Policy := { lastOwnerMayStepDown := false, endingByStatusOrDelete := .revokeAccess }
+  let p := revokeEnding
   let s0 := exec p fixture "A2" (.setRoles "cA2" [] ["owner"])
   refusal p s0 "B" (.setStatus ["cA"] "archived") == some (.badRequest, "setStatus.5") &&
     refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
@@ -617,7 +663,8 @@ def roleEditEnded (s : State) : Bool :=
 #guard allowed today fxRoleDrift "C" (.setRoles "cC" ["adult"] [])
 #guard roleEditEnded (exec today fxRoleDrift "C" (.setRoles "cC" ["adult"] []))
 -- actOnHigherRank = false: contributor E (a manager) is out-ranked by admin B's contact
-#guard allowed today fxRoleDrift "E" (.setRoles "cB" ["adult"] [])
+#guard allowed unprotected fxRoleDrift "E" (.setRoles "cB" ["adult"] [])
+#guard refusal today fxRoleDrift "E" (.setRoles "cB" ["adult"] []) == some (.forbidden, "setRoles.6a")
 #guard refusal { actOnHigherRank := false } fxRoleDrift "E" (.setRoles "cB" ["adult"] []) == some (.forbidden, "setRoles.6a")
 -- an edit that keeps member on the brief is not gated (fixture: documents carry member)
 #guard (exec today fxExt "C" (.setRoles "cB" ["adult"] [])).notices == []

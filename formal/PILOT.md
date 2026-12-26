@@ -255,6 +255,13 @@ After the round, CI seed: acceptance 72 cases, 141 of 141 steps agree; random 83
 - Archiving a contact always ends its user's access, whichever way it is done; restoring the contact does not give the access back. AC `archive-keeps-access` became `archive-ends-access`, and REQ `archive-drops-member-label` became `archive-ends-membership`. The model's `archiveContact` now takes `endingChecks`, `revokeUser` and `revokeChecks` like `setStatus` and `deleteContact` with a cascade of one contact, and Go's `ArchiveContact` goes through `membershipEnding`. The cases that used `archiveContact` to reach a contact without `member` that binds a Space user (finding M3, AC `brief-without-member-cannot-create`, AC `non-default-policy-branches`) now start from that state.
 - After the change, seeds 20261211, 7 and 99 (1500 sequences each): acceptance 76 cases, 151 of 151 steps agree; random sequences 0 mismatches; properties 0 violations.
 
+### Founder rulings on owners (2026-12-26)
+
+- Contributors are blocked from archiving or removing owners and admins: new parameter `contributorEndsGrantors = false` (REQ `grantors-ended-by-grantors`; `creator` is included as the Feature's reading).
+- The last owner cannot leave or be removed until someone else is made an owner: `lastOwnerMayStepDown = false` (REQ `last-owner-stays`).
+- Model changes: the last-owner check of an ending no longer depends on somebody losing access, because an ending can also remove the brief that makes a user an owner (a drifted duplicate); `owners` counts a Space user whom any brief with `owner` binds (finding M1's lookup of the caller's brief is not used for it); `setRoles` check 6 became 7c, judged on the change to the brief, after the Forbidden checks.
+- After the change, seeds 20261211, 7 and 99 (1500 sequences each): acceptance 80 cases, 173 of 173 steps agree; random sequences 0 mismatches; properties 0 violations, with the new property `keeps-an-owner`.
+
 ## Estimate
 
 **What a Go-native reference model of the same rules would cost, compared with the Lean model.**

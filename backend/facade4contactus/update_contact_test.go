@@ -229,9 +229,12 @@ func TestUpdateContactAllowsOwnerGrants(t *testing.T) {
 
 	t.Run("owner steps down from their own contact", func(t *testing.T) {
 		// Self-REMOVAL is not elevation, and is reachable only by a caller who
-		// is already elevated.
+		// is already elevated. Another owner must remain, so there is one here.
 		ctx, db := newRoleGateFixture(t)
 		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
+			setRolesRequest(roleGateMemberContactID, []string{const4contactus.SpaceMemberRoleOwner}, nil))
+		require.NoError(t, err)
+		_, _, _, err = UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 			setRolesRequest(roleGateOwnerContactID, nil, []string{const4contactus.SpaceMemberRoleOwner}))
 		require.NoError(t, err)
 		assert.NotContains(t, readRoleGateBriefRoles(t, db, roleGateOwnerContactID),

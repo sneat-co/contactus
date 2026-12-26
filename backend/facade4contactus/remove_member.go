@@ -11,6 +11,7 @@ import (
 	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/coretypes"
 
+	"maps"
 	"slices"
 
 	"github.com/sneat-co/sneat-core-modules/spaceus/dal4spaceus"
@@ -57,6 +58,9 @@ func removeSpaceMemberTx(
 
 	// Before ANY update is queued or written.
 	if err = refuseRemovalOfLastSpaceUser(params); err != nil {
+		return err
+	}
+	if err = refuseRemovalOfLastOwner(params); err != nil {
 		return err
 	}
 
@@ -120,10 +124,8 @@ func removeSpaceMemberTx(
 // the frontend the moment its path is corrected. An invariant this
 // unrecoverable should not depend on a client bug for its safety.
 //
-// Deliberately narrow: it refuses only the end state no product decision could
-// want -- a space with NO users. It says nothing about the genuinely open
-// question of whether the last OWNER may leave while ordinary members remain;
-// that is a founder decision and stays untouched here.
+// It refuses only a space with NO users. A space with users but no owner is
+// refused by refuseRemovalOfLastOwner.
 //
 // Because authorizeSpaceAccess already requires the caller to be in UserIDs,
 // the last remaining user is necessarily the caller, so in practice this only
@@ -136,9 +138,8 @@ func removeSpaceMemberTx(
 // contactus module record -- the last real member may still leave, because the
 // ghost counts as a remaining user. The space then stays reachable (the ghost
 // passes authorizeSpaceAccess) but unadministrable (a nil brief fails
-// canManageMembership, so nobody can manage membership). That is a strictly
-// better outcome than the total orphaning this guard prevents, and repairing
-// UserIDs/brief drift belongs with the last-manager question rather than here.
+// canManageMembership, so nobody can manage membership). When that last member
+// is an owner, refuseRemovalOfLastOwner refuses it: a ghost is no owner.
 func refuseRemovalOfLastSpaceUser(params *dal4contactus.ContactWorkerParams) error {
 	brief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(params.Contact.ID)
 	if brief == nil || brief.UserID == "" {
@@ -160,6 +161,19 @@ func refuseRemovalOfLastSpaceUser(params *dal4contactus.ContactWorkerParams) err
 			facade.ErrBadRequest)
 	}
 	return nil
+}
+
+// refuseRemovalOfLastOwner rejects a removal that would leave the space with
+// users but no owner (REQ last-owner-stays). The removal takes away the
+// contact's brief and the access of the user it binds.
+func refuseRemovalOfLastOwner(params *dal4contactus.ContactWorkerParams) error {
+	briefs := maps.Clone(params.SpaceModuleEntry.Data.Contacts)
+	users := slices.Clone(params.Space.Data.UserIDs)
+	if brief := briefs[params.Contact.ID]; brief != nil {
+		users = slices.DeleteFunc(users, func(userID string) bool { return userID == brief.UserID })
+	}
+	delete(briefs, params.Contact.ID)
+	return refuseLosingLastOwner(params.ContactusSpaceWorkerParams, users, briefs)
 }
 
 // updateUserRecordOnSpaceMemberRemoved drops the space from the removed user's

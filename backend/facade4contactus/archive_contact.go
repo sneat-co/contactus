@@ -29,8 +29,8 @@ func ArchiveContact(ctx facade.ContextWithUser, request dto4contactus.ContactReq
 
 // archiveContactTxWorker ends the membership through membershipEnding, the
 // code SetContactsStatus and DeleteContact use, so the gate, the last-user
-// rule, the user-record change and the member-removal hook are theirs. A
-// contact whose archiving ends nobody's membership only loses the member
+// and last-owner rules, the user-record change and the member-removal hook are
+// theirs. A contact whose archiving ends nobody's membership only loses the member
 // label, and keeps its brief.
 //
 // Archiving always needs the authority to remove a member
@@ -64,6 +64,9 @@ func archiveContactTxWorker(
 		return nil
 	}
 	if err = ending.refuseEmptyingSpace(); err != nil {
+		return err
+	}
+	if err = ending.refuseLosingLastOwner(); err != nil {
 		return err
 	}
 
