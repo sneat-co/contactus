@@ -34,7 +34,6 @@ import {
   ContactRole,
   IContactWithBrief,
   IContactWithCheck,
-  RoleSpaceMember,
 } from '@sneat/extension-contactus-contract';
 import { IRelatedTo } from '@sneat/dto';
 import { ISpaceContext } from '@sneat/space-models';
@@ -155,8 +154,9 @@ export class ContactsListItemComponent extends SneatBaseComponent {
   );
 
   /**
-   * Archives the contact. Archiving a member who has a user ends their access
-   * to the space, so that asks first.
+   * Asks, then archives the contact. Archiving ends the access of a contact
+   * bound to a user, whatever their roles. It also archives the contacts under
+   * this one; a list item cannot tell whether there are any, so it always asks.
    */
   async archiveContact(): Promise<void> {
     const spaceID = this.$space().id;
@@ -164,16 +164,13 @@ export class ContactsListItemComponent extends SneatBaseComponent {
     if (!spaceID || !contact?.id) {
       return;
     }
-    const { userID, roles } = contact.brief;
-    if (!userID || !roles?.includes(RoleSpaceMember)) {
-      this.setArchived(spaceID, contact.id);
-      return;
-    }
+    const loses = contact.brief.userID
+      ? 'They will lose access to this Space. Restoring them later does not give it back. '
+      : '';
     try {
       const alert = await this.alertCtrl.create({
         header: `Archive ${getContactTitle(contact)}?`,
-        message:
-          'They will lose access to this Space. Restoring them later does not give it back.',
+        message: `${loses}Contacts listed under them are archived too and lose any access.`,
         buttons: [
           { text: 'Cancel', role: 'cancel' },
           {

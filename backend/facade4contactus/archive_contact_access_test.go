@@ -6,9 +6,11 @@ package facade4contactus
 // read after a write in a transaction, as Firestore does.
 
 import (
+	"context"
 	"slices"
 	"testing"
 
+	"github.com/sneat-co/contactus/backend/dal4contactus"
 	"github.com/stretchr/testify/require"
 )
 
@@ -145,6 +147,28 @@ func TestArchiveContact_NobodyLosesAccess(t *testing.T) {
 		require.Empty(t, g.notices, "C is still a member through cC")
 		sameUsers(t, w)
 		require.NotContains(t, w.project().Briefs, "cDup")
+	})
+	// Only the brief changes, and nobody departs. The binding it held is gone
+	// all the same, so the document's authority epochs must advance.
+	t.Run("a stale duplicate whose document lacks member", func(t *testing.T) {
+		w := seedMembershipDB(t, fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf(), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}))
+		defer w.close()
+		epochs := func() (membership, binding string) {
+			contact := dal4contactus.NewContactEntry(w.spaceID, "cDup")
+			require.NoError(t, w.db.Get(context.Background(), contact.Record))
+			return contact.Data.MembershipGeneration, contact.Data.BindingGeneration
+		}
+		membershipBefore, bindingBefore := epochs()
+		g := w.runOp(mop("B", "archiveContact").on("cDup"))
+		require.Equal(t, classOK, g.class, g.err)
+		require.Empty(t, g.notices)
+		sameUsers(t, w)
+		membershipAfter, bindingAfter := epochs()
+		require.NotEqual(t, membershipBefore, membershipAfter)
+		require.NotEqual(t, bindingBefore, bindingAfter)
 	})
 }
 

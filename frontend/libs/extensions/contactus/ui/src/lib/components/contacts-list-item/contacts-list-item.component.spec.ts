@@ -132,26 +132,29 @@ describe('ContactListItemComponent', () => {
 
     const member = { title: 'Anna', userID: 'u1', roles: ['member'] };
 
+    const losesAccess =
+      'They will lose access to this Space. Restoring them later does not give it back. ';
+    const contactsUnder =
+      'Contacts listed under them are archived too and lose any access.';
+
     it.each([
-      ['a contact with no user and no roles', {}],
-      ['a member with no user', { roles: ['member'] }],
-      ['a user who is not a member', { userID: 'u1', roles: ['customer'] }],
-    ])('archives %s on one tap', async (_, brief) => {
+      ['a member with a user', member, losesAccess + contactsUnder],
+      [
+        'a user without the member role',
+        { title: 'Anna', userID: 'u1', roles: [] },
+        losesAccess + contactsUnder,
+      ],
+      [
+        'a member with no user',
+        { title: 'Anna', roles: ['member'] },
+        contactsUnder,
+      ],
+      ['a contact with no user and no roles', { title: 'Anna' }, contactsUnder],
+    ])('asks before archiving %s', async (_, brief, message) => {
       const setContactsStatus = setUp(brief);
       await tapArchive();
-      expect(createAlert).not.toHaveBeenCalled();
-      expect(setContactsStatus).toHaveBeenCalledExactlyOnceWith(archived);
-    });
-
-    it('asks before archiving a member with a user', async () => {
-      const setContactsStatus = setUp(member);
-      await tapArchive();
       expect(createAlert).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          header: 'Archive Anna?',
-          message:
-            'They will lose access to this Space. Restoring them later does not give it back.',
-        }),
+        expect.objectContaining({ header: 'Archive Anna?', message }),
       );
       expect(present).toHaveBeenCalledOnce();
       expect(setContactsStatus).not.toHaveBeenCalled();
