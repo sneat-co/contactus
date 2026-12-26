@@ -44,15 +44,13 @@ func removeSpaceMemberTx(
 		return err
 	}
 
-	// Same gate as archive_contact, and for a stronger reason: this route drops
-	// real access, not just a role label. Until it was added, the only
+	// Same gate as archive_contact, which ends access too. Until it was added, the only
 	// authorisation was dal4spaceus.authorizeSpaceAccess ("the caller belongs
 	// to the space"), so any authenticated member could evict any other member,
 	// the owner included.
 	//
-	// SELF-REMOVAL IS ALLOWED and is the point of the self branch here: unlike
-	// self-archive, removing your own contact really does end your membership,
-	// so this is the "leave the space" action. See authorizeMembershipChange.
+	// SELF-REMOVAL IS ALLOWED and is the point of the self branch here: this
+	// is the "leave the space" action. See authorizeMembershipChange.
 	if err = authorizeMembershipChange(params); err != nil {
 		return err
 	}

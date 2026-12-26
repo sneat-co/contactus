@@ -88,14 +88,23 @@ def nonDefault : Policy :=
   { lastOwnerMayStepDown := false, ownerFlagBy := .grantorNotSelf
     actOnHigherRank := false, memberLabelBy := .managerOrSelf }
 
-/-- That AC's starting state: A2 stepped down, C archived `cC`. -/
+/-- Contact `c` without `member`, still binding `u`, who has access.
+`archiveContact` made this state until 2026-12-26; no operation makes it now. -/
+def withoutMember (s : State) (c : ContactID) (u : UserID) (roles : List Role) : State :=
+  { s with docs := put s.docs c { user := some u, roles := roles }
+           briefs := put s.briefs c { user := some u, roles := roles } }
+
+def fxWithoutMemberA : State := withoutMember fixture "cA" "A" ["contributor", "creator", "owner"]
+
+/-- That AC's starting state: A2 stepped down, `cC` without `member`. -/
 def fxNonDefault : State :=
-  execAll nonDefault fixture [("A2", .setRoles "cA2" [] ["owner"]), ("C", .archiveContact "cC")]
+  withoutMember (exec nonDefault fixture "A2" (.setRoles "cA2" [] ["owner"])) "cC" "C" []
 
 /-! ## The fixture itself satisfies REQ `projections-consistent` -/
 
 #guard consistent fixture
 #guard consistent fxC && consistent fxSeat && consistent fxParent && consistent fxExt && consistent lonely
+#guard consistent fxWithoutMemberA && consistent fxNonDefault
 #guard !consistent fxDrift   -- drifted by construction (item 4)
 
 /-! ## AC outsider-refused -/
@@ -132,9 +141,8 @@ def fxNonDefault : State :=
 
 /-! ## AC brief-without-member-cannot-create -/
 
-#guard docRoles (exec today fixture "A" (.archiveContact "cA")) "cA" == ["contributor", "creator", "owner"]
-#guard (exec today fixture "A" (.archiveContact "cA")).isSpaceUser "A"
-#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "A" (.createMember ["child"] none none) ==
+#guard fxWithoutMemberA.isSpaceUser "A"
+#guard refusal today fxWithoutMemberA "A" (.createMember ["child"] none none) ==
   some (.other, "createMember.1")
 
 /-! ## AC created-contact-binds-no-user -/
@@ -246,17 +254,29 @@ def fxNonDefault : State :=
 /-! ## AC last-user-cannot-leave -/
 
 #guard refusal today lonely "A" (.removeMember "cA") == some (.badRequest, "removeMember.2")
+#guard refusal today lonely "A" (.archiveContact "cA") == some (.badRequest, "archiveContact.2")
 
-/-! ## AC archive-keeps-access -/
+/-! ## AC archive-ends-access -/
 
-def archivedC : State :=
-  { fixture with docs := put fixture.docs "cC" { user := some "C", roles := [] }
-                 briefs := put fixture.briefs "cC" { user := some "C", roles := [] } }
-
-#guard exec today fixture "C" (.archiveContact "cC") == archivedC
-#guard exec today fixture "B" (.archiveContact "cC") == archivedC
+-- the state after `removeMember(cC)`: access gone, brief gone, document `active`
+#guard exec today fixture "C" (.archiveContact "cC") == exec today fixture "C" (.removeMember "cC")
+#guard exec today fixture "B" (.archiveContact "cC") == exec today fixture "B" (.removeMember "cC")
+#guard !(exec today fixture "B" (.archiveContact "cC")).isSpaceUser "C"
+#guard consistent (exec today fixture "B" (.archiveContact "cC"))
 #guard refusal today fixture "C" (.archiveContact "cB") == some (.forbidden, "archiveContact.1")
-#guard consistent archivedC
+#guard refusal refuseEnding fixture "B" (.archiveContact "cC") == some (.badRequest, "archiveContact.2")
+-- restoring the contact gives no access; adding the person again does
+#guard [Op.archiveContact "cC", .setStatus ["cC"] "archived"].all fun ending =>
+  let s := execAll today fixture [("B", ending), ("B", .setStatus ["cC"] "active")]
+  (briefOf s "cC").isSome && !s.isSpaceUser "C" &&
+    (exec today s "B" (.ensureMember "cC" (some "C") false "manager")).isSpaceUser "C"
+-- a contact of no user loses only `member`
+#guard
+  let s := exec today fixture "B" (.archiveContact "cK")
+  briefOf s "cK" == some {} && docRoles s "cK" == [] && s.spaceUsers == fixture.spaceUsers &&
+    s.moduleUsers == fixture.moduleUsers && s.userRecords == fixture.userRecords
+-- a contact without `member` that binds a Space user: archiving ends the access
+#guard !(exec today fxWithoutMemberA "B" (.archiveContact "cA")).isSpaceUser "A"
 
 /-! ## AC membership-ending-delete-and-status-gated (both endings) -/
 
@@ -315,7 +335,10 @@ def archivedC : State :=
 -- a write that does not commit (here: refused) adds nothing
 #guard (exec today fxExt "C" (.removeMember "cB")).notices == []
 #guard (exec today fxExt "C" (.archiveContact "cC")).notices == [noticeC]
-#guard (execAll today fxExt [("C", .archiveContact "cC"), ("B", .removeMember "cC")]).notices == [noticeC, noticeC]
+-- the user already left with the first ending, so the second adds nothing
+#guard (execAll today fxExt [("C", .archiveContact "cC"), ("B", .removeMember "cC")]).notices == [noticeC]
+-- a contact without `member` that still binds a Space user: C leaves `spaceUsers`
+#guard (exec today (withoutMember fxExt "cC" "C" []) "B" (.removeMember "cC")).notices == [noticeC]
 -- setStatus / deleteContact endings notify too (revokeAccess)
 #guard (exec revokeEnding fxExt "B" (.deleteContact "cC")).notices == [noticeC]
 #guard (exec revokeEnding fxExt "B" (.setStatus ["cC"] "archived")).notices == [noticeC]
@@ -364,24 +387,26 @@ def archivedC : State :=
 /-! ## Model findings, as executable witnesses (see formal/PILOT.md)
 
 M3 (resolved): `setStatus` and `deleteContact` used to gate and revoke only for
-membership holders. Once a contact had lost `member` (archiveContact), any Space
+membership holders. Once a contact had lost `member` (archiveContact, before
+2026-12-26), any Space
 user could delete it: its brief went, its user kept access, and REQ
 `projections-consistent` item 3 failed; it also bypassed the last-owner rule.
 The Feature now gates and revokes for a contact whose brief binds a Space user
 too (`endsAccess`, `revokedIn`). -/
 
-#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.deleteContact "cA") ==
+#guard refusal today fxWithoutMemberA "C" (.deleteContact "cA") ==
   some (.forbidden, "deleteContact.3a")
-#guard refusal today (exec today fixture "A" (.archiveContact "cA")) "C" (.setStatus ["cA"] "archived") ==
+#guard refusal today fxWithoutMemberA "C" (.setStatus ["cA"] "archived") ==
   some (.forbidden, "setStatus.4")
 #guard
-  let s := execAll today fixture [("A", .archiveContact "cA"), ("B", .deleteContact "cA")]
-  allowed today (exec today fixture "A" (.archiveContact "cA")) "B" (.deleteContact "cA") &&
+  let s := exec today fxWithoutMemberA "B" (.deleteContact "cA")
+  allowed today fxWithoutMemberA "B" (.deleteContact "cA") &&
     !s.isSpaceUser "A" && briefOf s "cA" == none && consistent s
 #guard
   let p : Policy := { lastOwnerMayStepDown := false }
-  let s0 := execAll p fixture [("A2", .setRoles "cA2" [] ["owner"]), ("A", .archiveContact "cA")]
-  owners s0 == ["A"] && refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b")
+  let s0 := withoutMember (exec p fixture "A2" (.setRoles "cA2" [] ["owner"])) "cA" "A" ["contributor", "creator", "owner"]
+  owners s0 == ["A"] && refusal p s0 "B" (.deleteContact "cA") == some (.badRequest, "deleteContact.3b") &&
+    refusal p s0 "B" (.archiveContact "cA") == some (.badRequest, "archiveContact.2")
 -- A stale duplicate (only its document binds the user) ends no access.
 def fxDuplicateDoc : State :=
   { fixture with docs := fixture.docs ++ [("cDup", { user := some "C", roles := ["member"] })]

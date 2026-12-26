@@ -90,7 +90,7 @@ Unknown keys anywhere (scenario, policy, op, state) are protocol errors.
 | `contributorManages` | `true`, `false` | `true` |
 | `ownerFlagBy` | `"manager"`, `"grantorNotSelf"` | `"manager"` |
 | `actOnHigherRank` | `true`, `false` | `true` |
-| `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, the founder's ruling of 2026-12-12, implemented in PR #213 (finding M2 resolved) |
+| `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, the founder's ruling of 2026-12-12, implemented in PR #213 (finding M2 resolved); it also covers `archiveContact` since the ruling of 2026-12-26 |
 | `memberLabelBy` | `"anySpaceUser"`, `"managerOrSelf"` | `"anySpaceUser"` |
 | `removeUnbindsDocument` | `true`, `false` | `false` |
 
@@ -142,7 +142,8 @@ One result per op:
 - `check` names the refusing check as `<op>.<n>`, numbered as in the Feature's
   Operations table: `.0` is check 0 (caller in `spaceUsers`), `createMember.0a`
   the request check on `user`, `setStatus.4`/`.5` the membership-ending gate and
-  the `endingByStatusOrDelete` / never-empty / last-owner checks, and for
+  the `endingByStatusOrDelete` / never-empty / last-owner checks (for
+  `archiveContact`, `archiveContact.1` and `.2`), and for
   `deleteContact` `deleteContact.3a` (= setStatus check 4) and `deleteContact.3b`
   (= setStatus check 5). `editContact` uses `editContact.0`, `.2` and `.8`
   (setRoles checks 0, 2 and 8). Lettered checks are the Feature's own

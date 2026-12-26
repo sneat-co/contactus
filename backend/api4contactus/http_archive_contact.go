@@ -10,7 +10,8 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
-// httpPostArchiveContact is an API endpoint that archive contact - e.g., hides it from the list of contacts
+// httpPostArchiveContact is an API endpoint that archives a contact. If the
+// contact is a member of the space, their access to the space ends.
 func httpPostArchiveContact(w http.ResponseWriter, r *http.Request) {
 	var request dto4contactus.ContactRequest
 	apicore.HandleAuthenticatedRequestWithBody(w, r, &request, verify.DefaultJsonWithAuthRequired, http.StatusOK,

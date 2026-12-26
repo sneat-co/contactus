@@ -35,6 +35,12 @@ func (v *ContactWorkerParams) NoteUserRecord(userID string, user *dbo4userus.Use
 	v.userContacts.Note(v.Space.ID, userID, user)
 }
 
+// SetUserContacts gives the member-removal hook the evidence a worker has
+// gathered itself, from user records it read before its first write.
+func (v *ContactWorkerParams) SetUserContacts(userContacts UserSpaceContacts) {
+	v.userContacts = userContacts
+}
+
 // ReadMembershipEvidence reads the user records of the contact's
 // MembershipHolders, for workers that end a membership without reading them
 // otherwise. Call it after GetRecords and before the first write.

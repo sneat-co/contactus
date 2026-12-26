@@ -250,6 +250,11 @@ After the round, CI seed: acceptance 67 cases, 132 of 132 steps agree (15 new ca
 
 After the round, CI seed: acceptance 72 cases, 141 of 141 steps agree; random 8346 of 8346; properties 0 violations (now including `one-binding-per-user`). Seeds 1, 2, 3, 7, 13 and 22: 0 mismatches, 0 violations. Disabling the restore check fails the differential (its acceptance cases) and 2 focused tests, but no random step or property: the random sequences still do not reach it.
 
+### Founder ruling (2026-12-26)
+
+- Archiving a contact always ends its user's access, whichever way it is done; restoring the contact does not give the access back. AC `archive-keeps-access` became `archive-ends-access`, and REQ `archive-drops-member-label` became `archive-ends-membership`. The model's `archiveContact` now takes `endingChecks`, `revokeUser` and `revokeChecks` like `setStatus` and `deleteContact` with a cascade of one contact, and Go's `ArchiveContact` goes through `membershipEnding`. The cases that used `archiveContact` to reach a contact without `member` that binds a Space user (finding M3, AC `brief-without-member-cannot-create`, AC `non-default-policy-branches`) now start from that state.
+- After the change, seeds 20261211, 7 and 99 (1500 sequences each): acceptance 76 cases, 151 of 151 steps agree; random sequences 0 mismatches; properties 0 violations.
+
 ## Estimate
 
 **What a Go-native reference model of the same rules would cost, compared with the Lean model.**

@@ -138,7 +138,9 @@ func updateContactRoles(params *dal4contactus.ContactWorkerParams, roles dto4con
 // removeContactRoles drops the space-member role from a contact being archived
 // -- from the contact DOCUMENT and from that contact's brief in the contactus
 // space-module record -- and QUEUES both writes. It queues nothing at all when
-// the contact does not hold the role.
+// the contact does not hold the role. It ends nobody's access: when archiving
+// ends a membership, archiveContactTxWorker removes the brief first, so that
+// only the document is left to change here.
 //
 // Every part of that was broken before, and ArchiveContact is its only caller,
 // so archiving any contact carrying "member" failed outright:

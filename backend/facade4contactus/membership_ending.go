@@ -16,9 +16,9 @@ import (
 	"github.com/strongo/slice"
 )
 
-// membershipEnding is what a bulk writer that ends contacts (DeleteContact,
-// SetContactsStatus to archived or deleted) does to the users those contacts
-// bind: it gates every ending, then ends the access of each Space user whose
+// membershipEnding is what a writer that ends contacts (DeleteContact,
+// SetContactsStatus to archived or deleted, and ArchiveContact with a cascade
+// of one) does to the users those contacts bind: it gates every ending, then ends the access of each Space user whose
 // access the ending removes, exactly as RemoveSpaceMember does
 // (spec/features/space-membership, policy endingByStatusOrDelete =
 // revokeAccess; findings F4 and M3). Without it the brief went and the user

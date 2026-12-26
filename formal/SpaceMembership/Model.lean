@@ -290,8 +290,8 @@ def namedContact (s : State) (k : List ContactID) (u : UserID) : Option ContactI
   | none => none
 
 /-- The users whose access ends when contact `c` ends with the rest of the
-cascade `k` (`setStatus` archived/deleted, `deleteContact`; Feature vocabulary
-"ends access"): a Space user `c` binds, when `u`'s record names `c` and `c`
+cascade `k` (`setStatus` archived/deleted, `deleteContact`, `archiveContact` with
+`k = [c]`; Feature vocabulary "ends access"): a Space user `c` binds, when `u`'s record names `c` and `c`
 binds `u`; or, when the record names no contact that binds `u`, when `c`'s
 brief binds `u` and no brief outside `k` does. A stale duplicate revokes nobody
 while the named contact survives (finding M5); the named contact revokes even
@@ -623,20 +623,8 @@ def removeMember (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Ex
     "the last owner may not leave while Space users remain"
   pure { state := withNotices s post [c] }
 
-def archiveContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Except Refusal Outcome := do
-  let op := "archiveContact"
-  check0 s caller op
-  require (endingGate p s caller c) .forbidden s!"{op}.1"
-    "only the contact's own user or a membership manager may archive it"
-  let docs := match s.doc? c with
-    | some d => put s.docs c { d with roles := without d.roles ["member"] }
-    | none => s.docs
-  let briefs := match s.brief? c with
-    | some b => put s.briefs c { b with roles := without b.roles ["member"] }
-    | none => s.briefs
-  pure { state := withNotices s { s with docs := docs, briefs := briefs } [c] }
-
-/-- `setStatus` checks 4-5 (and `deleteContact` check 3): gate every cascade
+/-- `setStatus` checks 4-5 (and `deleteContact` check 3, `archiveContact` checks
+1-2): gate every cascade
 contact whose ending ends a membership or access (`endsAccess`, finding M3), then
 apply `endingByStatusOrDelete`. Returns the users whose access ends (empty
 unless `revokeAccess` and such a contact exists): `revokedIn`. -/
@@ -658,6 +646,27 @@ def revokeChecks (p : Policy) (pre post : State) (users : List UserID) (check : 
       "the last member cannot leave the space; delete the space instead"
     require (lastOwnerOk p pre post) .badRequest check
       "the last owner may not leave while Space users remain"
+
+/-- REQ `archive-ends-membership`: archiving a contact that is a membership
+holder, or whose ending ends access, takes the checks and the effects of the
+other endings (`endingChecks`, `revokeUser`, `revokeChecks`) and removes the
+brief. Any other contact only loses `member`. The document keeps its status and
+its binding; it is not a cascade. -/
+def archiveContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Except Refusal Outcome := do
+  let op := "archiveContact"
+  check0 s caller op
+  require (endingGate p s caller c) .forbidden s!"{op}.1"
+    "only the contact's own user or a membership manager may archive it"
+  let users ← endingChecks p s caller [c] s!"{op}.1" s!"{op}.2"
+  let docs := match s.doc? c with
+    | some d => put s.docs c { d with roles := without d.roles ["member"] }
+    | none => s.docs
+  let briefs := if endsAccess s [c] c then del s.briefs c else match s.brief? c with
+    | some b => put s.briefs c { b with roles := without b.roles ["member"] }
+    | none => s.briefs
+  let post := users.foldl revokeUser { s with docs := docs, briefs := briefs }
+  revokeChecks p s post users s!"{op}.2"
+  pure { state := withNotices s post [c] }
 
 def parseStatus : String → Option Status
   | "active" => some .active

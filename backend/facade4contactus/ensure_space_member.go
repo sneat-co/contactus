@@ -268,20 +268,15 @@ func errSpaceMembershipManagementRequired() error {
 }
 
 // authorizeMembershipChange is the shared gate for every route that REVOKES a
-// contact's space membership: archive_contact (drops the member label) and
-// remove_space_member (drops the label AND the access).
+// contact's space membership: archive_contact and remove_space_member. Both end
+// the access of the contact's user.
 //
 // Either you manage membership in this space, or every user the contact binds
 // -- through its document or through its brief -- is you. Checking both
-// bindings matters when they have drifted apart: remove_space_member evicts
-// the brief's user and archive_contact strips the document's member role, so a
-// contact whose document names the caller while its brief names someone else
-// is not the caller's to revoke (see authorizeActingOnMembers).
-//
-// The two callers wrap this rather than inlining it because the SELF branch
-// means different things to each -- self-archive drops a label and leaves
-// access untouched, self-removal is genuinely "leave the space" -- and each
-// wrapper documents its own. The rule itself must stay single.
+// bindings matters when they have drifted apart: a contact whose document names
+// the caller while its brief names someone else is not the caller's to revoke
+// (see authorizeActingOnMembers). The self branch is "leave the space", through
+// either route.
 func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error {
 	var briefUserID string
 	if brief := params.SpaceModuleEntry.Data.Contacts[params.Contact.ID]; brief != nil {
