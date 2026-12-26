@@ -24,6 +24,7 @@ type ContactWorkerParams struct {
 	briefBefore         *briefMembership
 	lostAccessUserIDs   []string
 	userContacts        UserSpaceContacts
+	users               map[string]dbo4userus.UserEntry // read by ReadUsersEvidence or ReadUser
 }
 
 // NoteUserRecord gives the member-removal hook what a user record the worker
@@ -52,8 +53,29 @@ func (v *ContactWorkerParams) ReadMembershipEvidence(ctx context.Context, tx dal
 // for a worker that captured the holders before it started editing the
 // contact. Call it before the first write.
 func (v *ContactWorkerParams) ReadUsersEvidence(ctx context.Context, tx dal.ReadSession, userIDs ...string) (err error) {
-	v.userContacts, err = ReadUserSpaceContacts(ctx, tx, v.Space.ID, userIDs...)
-	return err
+	if v.users, err = readUsers(ctx, tx, userIDs...); err != nil {
+		return err
+	}
+	v.userContacts = userSpaceContactsOf(v.Space.ID, v.users)
+	return nil
+}
+
+// ReadUser returns userID's record: the one ReadUsersEvidence or an earlier
+// ReadUser read, or a fresh read, for which it must be called before the
+// worker's first write. A missing record is no error: check Record.Exists().
+func (v *ContactWorkerParams) ReadUser(ctx context.Context, tx dal.ReadSession, userID string) (dbo4userus.UserEntry, error) {
+	if user, ok := v.users[userID]; ok {
+		return user, nil
+	}
+	users, err := readUsers(ctx, tx, userID)
+	if err != nil {
+		return dbo4userus.UserEntry{}, err
+	}
+	if v.users == nil {
+		v.users = users
+	}
+	v.users[userID] = users[userID]
+	return users[userID], nil
 }
 
 // AddUserWhoLostAccess declares that the worker actually removed userID from

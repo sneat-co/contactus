@@ -378,36 +378,18 @@ func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
 			const4contactus.SpaceMemberRoleMember)
 	})
 
-	// DOCUMENTS TODAY'S POLICY, and it is not obviously the desired one: a
-	// contributor may archive the space OWNER, because canManageMembership asks
-	// only "does the caller hold an authority-conferring role?" and never
-	// compares the caller's standing with the target's. There is no role
-	// hierarchy in the gate.
-	//
-	// This is asserted rather than fixed on purpose. Narrowing it -- say, to
-	// "only owner/creator may archive an owner" -- is a policy change that
-	// would also have to be made on the ADD side (ensure_space_member.go's
-	// by-manager branch has the same flat check) and in the shared
-	// facade4invitus table, or the two surfaces would disagree. That is a
-	// FOUNDER DECISION, not a call to make inside a test. If the answer is
-	// "a contributor must not be able to demote an owner", this test is the
-	// one to invert, together with the add side.
-	t.Run("contributor archives the owner - today's policy", func(t *testing.T) {
+	// A contributor manages members, but not owners and admins (founder,
+	// 2026-12-26; see owner_protection_test.go for every route).
+	t.Run("contributor is refused on the owner", func(t *testing.T) {
 		ctx, db := newArchiveFixture(t)
 		_, _, _, err := UpdateContact(userCtx(ctx, roleGateOwnerUserID),
 			setRolesRequest(roleGateMemberContactID, []string{const4contactus.SpaceMemberRoleContributor}, nil))
 		require.NoError(t, err, "seeding: owner grants contributor to the member contact")
 
-		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
-			archiveRequest(roleGateOwnerContactID)),
-			"today a contributor MAY end the owner's membership; see the comment above")
-		require.NotContains(t, readContactsModule(t, db).Data.Contacts, roleGateOwnerContactID)
-		require.NotContains(t, readSpaceUserIDs(t, db), roleGateOwnerUserID,
-			"as with remove_space_member, the owner's access ends")
-		ownerRoles := readRoleGateContact(t, db, roleGateOwnerContactID).Data.Roles
-		require.NotContains(t, ownerRoles, const4contactus.SpaceMemberRoleMember)
-		require.Contains(t, ownerRoles, const4contactus.SpaceMemberRoleOwner,
-			"the contact document keeps its other roles")
+		err = ArchiveContact(userCtx(ctx, roleGateMemberUserID), archiveRequest(roleGateOwnerContactID))
+		require.ErrorIs(t, err, facade.ErrForbidden)
+		require.Contains(t, readRoleGateBriefRoles(t, db, roleGateOwnerContactID), const4contactus.SpaceMemberRoleOwner)
+		require.Contains(t, readSpaceUserIDs(t, db), roleGateOwnerUserID)
 	})
 
 	// Self-archive is deliberately allowed: like removing your own contact, it

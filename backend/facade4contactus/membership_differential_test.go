@@ -467,7 +467,7 @@ func randomFixture(rng *rand.Rand) mState {
 	return s.normalized()
 }
 
-var membershipRoleVocabulary = []string{"member", "owner", "admin", "creator", "contributor", "adult", "child", "customer"}
+var membershipRoleVocabulary = []string{"member", "owner", "admin", "creator", "contributor", "adult", "child", "customer", "group:a"}
 
 var membershipCallers = []string{"A", "A2", "B", "E", "C", "D"}
 

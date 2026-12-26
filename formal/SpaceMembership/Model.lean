@@ -90,8 +90,9 @@ inductive MemberLabelBy where
   deriving Repr, DecidableEq
 
 structure Policy where
-  lastOwnerMayStepDown : Bool := true
+  lastOwnerMayStepDown : Bool := false
   contributorManages : Bool := true
+  contributorEndsGrantors : Bool := false
   ownerFlagBy : OwnerFlagBy := .manager
   actOnHigherRank : Bool := true
   endingByStatusOrDelete : Ending := .revokeAccess
@@ -247,9 +248,14 @@ def rankOk (p : Policy) (s : State) (caller : UserID) (roles : List Role) (targe
     (let cr := rankOf (callerRoles s caller)
      roles.all (fun r => decide (roleRank r ≤ cr)) && decide (targetRank ≤ cr))
 
-/-- Space users whose brief has `owner`. -/
+/-- Space users whom a brief with `owner` binds. Any such brief counts, also when
+drift leaves a user with several. -/
 def owners (s : State) : List UserID :=
-  s.spaceUsers.filter (fun u => (callerRoles s u).contains "owner")
+  s.spaceUsers.filter (fun u => s.briefs.any (fun e => e.2.user == some u && e.2.roles.contains "owner"))
+
+/-- The contact's document or brief carries a grantor role. -/
+def holdsGrantorRole (s : State) (c : ContactID) : Bool :=
+  (((s.doc? c).map (·.roles)).getD [] ++ ((s.brief? c).map (·.roles)).getD []).any isGrantorRole
 
 /-- The operation takes `S` from having an owner to having Space users but no
 owner (finding M7: read as a transition, so an already ownerless Space does not
@@ -319,6 +325,27 @@ def revokeUser (s : State) (u : UserID) : State :=
   { s with spaceUsers := s.spaceUsers.filter (· != u)
            moduleUsers := s.moduleUsers.filter (· != u)
            userRecords := recs }
+
+/-- The `spaces[S].roles` of a user record for a brief with these roles: the same
+roles, or `member` when there are none, as a user record's list may not be
+empty (REQ `user-record-mirrors-roles`). -/
+def recordRoles (briefRoles : List Role) : List Role :=
+  if briefRoles.isEmpty then ["member"] else norm briefRoles
+
+/-- Mirror the roles of `c`'s brief to the record of the Space user it binds,
+when that record names `c` for `S`. -/
+def mirrorRoles (s : State) (c : ContactID) : State :=
+  match s.brief? c, (s.brief? c).bind (·.user) with
+  | some b, some u =>
+    match s.record? u, s.entry? u with
+    | some r, some entry =>
+      if s.isSpaceUser u && entry.contactID == c then
+        let entry' := { entry with roles := recordRoles b.roles }
+        let r' := { r with spaces := put r.spaces s.space entry' }
+        { s with userRecords := put s.userRecords u r' }
+      else s
+    | _, _ => s
+  | _, _ => s
 
 /-- Worklist walk for `cascade`; `fuel` bounds the steps. -/
 def cascadeGo (s : State) : Nat → List ContactID → List ContactID → List ContactID
@@ -453,8 +480,8 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
   let r := norm ("member" :: (if owner then ["owner", "contributor"] else []))
   match user with
   | none =>
-    pure { state := { s with docs := put s.docs c { doc with roles := union doc.roles r }
-                             briefs := put s.briefs c { brief with roles := union brief.roles r } } }
+    pure { state := mirrorRoles { s with docs := put s.docs c { doc with roles := union doc.roles r }
+                                         briefs := put s.briefs c { brief with roles := union brief.roles r } } c }
   | some u =>
     let some rec := s.record? u
       | throw { cls := .badRequest, check := s!"{op}.7", reason := "user record does not exist" }
@@ -472,9 +499,8 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
         .badRequest s!"{op}.7" "another contact is bound to the user"
     require ((s.entry? u).all (fun e => e.contactID == c))
       .badRequest s!"{op}.7" "the user's record names another contact for the Space"
-    let oldRoles := ((s.entry? u).map (·.roles)).getD []
     let rec' := { rec with spaceIDs := addUniq rec.spaceIDs s.space
-                           spaces := put rec.spaces s.space { contactID := c, roles := union oldRoles r } }
+                           spaces := put rec.spaces s.space { contactID := c, roles := recordRoles (union brief.roles r) } }
     pure { state := { s with
       docs := put s.docs c { doc with roles := union doc.roles r, user := some u }
       briefs := put s.briefs c { brief with roles := union brief.roles r, user := some u }
@@ -483,9 +509,11 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
       userRecords := put s.userRecords u rec' } }
 
 /-- REQ `remove-member-authority`: own contact (bound only to the caller), or a
-manager passing the rank rule. Also the membership-ending gate. -/
+manager passing the rank rule and, unless `contributorEndsGrantors`, REQ
+`grantors-ended-by-grantors`. Also the membership-ending gate. -/
 def endingGate (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Bool :=
-  boundOnlyTo s c caller || (isManager p s caller && rankOk p s caller [] (contactRank s c))
+  boundOnlyTo s c caller || (isManager p s caller && rankOk p s caller [] (contactRank s c) &&
+    (p.contributorEndsGrantors || isGrantor s caller || !holdsGrantorRole s c))
 
 /-- A brief re-created for `c` from its document binds no user another
 contact's brief or `active` document binds (REQ one-binding-per-user; reviews
@@ -537,7 +565,7 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
   let newRoles := union (without doc.roles remove) add
   let changed := newRoles != norm doc.roles
   let ob := s.brief? c
-  let post : State :=
+  let edited : State :=
     if !changed then s else
     let s1 := { s with docs := put s.docs c { doc with roles := newRoles } }
     match ob with
@@ -545,9 +573,7 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
     | none =>
       if doc.status == .active then { s1 with briefs := put s1.briefs c ({ user := doc.user, roles := newRoles } : Brief) }
       else s1
-  if remove.contains "owner" then
-    require (lastOwnerOk p s post) .badRequest s!"{op}.6"
-      "the last owner may not step down while Space users remain"
+  let post := if changed then mirrorRoles edited c else s
   -- 6a (REQ member-role-not-removed-by-role-edit, membership-ending-gate): the
   -- edit would drop `member` from a brief that binds a user.
   if changed then
@@ -573,6 +599,9 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
           "the edit would add an elevated space member role to the caller's own brief"
         require (isGrantor s caller && rankOk p s caller effAuth (contactRank s c)) .forbidden s!"{op}.7b"
           "the edit would change an authority-conferring role on the brief; that needs a caller with a grantor role"
+      -- 7c (REQ last-owner-stays): requested or done by the copy.
+      require (lastOwnerOk p s post) .badRequest s!"{op}.7c"
+        "the Space would be left with users but no owner"
     | none =>
       if doc.status == .active then check8 p s caller op c newRoles
   -- departures (a role edit can only end a membership through check 6a)
@@ -588,7 +617,7 @@ def editContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Exc
   | none =>
     if doc.status == .active then
       check8 p s caller op c (norm doc.roles)
-      pure { state := { s with briefs := put s.briefs c ({ user := doc.user, roles := norm doc.roles } : Brief) } }
+      pure { state := mirrorRoles { s with briefs := put s.briefs c ({ user := doc.user, roles := norm doc.roles } : Brief) } c }
     else pure { state := s }
 
 /-- REQ `remove-member-effects`. `removeUnbindsDocument` applies only when the
@@ -625,13 +654,15 @@ def removeMember (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Ex
 
 /-- `setStatus` checks 4-5 (and `deleteContact` check 3, `archiveContact` checks
 1-2): gate every cascade
-contact whose ending ends a membership or access (`endsAccess`, finding M3), then
+contact whose ending ends a membership or access (`endsAccess`, finding M3) or
+which holds a grantor role (REQ `grantors-ended-by-grantors`), then
 apply `endingByStatusOrDelete`. Returns the users whose access ends (empty
 unless `revokeAccess` and such a contact exists): `revokedIn`. -/
 def endingChecks (p : Policy) (s : State) (caller : UserID) (k : List ContactID)
     (gateCheck endCheck : String) : Except Refusal (List UserID) := do
   let holders := k.filter (endsAccess s k)
-  require (holders.all (endingGate p s caller)) .forbidden gateCheck
+  let gated := k.filter (fun c => endsAccess s k c || (!p.contributorEndsGrantors && holdsGrantorRole s c))
+  require (gated.all (endingGate p s caller)) .forbidden gateCheck
     "only the contact's own user or a membership manager may end its membership"
   if holders.isEmpty then return []
   match p.endingByStatusOrDelete with
@@ -639,13 +670,13 @@ def endingChecks (p : Policy) (s : State) (caller : UserID) (k : List ContactID)
                        reason := "ending a membership holder's contact is refused; use removeMember" }
   | .revokeAccess => pure (dedup (holders.foldl (fun acc c => acc ++ revokedIn s k c) []))
 
-/-- `removeMember` checks 2-3 for the holders' users together. -/
-def revokeChecks (p : Policy) (pre post : State) (users : List UserID) (check : String) : Except Refusal Unit := do
-  if !users.isEmpty then
-    require (!post.spaceUsers.isEmpty) .badRequest check
-      "the last member cannot leave the space; delete the space instead"
-    require (lastOwnerOk p pre post) .badRequest check
-      "the last owner may not leave while Space users remain"
+/-- `removeMember` checks 2-3 for the whole ending together. An ending that ends
+nobody's access can still remove the brief that makes a user an owner. -/
+def revokeChecks (p : Policy) (pre post : State) (check : String) : Except Refusal Unit := do
+  require (!post.spaceUsers.isEmpty) .badRequest check
+    "the last member cannot leave the space; delete the space instead"
+  require (lastOwnerOk p pre post) .badRequest check
+    "the Space would be left with users but no owner"
 
 /-- REQ `archive-ends-membership`: archiving a contact that is a membership
 holder, or whose ending ends access, takes the checks and the effects of the
@@ -665,7 +696,7 @@ def archiveContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : 
     | some b => put s.briefs c { b with roles := without b.roles ["member"] }
     | none => s.briefs
   let post := users.foldl revokeUser { s with docs := docs, briefs := briefs }
-  revokeChecks p s post users s!"{op}.2"
+  revokeChecks p s post s!"{op}.2"
   pure { state := withNotices s post [c] }
 
 def parseStatus : String → Option Status
@@ -723,7 +754,7 @@ def setStatus (p : Policy) (s : State) (caller : UserID) (cs : List ContactID) (
       | some d => { acc with docs := put acc.docs c { d with status := .active } }
       | none => acc) s
     let s2 := listed.foldl (fun acc c => match acc.brief? c, acc.doc? c with
-      | none, some d => { acc with briefs := put acc.briefs c ({ user := d.user, roles := norm d.roles } : Brief) }
+      | none, some d => mirrorRoles { acc with briefs := put acc.briefs c ({ user := d.user, roles := norm d.roles } : Brief) } c
       | _, _ => acc) s1
     pure { state := s2 }
   | st =>
@@ -734,7 +765,7 @@ def setStatus (p : Policy) (s : State) (caller : UserID) (cs : List ContactID) (
         | none => acc
       { acc with briefs := del acc.briefs c }) s
     let post := users.foldl revokeUser s1
-    revokeChecks p s post users s!"{op}.5"
+    revokeChecks p s post s!"{op}.5"
     pure { state := withNotices s post k }
 
 def deleteContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Except Refusal Outcome := do
@@ -750,7 +781,7 @@ def deleteContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : E
       | none => acc
     { acc with briefs := del acc.briefs c }) s
   let post := users.foldl revokeUser s1
-  revokeChecks p s post users s!"{op}.3b"
+  revokeChecks p s post s!"{op}.3b"
   pure { state := withNotices s post k }
 
 /-- One operation by an authenticated caller. -/

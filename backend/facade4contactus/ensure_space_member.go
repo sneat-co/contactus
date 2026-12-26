@@ -147,7 +147,7 @@ func ensureSpaceMemberTx(
 	updateContactMembershipRoles(params, contactBrief, roles)
 
 	if request.UserID == "" {
-		return nil
+		return mirrorContactRoles(ctx, tx, params, contactBrief.UserID, contactBrief.Roles)
 	}
 	if !targetUser.Record.Exists() {
 		return fmt.Errorf("%w: target user does not exist", facade.ErrBadRequest)
@@ -201,17 +201,15 @@ func ensureSpaceMemberTx(
 	if !slices.Contains(targetUser.Data.SpaceIDs, string(request.SpaceID)) || targetUser.Data.GetUserSpaceInfoByID(request.SpaceID) == nil {
 		params.MembershipChanged = true
 	}
-	userRoles := mergeMembershipRoles(nil, roles)
 	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil {
 		if existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {
 			return fmt.Errorf("%w: user's space brief points to another contact", facade.ErrBadRequest)
 		}
-		userRoles = mergeMembershipRoles(existingBrief.Roles, roles)
 	}
 	userBrief := &dbo4userus.UserSpaceBrief{
 		SpaceBrief:    params.Space.Data.SpaceBrief,
 		UserContactID: request.ContactID,
-		Roles:         userRoles,
+		Roles:         userSpaceRoles(contactBrief.Roles),
 	}
 	userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)
 	userUpdates = append(userUpdates, update.ByFieldName("timestamp", params.Started))
@@ -278,18 +276,22 @@ func errSpaceMembershipManagementRequired() error {
 // (see authorizeActingOnMembers). The self branch is "leave the space", through
 // either route.
 func authorizeMembershipChange(params *dal4contactus.ContactWorkerParams) error {
-	var briefUserID string
-	if brief := params.SpaceModuleEntry.Data.Contacts[params.Contact.ID]; brief != nil {
-		briefUserID = brief.UserID
-	}
-	return authorizeActingOnMembers(params.ContactusSpaceWorkerParams, params.Contact.Data.UserID, briefUserID)
+	return authorizeActingOnMembers(params.ContactusSpaceWorkerParams, params.Contact.Data.ContactBase,
+		params.SpaceModuleEntry.Data.Contacts[params.Contact.ID])
 }
 
-// authorizeActingOnMembers passes when the caller can manage membership in the
-// Space, or when every one of boundUserIDs that is set is the caller (and at
-// least one is). It is the single SELF rule of the membership-ending gates.
-func authorizeActingOnMembers(params *dal4contactus.ContactusSpaceWorkerParams, boundUserIDs ...string) error {
+// authorizeActingOnMembers passes when every user the contact binds, through
+// its document or its brief, is the caller (and at least one is), or when the
+// caller can manage membership in the Space. Of the managers, only an owner,
+// admin or creator may act on a contact that holds one of those roles: a
+// contributor may not (REQ grantors-ended-by-grantors). It is the single rule
+// of the membership-ending gates.
+func authorizeActingOnMembers(params *dal4contactus.ContactusSpaceWorkerParams, doc briefs4contactus.ContactBase, brief *briefs4contactus.ContactBrief) error {
 	callerUserID := params.UserID()
+	boundUserIDs := []string{doc.UserID}
+	if brief != nil {
+		boundUserIDs = append(boundUserIDs, brief.UserID)
+	}
 	self := false
 	for _, userID := range boundUserIDs {
 		if userID == "" {
@@ -304,10 +306,14 @@ func authorizeActingOnMembers(params *dal4contactus.ContactusSpaceWorkerParams, 
 	if self {
 		return nil
 	}
-	if _, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID); canManageMembership(callerBrief) {
-		return nil
+	_, callerBrief := params.SpaceModuleEntry.Data.GetContactBriefByUserID(callerUserID)
+	if !canManageMembership(callerBrief) {
+		return errSpaceMembershipManagementRequired()
 	}
-	return errSpaceMembershipManagementRequired()
+	if holdsGrantorRole(doc, brief) && !facade4invitus.HasElevatedSpaceMemberRole(callerBrief.Roles) {
+		return errOwnerOrAdminRequired()
+	}
+	return nil
 }
 
 // authorizeBriefRecreation gates re-creating a contact's missing brief from
@@ -395,21 +401,4 @@ func updateContactUserBinding(
 			update.ByFieldPath([]string{"contacts", params.Contact.ID, "joined"}, true),
 		)
 	}
-}
-
-func mergeMembershipRoles(existing, additions []string) []string {
-	roles := append([]string(nil), existing...)
-	for _, addition := range additions {
-		found := false
-		for _, role := range roles {
-			if role == addition {
-				found = true
-				break
-			}
-		}
-		if !found {
-			roles = append(roles, addition)
-		}
-	}
-	return roles
 }

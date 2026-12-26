@@ -103,6 +103,9 @@ func deleteContactTxWorker(
 	if err = ending.refuseEmptyingSpace(); err != nil {
 		return err
 	}
+	if err = ending.refuseLosingLastOwner(); err != nil {
+		return err
+	}
 
 	params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(contactID))
 	for _, descendant := range subContacts {

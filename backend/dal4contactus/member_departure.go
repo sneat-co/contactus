@@ -55,31 +55,43 @@ func (u UserSpaceContacts) Note(spaceID coretypes.SpaceID, userID string, user *
 // skipped) and returns what each existing one says about the Space. Firestore
 // refuses a read after a write, so writers call it before their first write.
 func ReadUserSpaceContacts(ctx context.Context, tx dal.ReadSession, spaceID coretypes.SpaceID, userIDs ...string) (UserSpaceContacts, error) {
-	evidence := make(UserSpaceContacts, len(userIDs))
-	var users []dbo4userus.UserEntry
-	var records []record.Record
-	seen := make(map[string]bool, len(userIDs))
-	for _, userID := range userIDs {
-		if userID == "" || seen[userID] {
-			continue
-		}
-		seen[userID] = true
-		user := dbo4userus.NewUserEntry(userID)
-		users = append(users, user)
-		records = append(records, user.Record)
-	}
-	if len(records) == 0 {
-		return evidence, nil
-	}
-	if err := tx.GetMulti(ctx, records); err != nil {
+	users, err := readUsers(ctx, tx, userIDs...)
+	if err != nil {
 		return nil, err
 	}
+	return userSpaceContactsOf(spaceID, users), nil
+}
+
+func userSpaceContactsOf(spaceID coretypes.SpaceID, users map[string]dbo4userus.UserEntry) UserSpaceContacts {
+	evidence := make(UserSpaceContacts, len(users))
 	for _, user := range users {
 		if user.Record.Exists() {
 			evidence.Note(spaceID, user.ID, user.Data)
 		}
 	}
-	return evidence, nil
+	return evidence
+}
+
+// readUsers reads the user records of userIDs in one call, by user ID ("" and
+// repeats skipped). A missing record is no error: its Record does not exist.
+func readUsers(ctx context.Context, tx dal.ReadSession, userIDs ...string) (map[string]dbo4userus.UserEntry, error) {
+	users := make(map[string]dbo4userus.UserEntry, len(userIDs))
+	var records []record.Record
+	for _, userID := range userIDs {
+		if _, seen := users[userID]; userID == "" || seen {
+			continue
+		}
+		user := dbo4userus.NewUserEntry(userID)
+		users[userID] = user
+		records = append(records, user.Record)
+	}
+	if len(records) == 0 {
+		return users, nil
+	}
+	if err := tx.GetMulti(ctx, records); err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 // MembershipHolders lists the users a contact binds as a member: the user of

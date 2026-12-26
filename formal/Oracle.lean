@@ -155,7 +155,7 @@ def parseState (j : Json) : Except String State := do
          notices := notices }
 
 def parsePolicy (j : Json) : Except String Policy := do
-  onlyKeys "policy" j ["lastOwnerMayStepDown", "contributorManages", "ownerFlagBy", "actOnHigherRank",
+  onlyKeys "policy" j ["lastOwnerMayStepDown", "contributorManages", "contributorEndsGrantors", "ownerFlagBy", "actOnHigherRank",
     "endingByStatusOrDelete", "memberLabelBy", "removeUnbindsDocument"]
   let d := Policy.today
   let ownerFlagBy ← match ← optStr j "ownerFlagBy" with
@@ -175,6 +175,7 @@ def parsePolicy (j : Json) : Except String Policy := do
     | some x => throw s!"policy.memberLabelBy: unknown value '{x}'"
   pure { lastOwnerMayStepDown := ← optBool j "lastOwnerMayStepDown" d.lastOwnerMayStepDown
          contributorManages := ← optBool j "contributorManages" d.contributorManages
+         contributorEndsGrantors := ← optBool j "contributorEndsGrantors" d.contributorEndsGrantors
          ownerFlagBy := ownerFlagBy
          actOnHigherRank := ← optBool j "actOnHigherRank" d.actOnHigherRank
          endingByStatusOrDelete := ending

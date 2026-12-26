@@ -111,6 +111,27 @@ func TestContactWorkerParams_MembershipEvidence(t *testing.T) {
 		params = newParams()
 		params.SetUserContacts(UserSpaceContacts{"user_other": ""})
 		require.Equal(t, UserSpaceContacts{"user_other": ""}, params.userContacts)
+
+		// ReadUser reads a record once, and reuses the evidence reads.
+		params = newParams()
+		failing := failingGetMultiTx{ReadwriteTransaction: tx}
+		_, err := params.ReadUser(ctx, failing, "user_worker_evidence")
+		require.ErrorContains(t, err, "get multi failed")
+		user, err := params.ReadUser(ctx, tx, "user_worker_evidence")
+		require.NoError(t, err)
+		require.True(t, user.Record.Exists())
+		user, err = params.ReadUser(ctx, failing, "user_worker_evidence")
+		require.NoError(t, err)
+		require.True(t, user.Record.Exists())
+		user, err = params.ReadUser(ctx, tx, "user_missing")
+		require.NoError(t, err)
+		require.False(t, user.Record.Exists())
+
+		params = newParams()
+		require.ErrorContains(t, params.ReadUsersEvidence(ctx, failing, "user_worker_evidence"), "get multi failed")
+		require.NoError(t, params.ReadUsersEvidence(ctx, tx, "user_worker_evidence"))
+		_, err = params.ReadUser(ctx, failing, "user_worker_evidence")
+		require.NoError(t, err)
 		return nil
 	}))
 }

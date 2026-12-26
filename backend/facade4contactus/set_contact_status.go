@@ -157,8 +157,13 @@ func applyContactsStatusChange(
 			changing = append(changing, contactToUpdate)
 		}
 	}
-	if err = ending.refuseEmptyingSpace(); err != nil {
-		return err
+	if status != dbmodels.StatusActive {
+		if err = ending.refuseEmptyingSpace(); err != nil {
+			return err
+		}
+		if err = ending.refuseLosingLastOwner(); err != nil {
+			return err
+		}
 	}
 	// The listed contacts whose brief is re-created; each re-created brief
 	// carries the document's roles and binding, so it takes the gates of
@@ -182,6 +187,9 @@ func applyContactsStatusChange(
 			recreate = append(recreate, contact)
 		}
 		if err = refuseRestoredDuplicateBindings(ctx, tx, params, cascade, recreate); err != nil {
+			return err
+		}
+		if err = mirrorRecreatedBriefs(ctx, tx, params, recreate); err != nil {
 			return err
 		}
 	}

@@ -86,8 +86,9 @@ Unknown keys anywhere (scenario, policy, op, state) are protocol errors.
 
 | key | values | default (`Policy.today`) |
 |---|---|---|
-| `lastOwnerMayStepDown` | `true`, `false` | `true` |
+| `lastOwnerMayStepDown` | `true`, `false` | `false`, the founder's ruling of 2026-12-26 |
 | `contributorManages` | `true`, `false` | `true` |
+| `contributorEndsGrantors` | `true`, `false` | `false`, the founder's ruling of 2026-12-26 |
 | `ownerFlagBy` | `"manager"`, `"grantorNotSelf"` | `"manager"` |
 | `actOnHigherRank` | `true`, `false` | `true` |
 | `endingByStatusOrDelete` | `"refuse"`, `"revokeAccess"` | `"revokeAccess"`, the founder's ruling of 2026-12-12, implemented in PR #213 (finding M2 resolved); it also covers `archiveContact` since the ruling of 2026-12-26 |
@@ -235,6 +236,9 @@ fixed them in production:
 | R2 major 2 | `ensureMember` check 7 skips the competition check only for a Space user's re-join; an internal pre-bound `createContact` checks briefs and active documents in its own transaction (Go only: the client route refuses a binding) | harness case `finding:R2-binding-boundary`; `TestMembershipFix_F9_InternalCreateBinding` |
 | R1 major 2 | `ensureMember` check 7: an idempotent re-join (since review r2, only a Space user's) skips the competition check; only briefs and `active` documents compete (`bindsActively`); a re-created brief binds no user another contact's brief or active document binds (`briefFree`, `setStatus.3b`, `setRoles`/`editContact` `.8b`) | harness case `finding:R1-binding-competition` |
 
+F8 (a role edit left `spaces[S].roles` of the user record behind) is fixed too: the
+model and Go mirror the brief's roles there (AC `user-record-mirrors-roles`).
+
 No longer expected to mismatch, because #204 (`4171d88`) fixed them on main: F2
 (the own-contact rule for a drifted contact), F5 (the membership gate on
 `deleteContact` and `setStatus`), F6 (descendant briefs) and departure notices
@@ -244,8 +248,7 @@ main). A mismatch on any of these is a regression or a model error, not an
 expected divergence.
 
 Not expected to mismatch under `Policy.today`: F1 (a contributor minting owners
-is today's `ownerFlagBy = manager`), F8 (core-modules' records, outside this
-model), F12 (any Space user adding `member` is today's `memberLabelBy`). Under a
+is today's `ownerFlagBy = manager`), F12 (any Space user adding `member` is today's `memberLabelBy`). Under a
 non-default policy every scenario that reaches that branch is expected to differ
 from main, which implements today's values only.
 

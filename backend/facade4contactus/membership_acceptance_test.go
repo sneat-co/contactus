@@ -286,6 +286,58 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("B", "archiveContact").on("cDup"), classOK),
 			expect(mop("B", "archiveContact").on("cC"), classOK),
 		}},
+		{ac: "contributor-cannot-end-grantors", name: "E on owner cA and admin cB", fixture: fx(), steps: []acStep{
+			expect(mop("E", "removeMember").on("cA"), classForbidden),
+			expect(mop("E", "archiveContact").on("cA"), classForbidden),
+			expect(mop("E", "setStatus").status("archived", "cC", "cB"), classForbidden),
+			expect(mop("E", "deleteContact").on("cB"), classForbidden),
+			expect(mop("B", "archiveContact").on("cA"), classOK),
+			expect(mop("E", "archiveContact").on("cC"), classOK),
+			expect(mop("E", "removeMember").on("cE"), classOK),
+		}},
+		{ac: "contributor-cannot-end-grantors", name: "a contact of no user that holds owner", fixture: fxWith(withContact("cG", nil, rolesOf("owner"), rolesOf("owner"))), steps: []acStep{
+			expect(mop("E", "archiveContact").on("cG"), classForbidden),
+			expect(mop("C", "setStatus").status("archived", "cG"), classForbidden),
+			expect(mop("E", "deleteContact").on("cG"), classForbidden),
+			expect(mop("B", "deleteContact").on("cG"), classOK),
+		}},
+		{ac: "last-owner-stays", name: "A is the only owner", fixture: oneOwner(), steps: []acStep{
+			expect(mop("A", "removeMember").on("cA"), classBadRequest),
+			expect(mop("A", "archiveContact").on("cA"), classBadRequest),
+			expect(mop("B", "setStatus").status("archived", "cA"), classBadRequest),
+			expect(mop("B", "deleteContact").on("cA"), classBadRequest),
+			expect(setRolesOp("A", "cA", nil, []string{"owner"}), classBadRequest),
+			expect(setRolesOp("B", "cA", nil, []string{"owner"}), classBadRequest),
+			expect(setRolesOp("A", "cC", []string{"owner"}, nil), classOK),
+			expect(mop("A", "removeMember").on("cA"), classOK),
+		}},
+		{ac: "user-record-mirrors-roles", name: "promote and step down", fixture: fx(), steps: []acStep{
+			expect(setRolesOp("A", "cC", []string{"owner", "group:x"}, nil), classOK),
+			expect(setRolesOp("C", "cA", nil, []string{"owner"}), classOK),
+			expect(mop("B", "ensureMember").on("cC").withUser("C").by("manager"), classOK),
+		}},
+		{ac: "user-record-mirrors-roles", name: "a re-created brief", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cC"] = mDoc{UserID: sp("C"), Roles: rolesOf("child", "member"), Status: "active"}
+			delete(s.Briefs, "cE")
+			s.Docs["cE"] = mDoc{UserID: sp("E"), Roles: rolesOf("adult"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("active", "cC"), classOK),
+			expect(mop("B", "editContact").on("cE"), classOK),
+			expect(setRolesOp("B", "cE", nil, []string{"adult"}), classOK),
+		}},
+		{ac: "user-record-mirrors-roles", name: "a stale duplicate, and a user without access", fixture: fxWith(func(s *mState) {
+			withContact("cDup", sp("C"), rolesOf(), rolesOf())(s)
+			withContact("cOut", sp("D"), rolesOf("customer"), rolesOf("customer"))(s)
+		}), steps: []acStep{
+			expect(setRolesOp("A", "cDup", []string{"admin"}, nil), classOK),
+			expect(setRolesOp("A", "cOut", []string{"admin"}, nil), classOK),
+		}},
+		{ac: "last-owner-stays", name: "both owners in one call", fixture: fx(), steps: []acStep{
+			expect(mop("B", "setStatus").status("archived", "cA", "cA2"), classBadRequest),
+			expect(mop("B", "setStatus").status("archived", "cA"), classOK),
+			expect(mop("B", "setStatus").status("archived", "cA2"), classBadRequest),
+		}},
 		{ac: "membership-ending-delete-and-status-gated", name: "F5 fixed by #204: C refused on cB", fixture: fx(), steps: []acStep{
 			expect(mop("C", "deleteContact").on("cB"), classForbidden),
 			expect(mop("C", "setStatus").status("archived", "cB"), classForbidden),

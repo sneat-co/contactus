@@ -3,6 +3,7 @@ package facade4contactus
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/dal-go/dalgo/dal"
@@ -26,8 +27,8 @@ import (
 //
 // Use: newMembershipEnding with the whole cascade and the briefs before the
 // change, then prepare (reads), then gate each cascade contact before any
-// brief is removed, then refuseEmptyingSpace, then readUsers before the first
-// write, then revoke after the writer's own writes, and pass
+// brief is removed, then refuseEmptyingSpace and refuseLosingLastOwner, then
+// readUsers before the first write, then revoke after the writer's own writes, and pass
 // lostAccess(contactID) to the contact's authority transition so the
 // member-removal hook notifies the departure.
 type membershipEnding struct {
@@ -186,23 +187,25 @@ func (e *membershipEnding) boundOutsideCascade(userID string) bool {
 // gate decides whether the caller may end contact, and records whom the
 // ending revokes. It reports whether the ending ends a membership or access:
 // the contact is a membership holder (dal4contactus.MembershipHolders), or it
-// revokes someone (revokedBy). Any other contact passes. Those take the rule
-// of RemoveSpaceMember: every user the contact binds is the caller, or the
-// caller manages membership. Call it for every contact before any brief is
-// removed: the caller's own authority is read from the briefs.
+// revokes someone (revokedBy). Those take the rule of RemoveSpaceMember
+// (authorizeActingOnMembers). So does a contact that ends nothing but holds
+// owner, admin or creator: an ordinary member could otherwise archive what a
+// contributor may not. Any other contact passes. Call it for every contact
+// before any brief is removed: the caller's own authority is read from the
+// briefs.
 func (e *membershipEnding) gate(contact dal4contactus.ContactEntry) (ends bool, err error) {
 	briefBefore := e.briefsBefore[contact.ID]
 	holders := dal4contactus.MembershipHolders(contact.Data.ContactBase, briefBefore)
 	revoked := e.revokedBy(contact)
-	if len(holders) == 0 && len(revoked) == 0 {
+	ends = len(holders) > 0 || len(revoked) > 0
+	if !ends && !holdsGrantorRole(contact.Data.ContactBase, briefBefore) {
 		return false, nil
 	}
-	var briefUserID string
-	if briefBefore != nil {
-		briefUserID = briefBefore.UserID
+	if err = authorizeActingOnMembers(e.params, contact.Data.ContactBase, briefBefore); err != nil {
+		return ends, err
 	}
-	if err = authorizeActingOnMembers(e.params, contact.Data.UserID, briefUserID); err != nil {
-		return true, err
+	if !ends {
+		return false, nil
 	}
 	for _, userID := range slices.Concat(holders, revoked) {
 		if !slices.Contains(e.evidence, userID) {
@@ -231,6 +234,22 @@ func (e *membershipEnding) refuseEmptyingSpace() error {
 		}
 	}
 	return fmt.Errorf("%w: the last member cannot leave the space; delete the space instead", facade.ErrBadRequest)
+}
+
+// refuseLosingLastOwner refuses an ending after which the Space would have
+// users but no owner, when it has one now (REQ last-owner-stays): the cascade
+// may end several owners at once, and may remove the brief that makes a user
+// an owner without ending their access. Call it for every ending, right after
+// refuseEmptyingSpace.
+func (e *membershipEnding) refuseLosingLastOwner() error {
+	usersAfter := slices.DeleteFunc(slices.Clone(e.params.Space.Data.UserIDs), func(userID string) bool {
+		return slices.Contains(e.users, userID)
+	})
+	briefsAfter := maps.Clone(e.briefsBefore)
+	for _, contact := range e.cascade {
+		delete(briefsAfter, contact.ID)
+	}
+	return refuseLosingLastOwner(e.params, usersAfter, briefsAfter)
 }
 
 // readUsers returns what the records prepare read say about the Space, for

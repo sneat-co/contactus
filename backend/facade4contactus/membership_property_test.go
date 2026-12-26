@@ -5,6 +5,10 @@ package facade4contactus
 // properties checked after every op.
 //
 //   - never-empty-space (REQ never-empty-space): spaceUsers is never empty.
+//   - keeps-an-owner (REQ last-owner-stays): no op takes the Space from having
+//     an owner to having none.
+//   - record-mirrors-roles (REQ user-record-mirrors-roles): the user record of
+//     every Space user carries the roles of the brief it names.
 //   - projections-consistent (REQ projections-consistent), items 1 to 6.
 //   - no-self-elevation (REQ authority-roles-need-a-grantor): an allowed op
 //     never adds an authority-conferring role to the caller's own briefs.
@@ -176,6 +180,36 @@ func multiplyBound(s mState) []string {
 	return users
 }
 
+// ownersOf counts the briefs with owner that bind a Space user.
+func ownersOf(s mState) (n int) {
+	for _, b := range s.Briefs {
+		if slices.Contains(b.Roles, "owner") && slices.Contains(s.SpaceUsers, strOrEmpty(b.UserID)) {
+			n++
+		}
+	}
+	return n
+}
+
+// unmirroredUsers are the Space users whose record's roles are not those of
+// the brief of the contact it names (member, when the brief has none).
+func unmirroredUsers(s mState) (users []string) {
+	for _, u := range s.SpaceUsers {
+		entry, ok := s.UserRecords[u].Spaces[modelSpaceID]
+		brief := s.Briefs[entry.ContactID]
+		if !ok || strOrEmpty(brief.UserID) != u {
+			continue
+		}
+		want := brief.Roles
+		if len(want) == 0 {
+			want = []string{"member"}
+		}
+		if !slices.Equal(sortedSet(want), sortedSet(entry.Roles)) {
+			users = append(users, u)
+		}
+	}
+	return users
+}
+
 // violation is one property failure after one op.
 type violation struct {
 	property string
@@ -189,6 +223,15 @@ type violation struct {
 func checkProperties(w *membershipWorld, pre mState, preSnap map[string]string, op mOp, g goStep, post mState, ambiguous bool) (out []violation) {
 	if len(post.SpaceUsers) == 0 {
 		out = append(out, violation{"never-empty-space", "spaceUsers is empty"})
+	}
+	if ownersOf(pre) > 0 && ownersOf(post) == 0 {
+		out = append(out, violation{"keeps-an-owner", "the last owner went"})
+	}
+	unmirrored := unmirroredUsers(pre)
+	for _, u := range unmirroredUsers(post) {
+		if !slices.Contains(unmirrored, u) {
+			out = append(out, violation{"record-mirrors-roles", u + "'s record differs from their brief"})
+		}
 	}
 	before := projectionViolations(pre)
 	for item, subjects := range projectionViolations(post) {
@@ -253,7 +296,7 @@ func TestMembershipProperty(t *testing.T) {
 				ops = append(ops, op)
 				steps++
 				ambiguous := ambiguousLookup(pre, op) != ""
-				for _, p := range []string{"never-empty-space", "projections-consistent", "one-binding-per-user", "no-self-elevation", "refused-op-writes-nothing"} {
+				for _, p := range []string{"never-empty-space", "keeps-an-owner", "record-mirrors-roles", "projections-consistent", "one-binding-per-user", "no-self-elevation", "refused-op-writes-nothing"} {
 					if p == "no-self-elevation" && ambiguous {
 						skipped[p]++
 						continue
