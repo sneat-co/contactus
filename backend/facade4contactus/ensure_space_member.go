@@ -147,7 +147,7 @@ func ensureSpaceMemberTx(
 	updateContactMembershipRoles(params, contactBrief, roles)
 
 	if request.UserID == "" {
-		return nil
+		return mirrorContactRoles(ctx, tx, params, contactBrief.UserID, contactBrief.Roles)
 	}
 	if !targetUser.Record.Exists() {
 		return fmt.Errorf("%w: target user does not exist", facade.ErrBadRequest)
@@ -201,17 +201,15 @@ func ensureSpaceMemberTx(
 	if !slices.Contains(targetUser.Data.SpaceIDs, string(request.SpaceID)) || targetUser.Data.GetUserSpaceInfoByID(request.SpaceID) == nil {
 		params.MembershipChanged = true
 	}
-	userRoles := mergeMembershipRoles(nil, roles)
 	if existingBrief := targetUser.Data.GetUserSpaceInfoByID(request.SpaceID); existingBrief != nil {
 		if existingBrief.UserContactID != "" && existingBrief.UserContactID != request.ContactID {
 			return fmt.Errorf("%w: user's space brief points to another contact", facade.ErrBadRequest)
 		}
-		userRoles = mergeMembershipRoles(existingBrief.Roles, roles)
 	}
 	userBrief := &dbo4userus.UserSpaceBrief{
 		SpaceBrief:    params.Space.Data.SpaceBrief,
 		UserContactID: request.ContactID,
-		Roles:         userRoles,
+		Roles:         userSpaceRoles(contactBrief.Roles),
 	}
 	userUpdates := targetUser.Data.SetSpaceBrief(request.SpaceID, userBrief)
 	userUpdates = append(userUpdates, update.ByFieldName("timestamp", params.Started))
@@ -403,21 +401,4 @@ func updateContactUserBinding(
 			update.ByFieldPath([]string{"contacts", params.Contact.ID, "joined"}, true),
 		)
 	}
-}
-
-func mergeMembershipRoles(existing, additions []string) []string {
-	roles := append([]string(nil), existing...)
-	for _, addition := range additions {
-		found := false
-		for _, role := range roles {
-			if role == addition {
-				found = true
-				break
-			}
-		}
-		if !found {
-			roles = append(roles, addition)
-		}
-	}
-	return roles
 }

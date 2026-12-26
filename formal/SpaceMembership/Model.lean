@@ -326,6 +326,27 @@ def revokeUser (s : State) (u : UserID) : State :=
            moduleUsers := s.moduleUsers.filter (· != u)
            userRecords := recs }
 
+/-- The `spaces[S].roles` of a user record for a brief with these roles: the same
+roles, or `member` when there are none, as a user record's list may not be
+empty (REQ `user-record-mirrors-roles`). -/
+def recordRoles (briefRoles : List Role) : List Role :=
+  if briefRoles.isEmpty then ["member"] else norm briefRoles
+
+/-- Mirror the roles of `c`'s brief to the record of the Space user it binds,
+when that record names `c` for `S`. -/
+def mirrorRoles (s : State) (c : ContactID) : State :=
+  match s.brief? c, (s.brief? c).bind (·.user) with
+  | some b, some u =>
+    match s.record? u, s.entry? u with
+    | some r, some entry =>
+      if s.isSpaceUser u && entry.contactID == c then
+        let entry' := { entry with roles := recordRoles b.roles }
+        let r' := { r with spaces := put r.spaces s.space entry' }
+        { s with userRecords := put s.userRecords u r' }
+      else s
+    | _, _ => s
+  | _, _ => s
+
 /-- Worklist walk for `cascade`; `fuel` bounds the steps. -/
 def cascadeGo (s : State) : Nat → List ContactID → List ContactID → List ContactID
   | 0, _, acc => acc
@@ -459,8 +480,8 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
   let r := norm ("member" :: (if owner then ["owner", "contributor"] else []))
   match user with
   | none =>
-    pure { state := { s with docs := put s.docs c { doc with roles := union doc.roles r }
-                             briefs := put s.briefs c { brief with roles := union brief.roles r } } }
+    pure { state := mirrorRoles { s with docs := put s.docs c { doc with roles := union doc.roles r }
+                                         briefs := put s.briefs c { brief with roles := union brief.roles r } } c }
   | some u =>
     let some rec := s.record? u
       | throw { cls := .badRequest, check := s!"{op}.7", reason := "user record does not exist" }
@@ -478,9 +499,8 @@ def ensureMember (p : Policy) (s : State) (caller : UserID) (c : ContactID)
         .badRequest s!"{op}.7" "another contact is bound to the user"
     require ((s.entry? u).all (fun e => e.contactID == c))
       .badRequest s!"{op}.7" "the user's record names another contact for the Space"
-    let oldRoles := ((s.entry? u).map (·.roles)).getD []
     let rec' := { rec with spaceIDs := addUniq rec.spaceIDs s.space
-                           spaces := put rec.spaces s.space { contactID := c, roles := union oldRoles r } }
+                           spaces := put rec.spaces s.space { contactID := c, roles := recordRoles (union brief.roles r) } }
     pure { state := { s with
       docs := put s.docs c { doc with roles := union doc.roles r, user := some u }
       briefs := put s.briefs c { brief with roles := union brief.roles r, user := some u }
@@ -545,7 +565,7 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
   let newRoles := union (without doc.roles remove) add
   let changed := newRoles != norm doc.roles
   let ob := s.brief? c
-  let post : State :=
+  let edited : State :=
     if !changed then s else
     let s1 := { s with docs := put s.docs c { doc with roles := newRoles } }
     match ob with
@@ -553,6 +573,7 @@ def setRoles (p : Policy) (s : State) (caller : UserID) (c : ContactID)
     | none =>
       if doc.status == .active then { s1 with briefs := put s1.briefs c ({ user := doc.user, roles := newRoles } : Brief) }
       else s1
+  let post := if changed then mirrorRoles edited c else s
   -- 6a (REQ member-role-not-removed-by-role-edit, membership-ending-gate): the
   -- edit would drop `member` from a brief that binds a user.
   if changed then
@@ -596,7 +617,7 @@ def editContact (p : Policy) (s : State) (caller : UserID) (c : ContactID) : Exc
   | none =>
     if doc.status == .active then
       check8 p s caller op c (norm doc.roles)
-      pure { state := { s with briefs := put s.briefs c ({ user := doc.user, roles := norm doc.roles } : Brief) } }
+      pure { state := mirrorRoles { s with briefs := put s.briefs c ({ user := doc.user, roles := norm doc.roles } : Brief) } c }
     else pure { state := s }
 
 /-- REQ `remove-member-effects`. `removeUnbindsDocument` applies only when the
@@ -733,7 +754,7 @@ def setStatus (p : Policy) (s : State) (caller : UserID) (cs : List ContactID) (
       | some d => { acc with docs := put acc.docs c { d with status := .active } }
       | none => acc) s
     let s2 := listed.foldl (fun acc c => match acc.brief? c, acc.doc? c with
-      | none, some d => { acc with briefs := put acc.briefs c ({ user := d.user, roles := norm d.roles } : Brief) }
+      | none, some d => mirrorRoles { acc with briefs := put acc.briefs c ({ user := d.user, roles := norm d.roles } : Brief) } c
       | _, _ => acc) s1
     pure { state := s2 }
   | st =>

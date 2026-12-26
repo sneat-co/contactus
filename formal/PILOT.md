@@ -211,7 +211,7 @@ validators' and routes' own tests). Backend statement coverage stays at 100%.
 | F10 | fixed | `ensureMember` also refuses a user bound by another contact's document, using the existing `userID` query (no new index). As a result, a removed user cannot be bound to a new contact while their old document still binds them (Open Question 6) |
 | F14 | fixed | `SetContactsStatusRequest.Validate` accepts only `active`, `archived` and `deleted` |
 | D-delete-missing-doc | fixed | `deleteContact` refuses a missing cascade document up front (Other), before the gate |
-| F8 | not fixed | lives in sneat-co/sneat-core-modules (user-record roles read by owner/admin gates) |
+| F8 | fixed 2026-12-26 | every writer of a brief's roles mirrors them to `spaces[S].roles` of the user record that core-modules reads (REQ `user-record-mirrors-roles`; see "Founder rulings on owners") |
 
 Results after the fixes, CI seed 20261211, 1500 sequences:
 
@@ -260,7 +260,8 @@ After the round, CI seed: acceptance 72 cases, 141 of 141 steps agree; random 83
 - Contributors are blocked from archiving or removing owners and admins: new parameter `contributorEndsGrantors = false` (REQ `grantors-ended-by-grantors`; `creator` is included as the Feature's reading).
 - The last owner cannot leave or be removed until someone else is made an owner: `lastOwnerMayStepDown = false` (REQ `last-owner-stays`).
 - Model changes: the last-owner check of an ending no longer depends on somebody losing access, because an ending can also remove the brief that makes a user an owner (a drifted duplicate); `owners` counts a Space user whom any brief with `owner` binds (finding M1's lookup of the caller's brief is not used for it); `setRoles` check 6 became 7c, judged on the change to the brief, after the Forbidden checks.
-- After the change, seeds 20261211, 7 and 99 (1500 sequences each): acceptance 80 cases, 173 of 173 steps agree; random sequences 0 mismatches; properties 0 violations, with the new property `keeps-an-owner`.
+- F8 is fixed with them, as core-modules lets an owner archive the Space by the user record's roles: `mirrorRoles` in the model, `user_space_roles.go` in Go. `ensureMember` now sets the record to the brief's roles instead of adding to the old ones.
+- After the change, seeds 20261211, 7 and 99 (1500 sequences each): acceptance 83 cases, 181 of 181 steps agree; random sequences 0 mismatches; properties 0 violations, with the new properties `keeps-an-owner` and `record-mirrors-roles`. The random role vocabulary gained a product string.
 
 ## Estimate
 

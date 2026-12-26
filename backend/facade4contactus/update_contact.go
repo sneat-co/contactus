@@ -214,6 +214,9 @@ func updateContactTxWorker(
 				if err = refuseLosingLastOwnerByRoles(params.ContactusSpaceWorkerParams, contact.ID, contact.Data.Roles); err != nil {
 					return err
 				}
+				if err = mirrorContactRoles(ctx, tx, params, contactBrief.UserID, contact.Data.Roles); err != nil {
+					return err
+				}
 				contactBrief.Roles = contact.Data.Roles
 				updateContactBriefField("roles", contact.Data.Roles)
 			}
@@ -246,6 +249,9 @@ func updateContactTxWorker(
 				if bound {
 					return fmt.Errorf("%w: the contact's user is bound to another contact", facade.ErrBadRequest)
 				}
+			}
+			if err = mirrorContactRoles(ctx, tx, params, contact.Data.UserID, contact.Data.Roles); err != nil {
+				return err
 			}
 		}
 		contact.Data.IncreaseVersion(params.Started, params.UserID())

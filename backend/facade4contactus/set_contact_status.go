@@ -189,6 +189,9 @@ func applyContactsStatusChange(
 		if err = refuseRestoredDuplicateBindings(ctx, tx, params, cascade, recreate); err != nil {
 			return err
 		}
+		if err = mirrorRecreatedBriefs(ctx, tx, params, recreate); err != nil {
+			return err
+		}
 	}
 
 	for _, contactToUpdate := range changing {

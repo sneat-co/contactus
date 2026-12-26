@@ -311,6 +311,28 @@ func membershipAcceptanceCases() []acCase {
 			expect(setRolesOp("A", "cC", []string{"owner"}, nil), classOK),
 			expect(mop("A", "removeMember").on("cA"), classOK),
 		}},
+		{ac: "user-record-mirrors-roles", name: "promote and step down", fixture: fx(), steps: []acStep{
+			expect(setRolesOp("A", "cC", []string{"owner", "group:x"}, nil), classOK),
+			expect(setRolesOp("C", "cA", nil, []string{"owner"}), classOK),
+			expect(mop("B", "ensureMember").on("cC").withUser("C").by("manager"), classOK),
+		}},
+		{ac: "user-record-mirrors-roles", name: "a re-created brief", fixture: fxWith(func(s *mState) {
+			delete(s.Briefs, "cC")
+			s.Docs["cC"] = mDoc{UserID: sp("C"), Roles: rolesOf("child", "member"), Status: "active"}
+			delete(s.Briefs, "cE")
+			s.Docs["cE"] = mDoc{UserID: sp("E"), Roles: rolesOf("adult"), Status: "active"}
+		}), steps: []acStep{
+			expect(mop("B", "setStatus").status("active", "cC"), classOK),
+			expect(mop("B", "editContact").on("cE"), classOK),
+			expect(setRolesOp("B", "cE", nil, []string{"adult"}), classOK),
+		}},
+		{ac: "user-record-mirrors-roles", name: "a stale duplicate, and a user without access", fixture: fxWith(func(s *mState) {
+			withContact("cDup", sp("C"), rolesOf(), rolesOf())(s)
+			withContact("cOut", sp("D"), rolesOf("customer"), rolesOf("customer"))(s)
+		}), steps: []acStep{
+			expect(setRolesOp("A", "cDup", []string{"admin"}, nil), classOK),
+			expect(setRolesOp("A", "cOut", []string{"admin"}, nil), classOK),
+		}},
 		{ac: "last-owner-stays", name: "both owners in one call", fixture: fx(), steps: []acStep{
 			expect(mop("B", "setStatus").status("archived", "cA", "cA2"), classBadRequest),
 			expect(mop("B", "setStatus").status("archived", "cA"), classOK),

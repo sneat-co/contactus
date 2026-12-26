@@ -657,7 +657,7 @@ def roleEditEnded (s : State) : Bool :=
   docRoles s "cC" == ["adult"] && briefRoles s "cC" == ["adult"] &&
     docUser s "cC" == some "C" && (briefOf s "cC").bind (·.user) == some "C" &&
     s.spaceUsers == fxRoleDrift.spaceUsers && s.moduleUsers == fxRoleDrift.moduleUsers &&
-    s.record? "C" == fxRoleDrift.record? "C" && s.notices == [noticeC]
+    s.entry? "C" == some { contactID := "cC", roles := ["adult"] } && s.notices == [noticeC]
 #guard allowed today fxRoleDrift "B" (.setRoles "cC" ["adult"] [])
 #guard roleEditEnded (exec today fxRoleDrift "B" (.setRoles "cC" ["adult"] []))
 #guard allowed today fxRoleDrift "C" (.setRoles "cC" ["adult"] [])
@@ -669,5 +669,26 @@ def roleEditEnded (s : State) : Bool :=
 -- an edit that keeps member on the brief is not gated (fixture: documents carry member)
 #guard (exec today fxExt "C" (.setRoles "cB" ["adult"] [])).notices == []
 #guard allowed today fxExt "C" (.setRoles "cB" ["adult"] [])
+
+/-! ## AC user-record-mirrors-roles -/
+
+def recRoles (s : State) (u : UserID) : List Role := ((s.entry? u).map (·.roles)).getD []
+
+#guard recRoles (exec today fixture "A" (.setRoles "cC" ["owner", "group:x"] [])) "C" == ["group:x", "member", "owner"]
+#guard recRoles (exec today fixture "A2" (.setRoles "cA" [] ["owner"])) "A" == ["contributor", "creator", "member"]
+-- the copy from a drifted document; a list that would be empty becomes `member`
+#guard recRoles (exec today fxRoleDrift "B" (.setRoles "cC" ["adult"] [])) "C" == ["adult"]
+#guard recRoles (exec today { fixture with docs := put fixture.docs "cC" { user := some "C", roles := ["adult"] } }
+  "C" (.setRoles "cC" [] ["adult"])) "C" == ["member"]
+-- a brief re-created for a user who still has access, by a restore or an edit
+#guard [Op.setStatus ["cC"] "active", .editContact "cC"].all fun op =>
+  recRoles (exec today { fixture with briefs := del fixture.briefs "cC"
+                                      docs := put fixture.docs "cC" { user := some "C", roles := ["child", "member"] } }
+    "B" op) "C" == ["child", "member"]
+-- no access, no record entry; and a stale duplicate is not the record's contact
+#guard recRoles (exec today fxRestore "A2" (.setStatus ["cA"] "active")) "A" == []
+#guard recRoles (exec today { fixture with briefs := fixture.briefs ++ [("cDup", { user := some "C", roles := [] })]
+                                           docs := fixture.docs ++ [("cDup", { user := some "C", roles := [] })] }
+  "A" (.setRoles "cDup" ["admin"] [])) "C" == ["member"]
 
 end SpaceMembership
