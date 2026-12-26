@@ -1,6 +1,7 @@
-import { Component, CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, signal } from '@angular/core';
 import { CONTACT_SERVICE } from '@sneat/extension-contactus-contract';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { AlertButton, AlertController } from '@ionic/angular';
 import { ErrorLogger } from '@sneat/core';
 
 import { ContactsListItemComponent } from './contacts-list-item.component';
@@ -14,16 +15,24 @@ describe('ContactListItemComponent', () => {
   @Component({
     selector: 'sneat-mock-component',
     template:
-      '<sneat-contacts-list-item [$contact]="contact" [$space]="space"/>',
+      '<sneat-contacts-list-item [$contact]="contact()" [$space]="space"/>',
     imports: [ContactsListItemComponent],
     standalone: true,
   })
   class MockComponent {
-    contact = { id: 'test-contact', brief: {} };
+    contact = signal<{ id: string; brief: object }>({
+      id: 'test-contact',
+      brief: {},
+    });
     space = { id: 'test-space' };
   }
 
+  const present = vi.fn();
+  const createAlert = vi.fn();
+
   beforeEach(async () => {
+    present.mockReset().mockResolvedValue(undefined);
+    createAlert.mockReset().mockResolvedValue({ present });
     await TestBed.configureTestingModule({
       imports: [MockComponent],
       providers: [
@@ -34,6 +43,7 @@ describe('ContactListItemComponent', () => {
           },
         },
         { provide: CONTACT_SERVICE, useValue: { setContactsStatus: vi.fn() } },
+        { provide: AlertController, useValue: { create: createAlert } },
         {
           provide: ErrorLogger,
           useValue: {
@@ -84,28 +94,87 @@ describe('ContactListItemComponent', () => {
   it('contactClicked navigates to the contact page', () => {
     component.contactClicked()(stop(), { id: 'c1' } as never);
     expect(
-      (TestBed.inject(SpaceNavService) as unknown as {
-        navigateForwardToSpacePage: ReturnType<typeof vi.fn>;
-      }).navigateForwardToSpacePage,
-    ).toHaveBeenCalledWith(
-      expect.anything(),
-      'contact/c1',
-      expect.anything(),
-    );
+      (
+        TestBed.inject(SpaceNavService) as unknown as {
+          navigateForwardToSpacePage: ReturnType<typeof vi.fn>;
+        }
+      ).navigateForwardToSpacePage,
+    ).toHaveBeenCalledWith(expect.anything(), 'contact/c1', expect.anything());
   });
 
-  it('archiveContact sets the contact status to archived', () => {
-    const svc = TestBed.inject(CONTACT_SERVICE) as unknown as {
-      setContactsStatus: ReturnType<typeof vi.fn>;
+  describe('archiveContact', () => {
+    const archived = {
+      status: 'archived',
+      spaceID: 'test-space',
+      contactIDs: ['test-contact'],
     };
-    svc.setContactsStatus.mockReturnValue(of(undefined));
-    component.archiveContact();
-    expect(svc.setContactsStatus).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'archived',
-        spaceID: 'test-space',
-        contactIDs: ['test-contact'],
-      }),
-    );
+
+    const setUp = (brief: object) => {
+      const { setContactsStatus } = TestBed.inject(
+        CONTACT_SERVICE,
+      ) as unknown as { setContactsStatus: ReturnType<typeof vi.fn> };
+      setContactsStatus.mockReturnValue(of(undefined));
+      fixture.componentInstance.contact.set({ id: 'test-contact', brief });
+      fixture.detectChanges();
+      expect(component.$contact().brief).toBe(brief);
+      return setContactsStatus;
+    };
+
+    const tapArchive = async () => {
+      fixture.nativeElement.querySelector('ion-item-option').click();
+      await fixture.whenStable();
+    };
+
+    const alertButton = (text: string): AlertButton =>
+      createAlert.mock.calls[0][0].buttons.find(
+        (b: AlertButton) => b.text === text,
+      );
+
+    const member = { title: 'Anna', userID: 'u1', roles: ['member'] };
+
+    it.each([
+      ['a contact with no user and no roles', {}],
+      ['a member with no user', { roles: ['member'] }],
+      ['a user who is not a member', { userID: 'u1', roles: ['customer'] }],
+    ])('archives %s on one tap', async (_, brief) => {
+      const setContactsStatus = setUp(brief);
+      await tapArchive();
+      expect(createAlert).not.toHaveBeenCalled();
+      expect(setContactsStatus).toHaveBeenCalledExactlyOnceWith(archived);
+    });
+
+    it('asks before archiving a member with a user', async () => {
+      const setContactsStatus = setUp(member);
+      await tapArchive();
+      expect(createAlert).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          header: 'Archive Anna?',
+          message:
+            'They will lose access to this Space. Restoring them later does not give it back.',
+        }),
+      );
+      expect(present).toHaveBeenCalledOnce();
+      expect(setContactsStatus).not.toHaveBeenCalled();
+
+      alertButton('Archive').handler?.(undefined);
+      expect(setContactsStatus).toHaveBeenCalledExactlyOnceWith(archived);
+    });
+
+    it('sends nothing on Cancel', async () => {
+      const setContactsStatus = setUp(member);
+      await tapArchive();
+      const cancel = alertButton('Cancel');
+      expect(cancel.role).toBe('cancel');
+      cancel.handler?.(undefined);
+      expect(setContactsStatus).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing when the question cannot be shown', async () => {
+      const setContactsStatus = setUp(member);
+      createAlert.mockRejectedValue(new Error('no alert'));
+      await tapArchive();
+      expect(TestBed.inject(ErrorLogger).logError).toHaveBeenCalled();
+      expect(setContactsStatus).not.toHaveBeenCalled();
+    });
   });
 });
