@@ -2,6 +2,7 @@ package facade4contactus
 
 import (
 	"context"
+	"maps"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
@@ -9,7 +10,11 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 )
 
-// ArchiveContact archives space contact - e.g., hides it from the list of contacts
+// ArchiveContact archives a space contact. When the contact binds a user of
+// the Space, archiving also ends that user's access, like every other way of
+// ending a membership (founder, 2026-12-26; REQ archive-ends-membership of
+// spec/features/space-membership). Restoring the contact later does not give
+// the access back: the person is added to the Space again on purpose.
 func ArchiveContact(ctx facade.ContextWithUser, request dto4contactus.ContactRequest) (err error) {
 	if err = request.Validate(); err != nil {
 		return
@@ -22,70 +27,57 @@ func ArchiveContact(ctx facade.ContextWithUser, request dto4contactus.ContactReq
 	)
 }
 
+// archiveContactTxWorker ends the membership through membershipEnding, the
+// code SetContactsStatus and DeleteContact use, so the gate, the last-user
+// rule, the user-record change and the member-removal hook are theirs. A
+// contact whose archiving ends nobody's membership only loses the member
+// label, and keeps its brief.
+//
+// Archiving always needs the authority to remove a member
+// (authorizeActingOnMembers), also for a contact that binds no user.
+//
+// The contact-record write is deliberately left QUEUED rather than issued
+// here. dal4contactus.RunContactWorker calls applyContactUpdates on
+// params.ContactUpdates after EVERY worker returns, so issuing it here as well
+// would write the same record twice inside one transaction. See
+// TestArchiveContact_WritesContactRecordOnce.
 func archiveContactTxWorker(
 	ctx context.Context, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams,
 ) (err error) {
 	if err = params.GetRecords(ctx, tx); err != nil {
 		return err
 	}
-	if err = validateContactArchive(params); err != nil {
+	ending := newMembershipEnding(params.ContactusSpaceWorkerParams,
+		[]dal4contactus.ContactEntry{params.Contact}, maps.Clone(params.SpaceModuleEntry.Data.Contacts))
+	if err = ending.prepare(ctx, tx); err != nil {
 		return err
 	}
-	// Evidence for the member-removal hook, read before any write.
-	if err = params.ReadMembershipEvidence(ctx, tx); err != nil {
+	ends, err := ending.gate(params.Contact)
+	if err != nil {
 		return err
 	}
-	// The contact-record write is deliberately left QUEUED rather than issued
-	// here. dal4contactus.RunContactWorker calls applyContactUpdates on
-	// params.ContactUpdates after EVERY worker returns, so issuing
-	// tx.Update(params.Contact.Record.Key(), params.ContactUpdates) here as
-	// well writes the same record twice inside one transaction. That was
-	// dormant only because removeContactRoles used to queue nothing into
-	// ContactUpdates -- which was itself the bug that left the member role on
-	// the archived contact document. See
-	// TestArchiveContact_WritesContactRecordOnce.
-	removeContactRoles(params)
-	return nil
-}
+	if !ends {
+		if err = authorizeMembershipChange(params); err != nil {
+			return err
+		}
+		removeContactRoles(params)
+		return nil
+	}
+	if err = ending.refuseEmptyingSpace(); err != nil {
+		return err
+	}
 
-// validateContactArchive gates archiving by the caller's own authority in the
-// space, mirroring ensureSpaceMemberTx's SpaceMembershipByManager branch
-// (ensure_space_member.go) -- the ADD side of exactly this mutation.
-//
-// Until this gate, the only authorisation on POST /v0/contactus/archive_contact
-// was dal4spaceus.authorizeSpaceAccess: "the caller is a member of the space".
-// That is not enough to decide WHOSE membership may be revoked. Any
-// authenticated member could strip "member" from every other contact in the
-// space, the owner's included, one call each and with no audit trail --
-// roster corruption reachable by an ordinary member. Before the fix in this PR
-// that write could never land (the transaction always failed), so making
-// archive work is also what makes the hole live; the gate ships in the same
-// commit.
-//
-// Three facts fix the shape of the rule:
-//
-//   - Revoking membership is a MANAGEMENT operation everywhere else in this
-//     package. Its add side is gated by canManageMembership
-//     (owner/admin/contributor/creator, the shared authority table), and
-//     dto4contactus.SetRolesRequest.Validate refuses remove:["member"]
-//     outright -- "use remove_member endpoint to remove members from space".
-//     archive_contact was the third, ungated door to the same mutation.
-//   - It is not an escalation. "member" is not in
-//     facade4invitus.AuthorityConferringSpaceMemberRoles, so no arrangement of
-//     removals grants the caller anything.
-//   - A caller with no brief in this space resolves to a nil callerBrief, which
-//     canManageMembership rejects. The gate fails closed.
-//
-// SELF-ARCHIVE IS ALLOWED (every user the contact binds is the caller). A
-// member dropping their OWN
-// membership label is the one legitimate self-service use of this endpoint; it
-// can only reduce the caller's own standing, and it matches the targetIsCaller
-// exemption validateContactRoleWrite grants for the same reason, narrowed to
-// refuse a contact whose document and brief name different users. Note
-// the caveat that makes this safe rather than generous: archiving does NOT
-// touch space.Data.UserIDs, so it is not "leave the space" -- access is
-// unchanged either way. Archive and remove share authorizeMembershipChange,
-// so the two gates cannot drift apart.
-func validateContactArchive(params *dal4contactus.ContactWorkerParams) error {
-	return authorizeMembershipChange(params)
+	params.MembershipChanged = true
+	params.SetUserContacts(ending.readUsers()) // before revoke edits the user records
+	if params.SpaceModuleEntry.Data.HasContact(params.Contact.ID) {
+		params.AddSpaceModuleUpdates(params.SpaceModuleEntry.Data.RemoveContact(params.Contact.ID))
+	}
+	removeContactRoles(params) // the brief is gone, so this is the document's role
+	if err = ending.revoke(ctx, tx); err != nil {
+		return err
+	}
+	for _, userID := range ending.lostAccess(params.Contact.ID) {
+		params.AddUserWhoLostAccess(userID)
+	}
+	return nil
 }

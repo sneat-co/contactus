@@ -107,6 +107,10 @@ func TestContactWorkerParams_MembershipEvidence(t *testing.T) {
 		params.NoteUserRecord("user_worker_evidence", seed.user.Data)
 		params.NoteUserRecord("user_other", &dbo4userus.UserDbo{})
 		require.Equal(t, UserSpaceContacts{"user_worker_evidence": "contact_worker_evidence", "user_other": ""}, params.userContacts)
+
+		params = newParams()
+		params.SetUserContacts(UserSpaceContacts{"user_other": ""})
+		require.Equal(t, UserSpaceContacts{"user_other": ""}, params.userContacts)
 		return nil
 	}))
 }

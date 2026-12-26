@@ -340,8 +340,8 @@ func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
 		ctx, db := newArchiveFixture(t)
 		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateOwnerUserID),
 			archiveRequest(roleGateMemberContactID)))
-		require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID),
-			const4contactus.SpaceMemberRoleMember)
+		require.NotContains(t, readContactsModule(t, db).Data.Contacts, roleGateMemberContactID)
+		require.NotContains(t, readSpaceUserIDs(t, db), roleGateMemberUserID, "the access ends too")
 	})
 
 	// The gate reads the SHARED authority table (canManageMembership ->
@@ -400,23 +400,24 @@ func TestArchiveContact_AllowsMembershipManagerAndSelf(t *testing.T) {
 
 		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
 			archiveRequest(roleGateOwnerContactID)),
-			"today a contributor MAY strip the owner's member role; see the comment above")
-		ownerRoles := readRoleGateBriefRoles(t, db, roleGateOwnerContactID)
+			"today a contributor MAY end the owner's membership; see the comment above")
+		require.NotContains(t, readContactsModule(t, db).Data.Contacts, roleGateOwnerContactID)
+		require.NotContains(t, readSpaceUserIDs(t, db), roleGateOwnerUserID,
+			"as with remove_space_member, the owner's access ends")
+		ownerRoles := readRoleGateContact(t, db, roleGateOwnerContactID).Data.Roles
 		require.NotContains(t, ownerRoles, const4contactus.SpaceMemberRoleMember)
 		require.Contains(t, ownerRoles, const4contactus.SpaceMemberRoleOwner,
-			"archiving drops only the member label -- the owner role, and so the "+
-				"owner's authority, is untouched")
+			"the contact document keeps its other roles")
 	})
 
-	// Self-archive is deliberately allowed: dropping your OWN membership label
-	// can only reduce your own standing, and it mirrors the targetIsCaller
-	// exemption validateContactRoleWrite already grants.
+	// Self-archive is deliberately allowed: like removing your own contact, it
+	// is a way to leave the Space.
 	t.Run("ordinary member archives their own contact", func(t *testing.T) {
 		ctx, db := newArchiveFixture(t)
 		require.NoError(t, ArchiveContact(userCtx(ctx, roleGateMemberUserID),
 			archiveRequest(roleGateMemberContactID)))
-		require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID),
-			const4contactus.SpaceMemberRoleMember)
+		require.NotContains(t, readContactsModule(t, db).Data.Contacts, roleGateMemberContactID)
+		require.NotContains(t, readSpaceUserIDs(t, db), roleGateMemberUserID, "the access ends too")
 	})
 
 	t.Run("invalid request fails validation", func(t *testing.T) {

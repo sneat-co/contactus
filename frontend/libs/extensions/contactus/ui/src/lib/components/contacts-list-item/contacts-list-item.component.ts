@@ -10,6 +10,7 @@ import {
   inject,
 } from '@angular/core';
 import {
+  AlertController,
   IonBadge,
   IonButton,
   IonButtons,
@@ -38,7 +39,7 @@ import { IRelatedTo } from '@sneat/dto';
 import { ISpaceContext } from '@sneat/space-models';
 import { SpaceNavService } from '@sneat/space-services';
 import { ClassName, SneatBaseComponent } from '@sneat/ui';
-import { PersonTitle } from '../../pipes';
+import { getContactTitle, PersonTitle } from '../../pipes';
 import { ICheckChangedArgs } from '../contacts-checklist';
 import { RelatedAsComponent } from './related-as.component';
 
@@ -77,6 +78,7 @@ import { RelatedAsComponent } from './related-as.component';
 export class ContactsListItemComponent extends SneatBaseComponent {
   private readonly spaceNavService = inject(SpaceNavService);
   private readonly contactService = inject(CONTACT_SERVICE);
+  private readonly alertCtrl = inject(AlertController);
 
   public readonly $contact = input.required<IContactWithCheck>();
   public readonly $contactID = computed(() => this.$contact().id);
@@ -132,43 +134,70 @@ export class ContactsListItemComponent extends SneatBaseComponent {
 
   // @Input() clicked: (contactID: string, event: Event) => void = () => void 0;
 
-  readonly contactClicked = input((
-    event: Event,
-    contact: IContactWithBrief,
-  ): void => {
-    this.console.log(
-      `ContactsListItemComponent.contactClicked(contact{id=${contact.id})`,
-    );
-    event.stopPropagation();
-    event.preventDefault();
-    this.spaceNavService
-      .navigateForwardToSpacePage(this.$space(), `contact/${contact.id}`, {
-        state: { contact },
-      })
-      .catch(
-        this.errorLogger.logErrorHandler('failed to navigate to contact page'),
+  readonly contactClicked = input(
+    (event: Event, contact: IContactWithBrief): void => {
+      this.console.log(
+        `ContactsListItemComponent.contactClicked(contact{id=${contact.id})`,
       );
-  });
+      event.stopPropagation();
+      event.preventDefault();
+      this.spaceNavService
+        .navigateForwardToSpacePage(this.$space(), `contact/${contact.id}`, {
+          state: { contact },
+        })
+        .catch(
+          this.errorLogger.logErrorHandler(
+            'failed to navigate to contact page',
+          ),
+        );
+    },
+  );
 
-  archiveContact(): void {
-    const space = this.$space();
-    if (!space.id) {
+  /**
+   * Asks, then archives the contact. Archiving ends the access of a contact
+   * bound to a user, whatever their roles. It also archives the contacts under
+   * this one; a list item cannot tell whether there are any, so it always asks.
+   */
+  async archiveContact(): Promise<void> {
+    const spaceID = this.$space().id;
+    const contact = this.$contact();
+    if (!spaceID || !contact?.id) {
       return;
     }
-    const contact = this.$contact();
-    if (contact?.id) {
-      this.contactService
-        .setContactsStatus({
-          status: 'archived',
-          spaceID: space.id,
-          contactIDs: [contact.id],
-        })
-        .subscribe({
-          next: () => {
-            // Success - no action needed
+    const loses = contact.brief.userID
+      ? 'They will lose access to this Space. Restoring them later does not give it back. '
+      : '';
+    try {
+      const alert = await this.alertCtrl.create({
+        header: `Archive ${getContactTitle(contact)}?`,
+        message: `${loses}Contacts listed under them are archived too and lose any access.`,
+        buttons: [
+          { text: 'Cancel', role: 'cancel' },
+          {
+            text: 'Archive',
+            role: 'destructive',
+            handler: () => this.setArchived(spaceID, contact.id),
           },
-          error: this.errorLogger.logError,
-        });
+        ],
+      });
+      await alert.present();
+    } catch (err) {
+      this.errorLogger.logError(err, 'Failed to ask before archiving');
     }
+  }
+
+  private setArchived(spaceID: string, contactID: string): void {
+    this.contactService
+      .setContactsStatus({
+        status: 'archived',
+        spaceID,
+        contactIDs: [contactID],
+      })
+      .subscribe({
+        next: () => {
+          // Success - no action needed
+        },
+        error: this.errorLogger.logError,
+      });
   }
 }

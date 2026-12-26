@@ -172,13 +172,13 @@ func requireOneHookTask(t *testing.T, queue *hookQueue, before, after time.Time)
 func TestMemberRemovalHook_EveryWayOfLeaving(t *testing.T) {
 	for name, leave := range map[string]func(ctx context.Context) error{
 		"removed from the space": removeTarget,
-		"archived as a contact": func(ctx context.Context) error {
+		"archived as a status": func(ctx context.Context) error {
 			return SetContactsStatus(userCtx(ctx, membershipManagerID), dto4contactus.SetContactsStatusRequest{
 				ContactsRequest: dto4contactus.ContactsRequest{SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: testSpaceID}, ContactIDs: []string{membershipContactID}},
 				Status:          "archived",
 			})
 		},
-		"loses the member role": func(ctx context.Context) error {
+		"archived with archive_contact": func(ctx context.Context) error {
 			return ArchiveContact(userCtx(ctx, membershipManagerID), targetContactRequest())
 		},
 		"contact deleted": func(ctx context.Context) error {
@@ -426,11 +426,14 @@ func TestMemberRemovalHook_AbortedAndCommittedAttemptsReleaseOnce(t *testing.T) 
 	}
 }
 
-// leaveForRejoin ends the target's membership in the way Contactus lets them
-// rejoin through the same contact (RemoveSpaceMember deletes the contact's
-// brief, after which a rejoin is a new invite and a new contact).
+// leaveForRejoin ends the target's membership and restores their contact, so
+// that they can rejoin through it. The restore gives no access by itself: the
+// rejoin is the separate EnsureSpaceMember call.
 func leaveForRejoin(ctx context.Context) error {
-	return ArchiveContact(userCtx(ctx, membershipManagerID), targetContactRequest())
+	if err := ArchiveContact(userCtx(ctx, membershipManagerID), targetContactRequest()); err != nil {
+		return err
+	}
+	return SetContactsStatus(userCtx(ctx, membershipManagerID), statusRequest(string(dbmodels.StatusActive), membershipContactID))
 }
 
 // Plan Task 20: a removal and a rejoin before the task runs. The call still
@@ -573,7 +576,7 @@ func TestMemberRemovalHook_StaleDuplicateContact(t *testing.T) {
 }
 
 // A member bound by the brief's role alone (the document lacks it) loses
-// membership when the role is stripped, and the call arrives.
+// membership when the contact is archived, and the call arrives.
 func TestMemberRemovalHook_BriefOnlyRoleLoss(t *testing.T) {
 	ctx, db := newRoleGateFixture(t)
 	queue, ext := installHook(t, roleGateMemberUserID)
@@ -581,7 +584,7 @@ func TestMemberRemovalHook_BriefOnlyRoleLoss(t *testing.T) {
 
 	require.NoError(t, ArchiveContact(userCtx(ctx, roleGateOwnerUserID), roleGateRemoval(roleGateMemberContactID)))
 
-	require.NotContains(t, readRoleGateBriefRoles(t, db, roleGateMemberContactID), const4contactus.SpaceMemberRoleMember)
+	require.NotContains(t, readContactsModule(t, db).Data.Contacts, roleGateMemberContactID)
 	require.Len(t, queue.tasks, 1)
 	require.Equal(t, roleGateMemberUserID, queue.tasks[0].args[3])
 	require.NoError(t, queue.run(ctx, queue.tasks[0]))

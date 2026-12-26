@@ -242,19 +242,17 @@ func TestMembershipFix_F4_EndingRevokesAccess(t *testing.T) {
 	})
 }
 
-// M3: once a contact lost member, its brief still binds a Space user: ending
-// it is gated, and ends that user's access.
+// M3: a contact without member whose brief still binds a Space user: ending it
+// is gated, and ends that user's access.
 func TestMembershipFix_M3_ArchivedContactEnding(t *testing.T) {
 	t.Run("an ordinary member is refused", func(t *testing.T) {
-		w := runFixOps(t, fx(),
-			expect(mop("A", "archiveContact").on("cA"), classOK),
+		w := runFixOps(t, withoutMemberA(),
 			expect(mop("C", "deleteContact").on("cA"), classForbidden),
 			expect(mop("C", "setStatus").status("archived", "cA"), classForbidden))
 		requireSpaceUser(t, w.project(), "A", true)
 	})
 	t.Run("a manager ends the access", func(t *testing.T) {
-		w := runFixOps(t, fx(),
-			expect(mop("A", "archiveContact").on("cA"), classOK),
+		w := runFixOps(t, withoutMemberA(),
 			expect(mop("B", "deleteContact").on("cA"), classOK))
 		s := w.project()
 		requireSpaceUser(t, s, "A", false)
@@ -298,7 +296,7 @@ func TestMembershipFix_RevokeWriteFailure(t *testing.T) {
 	txUpdate = func(ctx context.Context, tx dal.ReadwriteTransaction, key *record.Key, data []update.Update, opts ...dal.Precondition) error {
 		return errWrite
 	}
-	for _, op := range []mOp{mop("B", "deleteContact").on("cC"), mop("B", "setStatus").status("archived", "cC")} {
+	for _, op := range []mOp{mop("B", "deleteContact").on("cC"), mop("B", "setStatus").status("archived", "cC"), mop("B", "archiveContact").on("cC")} {
 		t.Run(op.String(), func(t *testing.T) {
 			w := seedMembershipDB(t, fx())
 			defer w.close()

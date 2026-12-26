@@ -32,6 +32,8 @@ func TestNativeMembershipEpochsArchiveAndRejoin(t *testing.T) {
 	archived := readMembershipContact(t, db).Data.ContactBase
 	require.NotEqual(t, first.MembershipGeneration, archived.MembershipGeneration)
 	require.NotEqual(t, first.BindingGeneration, archived.BindingGeneration)
+	require.Error(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request), "an archived contact is restored before its user joins again")
+	require.NoError(t, SetContactsStatus(userCtx(ctx, membershipManagerID), statusRequest("active", membershipContactID)))
 	require.NoError(t, EnsureSpaceMember(userCtx(ctx, membershipTargetID), request))
 	rejoined := readMembershipContact(t, db).Data.ContactBase
 	require.NotEqual(t, archived.MembershipGeneration, rejoined.MembershipGeneration)

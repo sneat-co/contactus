@@ -96,6 +96,16 @@ func restoreFixture() mState {
 	})
 }
 
+// withoutMemberA is the fixture with cA without member, still binding Space
+// user A. archiveContact made this state until 2026-12-26; no modelled
+// operation makes it now.
+func withoutMemberA() mState {
+	return fxWith(func(s *mState) {
+		s.Docs["cA"] = mDoc{UserID: sp("A"), Roles: rolesOf("creator", "owner", "contributor"), Status: "active"}
+		s.Briefs["cA"] = mBrief{UserID: sp("A"), Roles: rolesOf("creator", "owner", "contributor")}
+	})
+}
+
 var removeAByA2 = setup(mop("A2", "removeMember").on("cA"))
 
 func membershipAcceptanceCases() []acCase {
@@ -129,8 +139,7 @@ func membershipAcceptanceCases() []acCase {
 		{ac: "member-creates-unbound-member", fixture: fx(), steps: []acStep{
 			expect(mop("C", "createMember").withRoles("child").withID("nnew"), classOK),
 		}},
-		{ac: "brief-without-member-cannot-create", fixture: fx(), steps: []acStep{
-			setup(mop("A", "archiveContact").on("cA")),
+		{ac: "brief-without-member-cannot-create", fixture: withoutMemberA(), steps: []acStep{
 			expect(mop("A", "createMember").withRoles("child").withID("nnew"), classOther),
 		}},
 		f9("A"),
@@ -248,12 +257,33 @@ func membershipAcceptanceCases() []acCase {
 			Extensions:  []string{membershipExtensionID},
 		}.normalized(), steps: []acStep{
 			expect(mop("A", "removeMember").on("cA"), classBadRequest),
+			expect(mop("A", "archiveContact").on("cA"), classBadRequest),
 		}},
-		{ac: "archive-keeps-access", name: "C archives own", fixture: fx(), steps: []acStep{
+		{ac: "archive-ends-access", name: "C archives own", fixture: fx(), steps: []acStep{
 			expect(mop("C", "archiveContact").on("cB"), classForbidden),
 			expect(mop("C", "archiveContact").on("cC"), classOK),
+			expect(mop("C", "archiveContact").on("cC"), classUnauthorized),
 		}},
-		{ac: "archive-keeps-access", name: "B archives C", fixture: fx(), steps: []acStep{
+		{ac: "archive-ends-access", name: "B archives C, restores the contact and adds C again", fixture: fxWith(withDefaultSpaceS), steps: []acStep{
+			expect(mop("B", "archiveContact").on("cC"), classOK),
+			expect(mop("B", "setStatus").status("active", "cC"), classOK),
+			expect(mop("C", "editContact").on("cC"), classUnauthorized),
+			expect(mop("B", "ensureMember").on("cC").withUser("C").by("manager"), classOK),
+			expect(mop("C", "editContact").on("cC"), classOK),
+		}},
+		{ac: "archive-ends-access", name: "a contact of no user keeps its brief", fixture: fx(), steps: []acStep{
+			expect(mop("C", "archiveContact").on("cK"), classForbidden),
+			expect(mop("B", "archiveContact").on("cK"), classOK),
+		}},
+		{ac: "archive-ends-access", name: "a contact without member that binds a Space user", fixture: withoutMemberA(), steps: []acStep{
+			expect(mop("C", "archiveContact").on("cA"), classForbidden),
+			expect(mop("B", "archiveContact").on("cA"), classOK),
+		}},
+		{ac: "archive-ends-access", name: "a stale duplicate ends no access", fixture: fxWith(func(s *mState) {
+			s.Docs["cDup"] = mDoc{UserID: sp("C"), Roles: rolesOf("member"), Status: "active"}
+			s.Briefs["cDup"] = mBrief{UserID: sp("C"), Roles: rolesOf("member")}
+		}), steps: []acStep{
+			expect(mop("B", "archiveContact").on("cDup"), classOK),
 			expect(mop("B", "archiveContact").on("cC"), classOK),
 		}},
 		{ac: "membership-ending-delete-and-status-gated", name: "F5 fixed by #204: C refused on cB", fixture: fx(), steps: []acStep{
@@ -305,6 +335,9 @@ func membershipAcceptanceCases() []acCase {
 			expect(mop("C", "archiveContact").on("cC"), classOK),
 			expect(mop("B", "removeMember").on("cC"), classOK),
 		}},
+		{ac: "departure-notified-once-committed", name: "remove a contact that already lacks member", fixture: withoutMemberA(), steps: []acStep{
+			expect(mop("B", "removeMember").on("cA"), classOK),
+		}},
 		// F13 (fixed): a self-join confers no authority-conferring role.
 		{ac: "self-join-acquires-no-authority", name: "D self-joins cm, which carries contributor", fixture: fx(), steps: []acStep{
 			expect(mop("B", "createContact").withRoles("contributor").withID("cm"), classOK),
@@ -328,13 +361,11 @@ func membershipAcceptanceCases() []acCase {
 		// M3 (fixed in the Feature, the model and Go): once cA lost member,
 		// its brief still binds Space user A, so deleting it is gated and
 		// ends A's access.
-		{ac: "finding:M3", name: "an archived member's contact: an ordinary member is refused", fixture: fx(), steps: []acStep{
-			expect(mop("A", "archiveContact").on("cA"), classOK),
+		{ac: "finding:M3", name: "a contact without member: an ordinary member is refused", fixture: withoutMemberA(), steps: []acStep{
 			expect(mop("C", "deleteContact").on("cA"), classForbidden),
 			expect(mop("C", "setStatus").status("archived", "cA"), classForbidden),
 		}},
-		{ac: "finding:M3", name: "an archived member's contact: a manager ends the access", fixture: fx(), steps: []acStep{
-			expect(mop("A", "archiveContact").on("cA"), classOK),
+		{ac: "finding:M3", name: "a contact without member: a manager ends the access", fixture: withoutMemberA(), steps: []acStep{
 			expect(mop("B", "deleteContact").on("cA"), classOK),
 		}},
 		// A stale duplicate contact (only its document binds C) ends no
@@ -507,7 +538,8 @@ func membershipAcceptanceCases() []acCase {
 // comparison (which already compares notices on every step).
 var acNotices = map[string][][]mNotice{
 	"departure-notified-once-committed/remove commits; a refused write adds none (M11)": {{}, {notice("cC", "C")}},
-	"departure-notified-once-committed/archive then remove":                             {{notice("cC", "C")}, {notice("cC", "C")}},
+	"departure-notified-once-committed/archive then remove":                             {{notice("cC", "C")}, {}},
+	"departure-notified-once-committed/remove a contact that already lacks member":      {{notice("cA", "A")}},
 	"role-edit-ending-membership-gated/C on drifted cB refused":                         {{}},
 	"role-edit-ending-membership-gated/B on drifted cC allowed, notified":               {{notice("cC", "C")}},
 	"role-edit-ending-membership-gated/C on own drifted cC allowed, notified":           {{notice("cC", "C")}},
