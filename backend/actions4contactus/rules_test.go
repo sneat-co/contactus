@@ -164,3 +164,9 @@ func TestTitleCapitalizesEachWord(t *testing.T) {
 		t.Errorf("title() = %q, want %q", got, "Jane Doe")
 	}
 }
+
+func TestTitleOfNonLatinWords(t *testing.T) {
+	if got, want := title("élodie šimkus"), "Élodie Šimkus"; got != want {
+		t.Errorf("title() = %q, want %q", got, want)
+	}
+}
