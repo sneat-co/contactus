@@ -32,7 +32,7 @@
 </ion-header>
 
 <ion-content>
-  <p class="ion-padding-horizontal save-status" role="status">{{ $pendingSave() ? 'Contact saved.' : '' }}</p>
+  <p class="ion-padding-horizontal save-status" role="status">{{ $saveConfirmed() ? 'Contact saved.' : '' }}</p>
   @if ($activeEditor(); as target) {
     <sneat-contact-profile-editor
       [contactRef]="target"
@@ -45,7 +45,7 @@
       [$space]="$space()"
       [showNameEditor]="!$canEditContact()"
     />
-    @if (budgetSection && $contact()?.dbo && $contactRef(); as ref) {
+    @if (budgetSection && $loadedContactRef(); as ref) {
       <ng-container *ngComponentOutlet="budgetSection; inputs: { contactRef: ref }" />
     }
   }

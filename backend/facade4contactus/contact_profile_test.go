@@ -300,17 +300,47 @@ func TestContactProfileWriteFailures(t *testing.T) {
 	_, err = GetContactProfile(ctx, request)
 	require.ErrorContains(t, err, "read failed")
 
-	contact.Data.Names.LastName = "invalid trailing space "
-	putProfileRecord(t, db, contact.Record)
-	ctx = facade.NewContextWithUserID(base, roleGateMemberUserID)
+	badWrite := &profileTrackingDB{DB: db, failWrite: true}
+	ctx = facade.NewContextWithUserID(facade.WithSneatDB(t.Context(), badWrite), roleGateMemberUserID)
 	_, err = SaveContactProfile(ctx, edit)
-	require.ErrorContains(t, err, "lastName")
-	contact.Data.Names.LastName = ""
+	require.ErrorContains(t, err, "tx update failed")
+	require.Equal(t, contact.Data.Names, readRoleGateContact(t, db, request.ContactID).Data.Names)
+
 	contact.Data.Gender = "unknown-gender-value"
 	putProfileRecord(t, db, contact.Record)
 	ctx = facade.NewContextWithUserID(base, roleGateMemberUserID)
 	_, err = SaveContactProfile(ctx, edit)
 	require.ErrorContains(t, err, "contact DBO is not valid")
+}
+
+func TestContactProfileEditRepairsLegacyNamePadding(t *testing.T) {
+	base, db := newRoleGateFixture(t)
+	ctx := facade.NewContextWithUserID(base, roleGateMemberUserID)
+	request := profileRequest(roleGateOtherContactID)
+	contact := readRoleGateContact(t, db, request.ContactID)
+	contact.Data.Names = &person.NameFields{
+		FirstName: " Ada ", LastName: "Lovelace ", MiddleName: " Byron ", FullName: " Ada Lovelace ",
+		NickName: "A", UserName: "other_handle",
+	}
+	putProfileRecord(t, db, contact.Record)
+
+	saved, err := SaveContactProfile(ctx, dto4contactus.ContactProfileEdit{
+		ContactProfileRequest: request,
+		ExpectedRevision:      &contact.Data.Version,
+		Changes:               dto4contactus.ContactNameChanges{FirstName: profilePtr("Ada")},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Ada Lovelace", saved.Title)
+	require.Equal(t, contact.Data.Version+1, saved.Revision)
+	want := person.NameFields{
+		FirstName: "Ada", LastName: "Lovelace", MiddleName: "Byron", FullName: "Ada Lovelace",
+		NickName: "A", UserName: "other_handle",
+	}
+	actual := readRoleGateContact(t, db, request.ContactID)
+	require.Equal(t, &want, actual.Data.Names)
+	directory := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	require.NoError(t, db.Get(ctx, directory.Record))
+	require.Equal(t, &want, directory.Data.Contacts[contact.ID].Names)
 }
 
 func TestContactProfileReadFailures(t *testing.T) {
@@ -344,8 +374,9 @@ func TestContactProfileReadFailures(t *testing.T) {
 
 type profileTrackingDB struct {
 	dal.DB
-	reads   []string
-	failKey string
+	reads     []string
+	failKey   string
+	failWrite bool
 }
 
 func (db *profileTrackingDB) RunReadonlyTransaction(ctx context.Context, worker dal.ROTxWorker, opts ...dal.TransactionOption) error {
@@ -356,6 +387,9 @@ func (db *profileTrackingDB) RunReadonlyTransaction(ctx context.Context, worker 
 
 func (db *profileTrackingDB) RunReadwriteTransaction(ctx context.Context, worker dal.RWTxWorker, opts ...dal.TransactionOption) error {
 	return db.DB.RunReadwriteTransaction(ctx, func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		if db.failWrite {
+			tx = mockFailUpdateTx{ReadwriteTransaction: tx}
+		}
 		return worker(ctx, profileNoQueryWrite{ReadwriteTransaction: tx, failKey: db.failKey})
 	}, opts...)
 }

@@ -1,8 +1,11 @@
 @if ($loading()) {
-  <ion-spinner aria-label="Loading contact details" />
-  <div class="actions">
-    <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
-  </div>
+  <section aria-labelledby="contact-profile-loading-title">
+    <h2 #loadingTitle id="contact-profile-loading-title" tabindex="-1">Loading contact details</h2>
+    <ion-spinner aria-hidden="true" />
+    <div class="actions">
+      <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
+    </div>
+  </section>
 } @else if ($reviewing()) {
   <section aria-labelledby="contact-profile-review-title">
     <h2 #reviewTitle id="contact-profile-review-title" tabindex="-1">Review changes</h2>
@@ -17,9 +20,15 @@
         </ion-item>
       }
     </ion-list>
+    @if ($fullName(); as fullName) {
+      <p>The saved full name supplies the display name: {{ fullName }}.</p>
+    }
+    @if ($hasLegacyPadding()) {
+      <p>Saving removes extra spaces at the start and end of name fields.</p>
+    }
     @let error = $error();
     @if (error) {
-      <p><ion-note color="danger" role="alert">{{ error.message }}</ion-note></p>
+      <p #requestError tabindex="-1" role="alert"><ion-note color="danger">{{ error.message }}</ion-note></p>
     }
     <div class="actions">
       <ion-button fill="clear" [disabled]="$saving()" (click)="cancelled.emit()">Cancel</ion-button>
@@ -39,7 +48,7 @@
   <form (submit)="review($event)" aria-labelledby="contact-profile-edit-title">
     <h2 #editTitle id="contact-profile-edit-title" tabindex="-1">Edit contact</h2>
     @if ($fullName(); as fullName) {
-      <p>Saved display name: {{ fullName }}</p>
+      <p>The saved full name supplies the display name: {{ fullName }}.</p>
     }
     <ion-list>
       @for (field of nameFields; track field.key) {
@@ -63,7 +72,7 @@
   </form>
 } @else {
   @if ($error(); as error) {
-    <ion-note color="danger" role="alert">{{ error.message }}</ion-note>
+    <p #requestError tabindex="-1" role="alert"><ion-note color="danger">{{ error.message }}</ion-note></p>
     <div class="actions">
       <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
       @if (error.action === 'retry') {

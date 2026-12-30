@@ -114,7 +114,12 @@ export class ContactProfileEditorComponent implements OnInit {
   protected readonly $saving = signal(false);
   protected readonly $reviewing = signal(false);
   protected readonly $error = signal<ProfileError | undefined>(undefined);
-  protected readonly $fullName = computed(() => this.$profile()?.fullName);
+  protected readonly $fullName = computed(() => this.$profile()?.fullName?.trim());
+  protected readonly $hasLegacyPadding = computed(() => {
+    const profile = this.$profile();
+    return !!profile && [profile.firstName, profile.lastName, profile.fullName ?? '']
+      .some((value) => value !== value.trim());
+  });
   protected readonly nameFields = nameFields;
   protected readonly $draft = signal<IContactProfileNames>({
     firstName: '',
@@ -133,7 +138,8 @@ export class ContactProfileEditorComponent implements OnInit {
             before: profile[key].trim(),
             after: draft[key].trim(),
           }))
-          .filter(({ before, after }) => before !== after)
+          .filter(({ key, before, after }) => before !== after ||
+            (draft[key] !== profile[key] && after !== profile[key]))
       : [];
   });
 
@@ -143,7 +149,12 @@ export class ContactProfileEditorComponent implements OnInit {
     if (!profile || !changes.length) {
       return changes;
     }
-    const names = { ...profile };
+    const names = {
+      ...profile,
+      firstName: profile.firstName.trim(),
+      lastName: profile.lastName.trim(),
+      fullName: this.$fullName(),
+    };
     for (const { key, after } of changes) {
       names[key] = after;
     }
@@ -163,10 +174,14 @@ export class ContactProfileEditorComponent implements OnInit {
   private readonly editTitle = viewChild<ElementRef<HTMLHeadingElement>>('editTitle');
   private readonly reviewTitle = viewChild<ElementRef<HTMLHeadingElement>>('reviewTitle');
 
+  private readonly loadingTitle = viewChild<ElementRef<HTMLHeadingElement>>('loadingTitle');
+  private readonly requestErrorMessage = viewChild<ElementRef<HTMLParagraphElement>>('requestError');
+
   constructor() {
     afterRenderEffect(() => {
-      const title = this.reviewTitle() ?? this.editTitle();
-      title?.nativeElement.focus();
+      const target = this.requestErrorMessage() ?? this.loadingTitle() ??
+        this.reviewTitle() ?? this.editTitle();
+      target?.nativeElement.focus();
     });
   }
 

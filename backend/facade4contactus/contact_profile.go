@@ -119,16 +119,19 @@ func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contac
 			names = *contact.Data.Names
 		}
 		applyProfileNameChanges(&names, request.Changes)
-		if !profileHasOtherName(names) && strings.TrimSpace(names.FullName) == "" &&
-			strings.TrimSpace(names.FirstName) == "" && strings.TrimSpace(names.LastName) == "" &&
-			strings.TrimSpace(names.NickName) == "" {
+		if !profileHasOtherName(names) && names.FullName == "" && names.FirstName == "" &&
+			names.LastName == "" && strings.TrimSpace(names.NickName) == "" {
 			return validation.NewErrBadRequestFieldValue("names", "keep at least one name")
 		}
 		update := dto4contactus.UpdateContactRequest{
 			ContactRequest: request.ContactRequest,
 			Names:          &names,
 		}
-		if err := update.Validate(); err != nil {
+		// Validate the record with the reviewed names while keeping the original
+		// names available so the update writer detects and stores whitespace repairs.
+		validatedContact := *contact.Data
+		validatedContact.Names = &names
+		if err := validateContactBeforeUpdate(&validatedContact); err != nil {
 			return err
 		}
 		if err := updateLoadedContact(ctx, tx, update, params); err != nil {
@@ -234,7 +237,7 @@ func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactE
 		result.Nickname = names.NickName
 		result.FullName = names.FullName
 		result.HasOtherName = profileHasOtherName(*names)
-		if result.HasOtherName && names.FullName == "" {
+		if result.HasOtherName && strings.TrimSpace(names.FullName) == "" {
 			result.FallbackTitle = profileFallbackTitle(&contact.Data.ContactBrief)
 		}
 	}
@@ -243,12 +246,16 @@ func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactE
 
 func applyProfileNameChanges(names *person.NameFields, changes dto4contactus.ContactNameChanges) {
 	if changes.FirstName != nil {
-		names.FirstName = strings.TrimSpace(*changes.FirstName)
+		names.FirstName = *changes.FirstName
 	}
 	if changes.LastName != nil {
-		names.LastName = strings.TrimSpace(*changes.LastName)
+		names.LastName = *changes.LastName
 	}
 	if changes.Nickname != nil {
 		names.NickName = strings.TrimSpace(*changes.Nickname)
 	}
+	names.FirstName = strings.TrimSpace(names.FirstName)
+	names.LastName = strings.TrimSpace(names.LastName)
+	names.MiddleName = strings.TrimSpace(names.MiddleName)
+	names.FullName = strings.TrimSpace(names.FullName)
 }

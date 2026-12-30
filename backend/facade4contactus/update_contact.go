@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -89,7 +90,17 @@ func updateContactTxWorker(
 		return err
 	}
 
+	if err = validateContactBeforeUpdate(params.Contact.Data); err != nil {
+		return err
+	}
 	return updateLoadedContact(ctx, tx, request, params)
+}
+
+func validateContactBeforeUpdate(contact *dbo4contactus.ContactDbo) error {
+	if err := contact.Validate(); err != nil {
+		return fmt.Errorf("contact DBO is not valid after loading from DB: %w", err)
+	}
+	return nil
 }
 
 func updateLoadedContact(
@@ -99,10 +110,6 @@ func updateLoadedContact(
 	params *dal4contactus.ContactWorkerParams,
 ) (err error) {
 	contact := params.Contact
-
-	if err = contact.Data.Validate(); err != nil {
-		return fmt.Errorf("contact DBO is not valid after loading from DB: %w", err)
-	}
 
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)
 

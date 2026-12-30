@@ -119,11 +119,15 @@ export class ContactPageComponent extends ContactBasePage {
       person.title || person.shortTitle;
   });
 
-  private readonly $liveRevision = computed(() => {
+  protected readonly $loadedContactRef = computed(() => {
     const ref = this.$contactRef();
     const contact = this.$contact();
-    const dbo = contact?.dbo;
-    if (!dbo || !ref || contact.id !== ref.contactID || contact.space.id !== ref.spaceID) {
+    return ref && contact?.dbo && contact.id === ref.contactID &&
+      contact.space.id === ref.spaceID ? ref : undefined;
+  });
+  private readonly $liveRevision = computed(() => {
+    const dbo = this.$loadedContactRef() && this.$contact()?.dbo;
+    if (!dbo) {
       return -1;
     }
     return 'v' in dbo && typeof dbo.v === 'number' ? dbo.v : 0;
@@ -131,6 +135,10 @@ export class ContactPageComponent extends ContactBasePage {
   protected readonly $activeEditor = linkedSignal<IContactProfileRef | undefined, IContactProfileRef | undefined>({
     source: this.$contactRef,
     computation: () => undefined,
+  });
+  protected readonly $saveConfirmed = linkedSignal({
+    source: this.$contactRef,
+    computation: () => false,
   });
   protected readonly $pendingSave = linkedSignal({
     source: () => ({ ref: this.$contactRef(), revision: this.$liveRevision() }),
@@ -150,6 +158,7 @@ export class ContactPageComponent extends ContactBasePage {
   protected editContact(): void {
     this.$activeEditor.set(this.$contactRef());
     this.$pendingSave.set(undefined);
+    this.$saveConfirmed.set(false);
   }
 
   protected closeEditor(): void {
@@ -175,6 +184,7 @@ export class ContactPageComponent extends ContactBasePage {
     if (this.$liveRevision() < saved.revision) {
       this.$pendingSave.set(saved);
     }
+    this.$saveConfirmed.set(true);
     this.closeEditor();
   }
 

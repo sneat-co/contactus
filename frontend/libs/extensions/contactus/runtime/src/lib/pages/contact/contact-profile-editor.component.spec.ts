@@ -119,10 +119,11 @@ describe(ContactProfileEditorComponent.name, () => {
     await fixture.whenStable();
     const input = element.querySelector<HTMLElement & { label: string }>('ion-input');
     expect(input?.label).toBe('First name');
-    expect(element.textContent).toContain('Saved display name: Ada Lovelace');
+    expect(element.textContent).toContain('The saved full name supplies the display name: Ada Lovelace.');
     setName(0, 'Ada');
     review();
     expect(element.textContent).toContain('After: Ada');
+    expect(element.textContent).toContain('The saved full name supplies the display name: Ada Lovelace.');
     expect(element.textContent).not.toContain('Display name');
     click('Save changes');
     expect(saveContactProfile).toHaveBeenCalledWith(
@@ -162,14 +163,43 @@ describe(ContactProfileEditorComponent.name, () => {
     fixture.detectChanges();
     review();
     expect(element.querySelector('form')).not.toBeNull();
-    setName(0, 'Alice');
     setName(1, 'Tester');
     review();
     expect(element.textContent).not.toContain('First name');
+    expect(element.textContent).toContain('Saving removes extra spaces');
     click('Save changes');
     expect(saveContactProfile).toHaveBeenCalledWith(
       expect.objectContaining({ changes: { lastName: 'Tester' } }),
     );
+  });
+
+  it('allows explicitly reviewing and repairing legacy padding without renaming the contact', () => {
+    const { click, fixture, getContactProfile, review, element, saveContactProfile, setName } = setup();
+    getContactProfile.mockReturnValueOnce(of({ ...profile, firstName: 'Alice ', title: 'Alice  (Al) Adams' }));
+    fixture.detectChanges();
+    setName(0, 'Alice');
+    review();
+    expect(element.textContent).toContain('Saving removes extra spaces');
+    click('Save changes');
+    expect(saveContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { firstName: 'Alice' } }),
+    );
+  });
+
+  it('focuses the loading heading and a failed initial read', () => {
+    const { fixture, getContactProfile, element } = setup();
+    const pending = new Subject<IContactProfile>();
+    getContactProfile.mockReturnValueOnce(pending);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      fixture.detectChanges();
+      expect(focus.mock.instances).toContain(element.querySelector('#contact-profile-loading-title'));
+      pending.error(new Error('offline'));
+      fixture.detectChanges();
+      expect(focus.mock.instances).toContain(element.querySelector('[role=alert]'));
+    } finally {
+      focus.mockRestore();
+    }
   });
 
   it.each([
@@ -207,9 +237,15 @@ describe(ContactProfileEditorComponent.name, () => {
     );
     setName(0, 'Alicia');
     review();
-    click('Save changes');
-    expect(element.textContent).toContain('This contact changed while you were editing');
-    expect(saved).not.toHaveBeenCalled();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      click('Save changes');
+      expect(element.textContent).toContain('This contact changed while you were editing');
+      expect(focus.mock.instances).toContain(element.querySelector('[role=alert]'));
+      expect(saved).not.toHaveBeenCalled();
+    } finally {
+      focus.mockRestore();
+    }
 
     getContactProfile.mockReturnValueOnce(of({ ...profile, firstName: 'Alix', title: 'Alix (Al) Adams', revision: 4 }));
     click('Reload contact');

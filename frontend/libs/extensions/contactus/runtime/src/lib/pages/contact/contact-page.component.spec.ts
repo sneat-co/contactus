@@ -223,11 +223,11 @@ describe('ContactPageComponent editor integration', () => {
     const page = fixture.componentInstance as unknown as ITestable;
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
-    const setSpace = (title: string) => page.$spaceRef.set({ id: profile.spaceID, brief: { title } });
-    const setContact = (id: string, firstName: string, v: number) => {
+    const setSpace = (title: string, id = profile.spaceID) => page.$spaceRef.set({ id, brief: { title } });
+    const setContact = (id: string, firstName: string, v: number, spaceID = profile.spaceID) => {
       page.$item.set({
         id,
-        space: { id: profile.spaceID },
+        space: { id: spaceID },
         dbo: { type: 'person', names: { firstName, lastName: 'Adams' }, v },
       });
       fixture.detectChanges();
@@ -290,6 +290,29 @@ describe('ContactPageComponent editor integration', () => {
     expect(getContactProfile).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the matching document before exposing a budget reference after a Space switch', () => {
+    const { budget, fixture, setContact, setSpace } = setup(true);
+    expect(budget()?.contactRef()).toEqual({ spaceID: profile.spaceID, contactID: profile.id });
+    setSpace('Another household', 'house_two');
+    fixture.detectChanges();
+    expect(budget()).toBeUndefined();
+    setContact('alice', 'Alice', 2, 'house_two');
+    expect(budget()?.contactRef()).toEqual({ spaceID: 'house_two', contactID: profile.id });
+  });
+
+  it('announces a save when the live document arrived before the save response', () => {
+    const { editor, element, fixture, openEditor, setContact } = setup();
+    const status = element.querySelector('[role=status]');
+    openEditor();
+    setContact('alice', 'Alix', 5);
+    editor()?.saved.emit({ ...profile, firstName: 'Alicia', title: 'Alicia Adams', revision: 4 });
+    fixture.detectChanges();
+    expect(element.querySelector('ion-title')?.textContent).toContain('Alix Adams');
+    expect(status?.textContent).toBe('Contact saved.');
+    openEditor();
+    expect(status?.textContent).toBe('');
+  });
+
   it('shows the saved title only while the live document catches up', () => {
     const { editor, element, fixture, getContactProfile, openEditor, setContact } = setup(true);
     const status = element.querySelector('[role=status]');
@@ -302,7 +325,7 @@ describe('ContactPageComponent editor integration', () => {
     expect(title?.textContent).toContain('Alicia Adams');
 
     setContact('alice', 'Alicia', 4);
-    expect(status?.textContent).toBe('');
+    expect(status?.textContent).toBe('Contact saved.');
     expect(title?.textContent).toContain('Alicia Adams');
     setContact('alice', 'Alix', 5);
     expect(title?.textContent).toContain('Alix Adams');
