@@ -30,15 +30,24 @@
     @if (error) {
       <p #requestError tabindex="-1" role="alert"><ion-note color="danger">{{ error.message }}</ion-note></p>
     }
-    <div class="actions">
+    <div class="actions review-actions">
       <ion-button fill="clear" [disabled]="$saving()" (click)="cancelled.emit()">Cancel</ion-button>
       @if (error?.action === 'reload') {
         <ion-button (click)="loadProfile(true)">Reload contact</ion-button>
       } @else if (error?.action !== 'close') {
         <ion-button fill="outline" [disabled]="$saving()" (click)="$reviewing.set(false)">Back to edit</ion-button>
         @if (error?.action !== 'edit') {
-          <ion-button [disabled]="$saving()" (click)="save()">
-            {{ $saving() ? 'Saving…' : 'Save changes' }}
+          <ion-button
+            [attr.aria-label]="$saving() ? 'Saving changes' : 'Save changes'"
+            [disabled]="$saving()"
+            (click)="save()"
+          >
+            @if ($saving()) {
+              Saving…
+            } @else {
+              <span class="full-save-label">Save changes</span>
+              <span class="short-save-label">Save</span>
+            }
           </ion-button>
         }
       }

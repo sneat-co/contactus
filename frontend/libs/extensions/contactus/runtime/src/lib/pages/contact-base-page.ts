@@ -52,9 +52,10 @@ export abstract class ContactBasePage extends SpaceItemPageBaseComponent<
   }
 
   private watchSpaceContactusEntry(): void {
-    if (this.space?.id) {
+    const spaceID = this.space?.id;
+    if (spaceID) {
       this.contactusSpaceService
-        .watchContactBriefs(this.space.id)
+        .watchContactBriefs(spaceID)
         .pipe(
           this.takeUntilDestroyed(),
           // Not takeUntil(spaceIDChanged$): its replay of the current space ID
@@ -69,15 +70,16 @@ export abstract class ContactBasePage extends SpaceItemPageBaseComponent<
               'this.contact:',
               this.contact,
             );
-            if (this.contact?.id && !this.contact?.dbo) {
-              const contactID = this.contact.id;
-              const contact = contacts.find((c) => c.id === contactID);
+            const current = this.contact;
+            if (current?.id && current.space.id === spaceID &&
+                this.space?.id === spaceID && !current.dbo) {
+              const contact = contacts.find((c) => c.id === current.id);
               if (contact) {
                 console.log(
                   'setItemContext from contact space brief',
                   contact.brief,
                 );
-                this.setItemContext({ ...this.contact, brief: contact.brief });
+                this.setItemContext({ ...current, brief: contact.brief });
                 // this.contact = { brief: contact.brief, ...this.contact };
                 // this.teamParams.changeDetectorRef.detectChanges();
               }

@@ -1,5 +1,6 @@
 import { Component, CUSTOM_ELEMENTS_SCHEMA, input } from '@angular/core';
 import { By } from '@angular/platform-browser';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { provideIonicAngular } from '@ionic/angular';
 import { ContactDetailsComponent } from '@sneat/extension-contactus-ui';
 import { SpaceService, SpaceServiceModule } from '@sneat/space-services';
@@ -13,7 +14,7 @@ import {
   ContactusServicesModule,
 } from '../../services';
 import { SneatNavService } from '@sneat/core';
-import { NEVER, of, throwError } from 'rxjs';
+import { BehaviorSubject, NEVER, of, Subject, throwError } from 'rxjs';
 import { CONTACT_BUDGET_SECTION, IContactProfile, IContactProfileRef } from '../../services/contact-profile';
 import { ContactProfileEditorComponent } from './contact-profile-editor.component';
 
@@ -201,16 +202,39 @@ describe('ContactPageComponent editor integration', () => {
     spaceID: 'house_one', spaceTitle: 'Household', revision: 3,
   };
 
-  function setup(withBudget = false) {
+  function setup(withBudget = false, routed = false) {
     const getContactProfile = vi.fn(() => of(profile));
     const saveContactProfile = vi.fn();
-    const watchContactById = vi.fn(() => of({}));
+    const routeParams = new BehaviorSubject(convertToParamMap({}));
+    const contactDocuments = new Map<string, Subject<unknown>>();
+    const contactBriefs = new Map<string, Subject<unknown[]>>();
+    const watchContactById = vi.fn((space: { id: string }, id: string) => {
+      const doc = new Subject<unknown>();
+      contactDocuments.set(space.id + '/' + id, doc);
+      return doc;
+    });
     TestBed.configureTestingModule({
       imports: [ContactPageComponent],
       providers: [
         provideContactusMocks(),
         provideIonicAngular(),
         { provide: SpaceService, useValue: { watchSpace: () => NEVER } },
+        ...(routed ? [
+          { provide: ActivatedRoute, useValue: {
+            paramMap: routeParams,
+            queryParamMap: of(convertToParamMap({})),
+            queryParams: of({}),
+            params: of({}),
+            snapshot: { paramMap: routeParams.value, queryParamMap: convertToParamMap({}) },
+          } },
+          { provide: ContactusSpaceService, useValue: {
+            watchContactBriefs: (spaceID: string) => {
+              const briefs = new Subject<unknown[]>();
+              contactBriefs.set(spaceID, briefs);
+              return briefs;
+            },
+          } },
+        ] : []),
         { provide: ContactService, useValue: { getContactProfile, saveContactProfile, watchContactById } },
         { provide: SneatNavService, useValue: { goBack: vi.fn() } },
         ...(withBudget ? [{ provide: CONTACT_BUDGET_SECTION, useValue: ContactBudgetStub }] : []),
@@ -236,8 +260,14 @@ describe('ContactPageComponent editor integration', () => {
       });
       fixture.detectChanges();
     };
-    setSpace(profile.spaceTitle);
-    setContact('alice', 'Alice', 3);
+    if (!routed) {
+      setSpace(profile.spaceTitle);
+      setContact('alice', 'Alice', 3);
+    }
+    const navigate = (spaceID: string, contactID: string) => {
+      routeParams.next(convertToParamMap({ spaceType: 'group', spaceID, contactID }));
+      fixture.detectChanges();
+    };
 
     const editor = () =>
       fixture.debugElement.query(By.directive(ContactProfileEditorComponent))?.componentInstance as ContactProfileEditorComponent | undefined;
@@ -250,7 +280,10 @@ describe('ContactPageComponent editor integration', () => {
       fixture.detectChanges();
       expect(editor()).toBeDefined();
     };
-    return { fixture, element, editor, budget, openEditor, page, setContact, setSpace, getContactProfile, saveContactProfile };
+    return {
+      fixture, element, editor, budget, openEditor, setContact, setSpace, getContactProfile,
+      saveContactProfile, navigate, contactDocuments, contactBriefs, watchContactById,
+    };
   }
 
   it('loads only on Edit, cancels and restores focus, and has an optional budget section', async () => {
@@ -320,23 +353,74 @@ describe('ContactPageComponent editor integration', () => {
     expect(getContactProfile).not.toHaveBeenCalled();
   });
 
-  it('hides the old title, details, editor and budget while a changed route awaits its document', () => {
-    const { budget, element, fixture, page, setSpace } = setup(true);
-    const old = page.$item();
-    setSpace('Another household', 'house_two');
-    fixture.detectChanges();
-    expect(element.querySelector('ion-title')?.textContent).not.toContain('Alice Adams');
-    expect(fixture.debugElement.query(By.directive(ContactDetailsStub))).toBeNull();
+  it('starts a new watch and drops all former Space data when a reused route keeps the same contact ID', () => {
+    const {
+      budget, editor, element, fixture, navigate, contactDocuments, contactBriefs,
+      getContactProfile, openEditor, watchContactById,
+    } = setup(true, true);
+    expect(element.querySelector('ion-menu-button')).not.toBeNull();
 
-    // The base page carries over the previous data when creating its placeholder.
-    (fixture.componentInstance as unknown as { setItemContext(item: unknown): void }).setItemContext({
-      ...old, id: 'bob', space: { id: 'house_two' },
+    const document = (spaceID: string, firstName: string) => ({
+      id: 'alice',
+      space: { id: spaceID },
+      dbo: { type: 'person', status: 'active', names: { firstName }, v: 3 },
+    });
+    const details = () => fixture.debugElement.query(By.directive(ContactDetailsStub));
+    const edit = () => Array.from(element.querySelectorAll('ion-button'), (button) => button.textContent?.trim());
+
+    navigate('house_one', 'alice');
+    const first = contactDocuments.get('house_one/alice');
+    first?.next(document('house_one', 'House One Name'));
+    fixture.detectChanges();
+    expect(budget()?.contactRef()).toEqual({ spaceID: 'house_one', contactID: 'alice' });
+    expect(element.querySelector('ion-title')?.textContent).toContain('House One Name');
+
+    // The same route does not create another listener; changing only the Space does.
+    navigate('house_one', 'alice');
+    expect(watchContactById).toHaveBeenCalledTimes(1);
+    openEditor();
+    navigate('house_two', 'alice');
+    expect(editor()).toBeUndefined();
+    expect(first?.observed).toBe(false);
+    expect(watchContactById.mock.calls.map(([space, id]) => [space.id, id]))
+      .toEqual([['house_one', 'alice'], ['house_two', 'alice']]);
+    expect(details()).toBeNull();
+    expect(budget()).toBeUndefined();
+    expect(edit()).not.toContain('Edit');
+    expect(element.querySelector('ion-menu-button')).not.toBeNull();
+
+    contactBriefs.get('house_two')?.next([
+      { id: 'alice', brief: { type: 'person', names: { firstName: 'House Two Directory' } } },
+    ]);
+    first?.next(document('house_one', 'Stale One Name'));
+    fixture.detectChanges();
+    expect(element.querySelector('ion-title')?.textContent).toContain('House Two Directory');
+    expect(details().componentInstance.$contact().dbo).toBeUndefined();
+    expect(budget()).toBeUndefined();
+    expect(edit()).not.toContain('Edit');
+
+    contactDocuments.get('house_two/alice')?.next(document('house_two', 'House Two Name'));
+    fixture.detectChanges();
+    expect(element.querySelector('ion-title')?.textContent).toContain('House Two Name');
+    expect(details().componentInstance.$contact().space.id).toBe('house_two');
+    expect(budget()?.contactRef()).toEqual({ spaceID: 'house_two', contactID: 'alice' });
+    openEditor();
+    expect(getContactProfile.mock.calls).toEqual([
+      [{ spaceID: 'house_one', contactID: 'alice' }],
+      [{ spaceID: 'house_two', contactID: 'alice' }],
+    ]);
+  });
+
+  it('keeps the generic fallback in the header without overriding the details fallback', () => {
+    const { editor, element, fixture, openEditor } = setup();
+    openEditor();
+    editor()?.saved.emit({
+      ...profile, firstName: '', lastName: '', nickname: '', title: 'Contact',
+      hasRetainedName: true, revision: 4,
     });
     fixture.detectChanges();
-    expect(fixture.debugElement.query(By.directive(ContactDetailsStub))).toBeNull();
-    expect(budget()).toBeUndefined();
-    expect(Array.from(element.querySelectorAll('ion-button'), (button) => button.textContent?.trim()))
-      .not.toContain('Edit');
+    expect(element.querySelector('ion-title')?.textContent).toContain('Contact');
+    expect(fixture.debugElement.query(By.directive(ContactDetailsStub)).componentInstance.displayName()).toBe('');
   });
 
   it('announces a save when the live document arrived before the save response', () => {

@@ -1,4 +1,6 @@
 import { NgComponentOutlet } from '@angular/common';
+import { ParamMap } from '@angular/router';
+import { catchError, distinctUntilChanged, EMPTY, filter, map, Observable, switchMap } from 'rxjs';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -141,7 +143,7 @@ export class ContactPageComponent extends ContactBasePage {
       return undefined;
     }
     return profileDisplayName({ ...person.names, nickname: person.names?.nickName }) ||
-      person.title || person.shortTitle || 'Contact';
+      person.title || person.shortTitle;
   });
 
   protected readonly $loadedContactRef = computed(() =>
@@ -170,7 +172,16 @@ export class ContactPageComponent extends ContactBasePage {
     },
   });
 
-  protected readonly $displayName = computed(() => this.$pendingSave()?.title || this.$livePersonTitle());
+  protected readonly $headerTitle = computed(() =>
+    this.$pendingSave()?.title || this.$livePersonTitle() || (this.$isPerson() ? 'Contact' : undefined),
+  );
+  protected readonly $detailsDisplayName = computed(() => {
+    const pending = this.$pendingSave();
+    if (pending) {
+      return profileDisplayName(pending) || pending.fallbackTitle || '';
+    }
+    return this.$isPerson() ? this.$livePersonTitle() ?? '' : undefined;
+  });
 
   protected segment: 'contact' | 'members' | 'assets' = 'contact';
 
@@ -180,18 +191,40 @@ export class ContactPageComponent extends ContactBasePage {
   }
 
   protected override setItemContext(item?: ISpaceItemNavContext<IContactBrief, IContactDbo>): void {
-    const previous = this.$item();
-    if (item && previous &&
-        (item.id !== previous.id || item.space.id !== previous.space.id)) {
-      // The base page carries previous data into a route placeholder. Those
-      // brief and document objects are still scoped to the previous contact.
-      item = {
-        ...item,
-        brief: item.brief === previous.brief ? undefined : item.brief,
-        dbo: item.dbo === previous.dbo ? undefined : item.dbo,
-      };
-    }
-    super.setItemContext(item);
+    // The base setter merges on contact ID alone. A route context must never
+    // inherit data from a prior Space, even when the contact IDs match.
+    this.$item.set(item ?? { id: '', space: { id: '' } });
+  }
+
+  protected override trackRouteParamItemID(paramMap$: Observable<ParamMap>): void {
+    paramMap$.pipe(
+      map((params) => ({
+        spaceID: params.get('spaceID'),
+        contactID: params.get('contactID'),
+      })),
+      distinctUntilChanged((a, b) => a.spaceID === b.spaceID && a.contactID === b.contactID),
+      switchMap(({ spaceID, contactID }) => {
+        if (!spaceID || !contactID) {
+          this.setItemContext(undefined);
+          return EMPTY;
+        }
+
+        const routeSpace = this.$space();
+        const space = routeSpace.id === spaceID ? routeSpace : { id: spaceID };
+        const current = this.$item();
+        if (current.id !== contactID || current.space.id !== spaceID) {
+          this.setItemContext({ id: contactID, space });
+        }
+        return this.contactsService.watchContactById(space, contactID).pipe(
+          filter((contact) => contact.id === contactID && contact.space.id === spaceID),
+          catchError((error: unknown) => {
+            this.errorLogger.logError(error, 'failed to watch contact');
+            return EMPTY;
+          }),
+        );
+      }),
+      this.takeUntilDestroyed(),
+    ).subscribe((contact) => this.setItemContext(contact));
   }
 
   protected editContact(): void {

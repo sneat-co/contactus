@@ -49,7 +49,7 @@ describe(ContactProfileEditorComponent.name, () => {
     const element = fixture.nativeElement as HTMLElement;
     const click = (name: string) => {
       const button = Array.from(element.querySelectorAll<HTMLElement>('ion-button')).find(
-        (item) => item.textContent?.trim() === name,
+        (item) => item.textContent?.trim() === name || item.getAttribute('aria-label') === name,
       );
       expect(button).toBeDefined();
       button?.click();

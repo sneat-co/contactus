@@ -7,7 +7,7 @@
       <span class="contact-space-title">{{ $contactSpaceTitle() }}</span>
       <span #contactTitle tabindex="-1">
         @if ($matchingContact(); as contact) {
-          {{ $displayName() || (contact | personTitle) }}
+          {{ $headerTitle() || (contact | personTitle) }}
         } @else {
           Contact
         }
@@ -25,8 +25,8 @@
         >
           <ion-icon name="trash" slot="start" />
         </ion-button>
-        <ion-menu-button />
       }
+      <ion-menu-button />
     </ion-buttons>
   </ion-toolbar>
 </ion-header>
@@ -43,7 +43,7 @@
     <sneat-contact-details
       [$contact]="contact"
       [$space]="$space()"
-      [displayName]="$displayName()"
+      [displayName]="$detailsDisplayName()"
       [showNameEditor]="!$isPerson()"
     />
     @if (budgetSection && $loadedContactRef(); as ref) {

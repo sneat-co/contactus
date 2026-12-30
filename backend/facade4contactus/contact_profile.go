@@ -280,6 +280,9 @@ func (p contactProfileSnapshot) web() dto4contactus.WebContactProfile {
 	title := names.GetFullName()
 	if title == "" {
 		title = p.fallbackTitle
+		if title == "" {
+			title = "Contact"
+		}
 	}
 	return dto4contactus.WebContactProfile{
 		ID: p.ID, Title: title, SpaceID: p.SpaceID, SpaceTitle: p.SpaceTitle, Revision: p.Revision,
@@ -306,7 +309,11 @@ func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactE
 			result.FallbackTitle = profileFallbackTitle(&contact.Data.ContactBrief)
 		}
 	}
-	snapshot := contactProfileSnapshot{ContactProfile: result, fallbackTitle: profileFallbackTitle(&contact.Data.ContactBrief)}
+	fallbackTitle := contact.Data.Title
+	if fallbackTitle == "" {
+		fallbackTitle = contact.Data.ShortTitle
+	}
+	snapshot := contactProfileSnapshot{ContactProfile: result, fallbackTitle: fallbackTitle}
 	if contact.Data.Names != nil {
 		snapshot.names = *contact.Data.Names
 	}
