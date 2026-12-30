@@ -1,10 +1,14 @@
 import { NgComponentOutlet } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
-  signal,
+  Injector,
+  linkedSignal,
+  viewChild,
 } from '@angular/core';
 import {
   IonBackButton,
@@ -38,6 +42,7 @@ import {
   IContactProfileRef,
 } from '../../services/contact-profile';
 import { ContactProfileEditorComponent } from './contact-profile-editor.component';
+import { profileDisplayName } from './profile-display-name';
 
 @Component({
   selector: 'sneat-contact-page',
@@ -61,6 +66,15 @@ import { ContactProfileEditorComponent } from './contact-profile-editor.componen
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
+    ion-button[hidden] {
+      display: none;
+    }
+    .save-status {
+      margin-block: 0;
+    }
+    .save-status:not(:empty) {
+      margin-block: 1rem;
+    }
     .contact-space-title {
       display: block;
       font-size: .75rem;
@@ -73,6 +87,12 @@ export class ContactPageComponent extends ContactBasePage {
   private readonly contactsService = inject(ContactService);
   private readonly sneatNavService = inject(SneatNavService);
 
+  private readonly injector = inject(Injector);
+  private readonly editButton = viewChild<unknown, ElementRef<HTMLElement>>(
+    'editButton', { read: ElementRef },
+  );
+  private readonly contactTitle = viewChild<ElementRef<HTMLSpanElement>>('contactTitle');
+
   protected readonly budgetSection = inject(CONTACT_BUDGET_SECTION, {
     optional: true,
   });
@@ -80,6 +100,8 @@ export class ContactPageComponent extends ContactBasePage {
     const spaceID = this.$space().id;
     const contactID = this.$contactID();
     return spaceID && contactID ? { spaceID, contactID } : undefined;
+  }, {
+    equal: (a, b) => a?.spaceID === b?.spaceID && a?.contactID === b?.contactID,
   });
   protected readonly $contactSpaceTitle = computed(
     () => this.$space().dbo?.title || this.$space().brief?.title || 'Contacts',
@@ -87,19 +109,35 @@ export class ContactPageComponent extends ContactBasePage {
   protected readonly $canEditContact = computed(
     () => (this.$contact()?.dbo?.type ?? this.$contact()?.brief?.type) === 'person',
   );
-  private readonly $editTarget = signal<IContactProfileRef | undefined>(undefined);
-  private readonly $savedContact = signal<IContactProfile | undefined>(undefined);
-
-  protected readonly $activeEditor = computed(() => {
-    const target = this.$editTarget();
-    return this.matchesCurrentContact(target) ? target : undefined;
+  protected readonly $livePersonTitle = computed(() => {
+    const current = this.$contact();
+    const person = current?.dbo ?? current?.brief;
+    if (person?.type !== 'person') {
+      return undefined;
+    }
+    return profileDisplayName({ ...person.names, nickname: person.names?.nickName }) ||
+      person.title || person.shortTitle;
   });
-  protected readonly $savedTitle = computed(() => {
-    const saved = this.$savedContact();
-    return saved && this.matchesCurrentContact({
-      spaceID: saved.spaceID,
-      contactID: saved.id,
-    }) ? saved.title : undefined;
+
+  private readonly $liveRevision = computed(() => {
+    const ref = this.$contactRef();
+    const contact = this.$contact();
+    const dbo = contact?.dbo;
+    if (!dbo || !ref || contact.id !== ref.contactID || contact.space.id !== ref.spaceID) {
+      return -1;
+    }
+    return 'v' in dbo && typeof dbo.v === 'number' ? dbo.v : 0;
+  });
+  protected readonly $activeEditor = linkedSignal<IContactProfileRef | undefined, IContactProfileRef | undefined>({
+    source: this.$contactRef,
+    computation: () => undefined,
+  });
+  protected readonly $pendingSave = linkedSignal({
+    source: () => ({ ref: this.$contactRef(), revision: this.$liveRevision() }),
+    computation: ({ ref, revision }, previous): IContactProfile | undefined => {
+      const saved = previous?.value;
+      return saved && ref === previous?.source.ref && revision < saved.revision ? saved : undefined;
+    },
   });
 
   protected segment: 'contact' | 'members' | 'assets' = 'contact';
@@ -110,23 +148,34 @@ export class ContactPageComponent extends ContactBasePage {
   }
 
   protected editContact(): void {
-    this.$editTarget.set(this.$contactRef());
-    this.$savedContact.set(undefined);
+    this.$activeEditor.set(this.$contactRef());
+    this.$pendingSave.set(undefined);
   }
 
   protected closeEditor(): void {
-    this.$editTarget.set(undefined);
+    const ref = this.$contactRef();
+    this.$activeEditor.set(undefined);
+    afterNextRender(() => {
+      if (ref === this.$contactRef() && !this.$activeEditor()) {
+        const shadow = this.editButton()?.nativeElement.shadowRoot;
+        const button = shadow?.querySelector('button');
+        button?.focus();
+        if (!button || shadow?.activeElement !== button) {
+          this.contactTitle()?.nativeElement.focus();
+        }
+      }
+    }, { injector: this.injector });
   }
 
   protected contactProfileSaved(saved: IContactProfile): void {
-    this.$savedContact.set(saved);
+    const target = this.$activeEditor();
+    if (target?.spaceID !== saved.spaceID || target.contactID !== saved.id) {
+      return;
+    }
+    if (this.$liveRevision() < saved.revision) {
+      this.$pendingSave.set(saved);
+    }
     this.closeEditor();
-  }
-
-  private matchesCurrentContact(target?: IContactProfileRef): boolean {
-    const current = this.$contactRef();
-    return !!current && current.spaceID === target?.spaceID &&
-      current.contactID === target.contactID;
   }
 
   // TODO: use or remove

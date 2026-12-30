@@ -18,6 +18,7 @@ import (
 	"github.com/sneat-co/sneat-go-core/facade"
 	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/strongo/strongoapp/person"
+	"github.com/strongo/validation"
 )
 
 const contactSearchLimit = 30
@@ -69,18 +70,26 @@ func GetContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contact
 	}
 	var result dto4contactus.ContactProfile
 	err := readContactProfiles(ctx, request.SpaceID, func(ctx context.Context, tx dal.ReadSession, space dbo4spaceus.SpaceEntry) error {
+		directory := dal4contactus.NewContactusSpaceEntry(space.ID)
+		if err := tx.Get(ctx, directory.Record); err != nil {
+			return err
+		}
+		brief := directory.Data.Contacts[request.ContactID]
+		if !profileContactAvailable(brief) {
+			return facade.ErrNotFound
+		}
 		contact, err := dal4contactus.GetContactByID(ctx, tx, space.ID, request.ContactID)
 		if err != nil {
 			return err
 		}
-		if contact.Data.Status != dbmodels.StatusActive || !profileContactAvailable(&contact.Data.ContactBrief) {
+		if !profileRecordAvailable(contact, brief) {
 			return facade.ErrNotFound
 		}
 		result = contactProfile(space, contact)
 		return nil
 	})
 	if err != nil {
-		return dto4contactus.ContactProfile{}, err
+		return dto4contactus.ContactProfile{}, profileLookupError(err)
 	}
 	return result, nil
 }
@@ -99,7 +108,7 @@ func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contac
 		}
 		contact := params.Contact
 		brief := params.SpaceModuleEntry.Data.Contacts[contact.ID]
-		if contact.Data.Status != dbmodels.StatusActive || !profileContactAvailable(&contact.Data.ContactBrief) || !profileContactAvailable(brief) {
+		if !profileRecordAvailable(contact, brief) {
 			return facade.ErrNotFound
 		}
 		if contact.Data.Version != *request.ExpectedRevision {
@@ -110,6 +119,11 @@ func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contac
 			names = *contact.Data.Names
 		}
 		applyProfileNameChanges(&names, request.Changes)
+		if !profileHasOtherName(names) && strings.TrimSpace(names.FullName) == "" &&
+			strings.TrimSpace(names.FirstName) == "" && strings.TrimSpace(names.LastName) == "" &&
+			strings.TrimSpace(names.NickName) == "" {
+			return validation.NewErrBadRequestFieldValue("names", "keep at least one name")
+		}
 		update := dto4contactus.UpdateContactRequest{
 			ContactRequest: request.ContactRequest,
 			Names:          &names,
@@ -124,7 +138,7 @@ func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contac
 		return nil
 	})
 	if err != nil {
-		return dto4contactus.ContactProfile{}, err
+		return dto4contactus.ContactProfile{}, profileLookupError(err)
 	}
 	return result, nil
 }
@@ -159,6 +173,26 @@ func profileContactAvailable(brief *briefs4contactus.ContactBrief) bool {
 		!slices.Contains(brief.Roles, const4contactus.SpaceMemberRoleExMember)
 }
 
+func profileLookupError(err error) error {
+	if record.IsNotFound(err) {
+		return facade.ErrNotFound
+	}
+	return err
+}
+
+func profileRecordAvailable(contact dal4contactus.ContactEntry, brief *briefs4contactus.ContactBrief) bool {
+	return contact.Data.Status == dbmodels.StatusActive &&
+		profileContactAvailable(&contact.Data.ContactBrief) &&
+		profileContactAvailable(brief) &&
+		slices.Equal(slices.Sorted(slices.Values(contact.Data.Roles)), slices.Sorted(slices.Values(brief.Roles)))
+}
+
+func profileHasOtherName(names person.NameFields) bool {
+	return strings.TrimSpace(names.MiddleName) != "" ||
+		strings.TrimSpace(names.UserName) != "" ||
+		strings.TrimSpace(names.ScreenName) != ""
+}
+
 func contactSummary(contactID string, brief *briefs4contactus.ContactBrief) dto4contactus.ContactSummary {
 	var title string
 	if brief.Names != nil {
@@ -168,19 +202,23 @@ func contactSummary(contactID string, brief *briefs4contactus.ContactBrief) dto4
 		title = names.GetFullName()
 	}
 	if title == "" {
-		title = brief.Title
-	}
-	if title == "" {
-		title = brief.ShortTitle
-	}
-	if title == "" {
-		title = "Contact"
+		title = profileFallbackTitle(brief)
 	}
 	return dto4contactus.ContactSummary{
 		ID:      contactID,
 		Title:   title,
 		IsChild: slices.Contains(brief.Roles, const4contactus.SpaceMemberRoleChild),
 	}
+}
+
+func profileFallbackTitle(brief *briefs4contactus.ContactBrief) string {
+	if brief.Title != "" {
+		return brief.Title
+	}
+	if brief.ShortTitle != "" {
+		return brief.ShortTitle
+	}
+	return "Contact"
 }
 
 func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactEntry) dto4contactus.ContactProfile {
@@ -194,19 +232,21 @@ func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactE
 		result.FirstName = names.FirstName
 		result.LastName = names.LastName
 		result.Nickname = names.NickName
+		result.FullName = names.FullName
+		result.HasOtherName = profileHasOtherName(*names)
+		if result.HasOtherName && names.FullName == "" {
+			result.FallbackTitle = profileFallbackTitle(&contact.Data.ContactBrief)
+		}
 	}
 	return result
 }
 
 func applyProfileNameChanges(names *person.NameFields, changes dto4contactus.ContactNameChanges) {
-	// Editing first or last name supersedes the older full-name override.
-	if changes.FirstName != nil && strings.TrimSpace(*changes.FirstName) != names.FirstName {
+	if changes.FirstName != nil {
 		names.FirstName = strings.TrimSpace(*changes.FirstName)
-		names.FullName = ""
 	}
-	if changes.LastName != nil && strings.TrimSpace(*changes.LastName) != names.LastName {
+	if changes.LastName != nil {
 		names.LastName = strings.TrimSpace(*changes.LastName)
-		names.FullName = ""
 	}
 	if changes.Nickname != nil {
 		names.NickName = strings.TrimSpace(*changes.Nickname)

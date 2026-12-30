@@ -15,9 +15,10 @@ type ContactSearchRequest struct {
 }
 
 type ContactSummary struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	IsChild bool   `json:"isChild"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// IsChild indicates the Space child role. It does not indicate the person's age.
+	IsChild bool `json:"isChild"`
 }
 
 type ContactSearchResult struct {
@@ -50,6 +51,12 @@ type ContactProfile struct {
 	LastName   string            `json:"lastName"`
 	Nickname   string            `json:"nickname"`
 	Revision   int               `json:"revision"`
+	// FullName is a stored display-name override kept by first name, last name and nickname edits.
+	FullName string `json:"fullName,omitempty"`
+	// HasOtherName indicates that an uneditable name remains, without revealing its value.
+	HasOtherName bool `json:"hasOtherName,omitempty"`
+	// FallbackTitle is relevant when all editable names may be cleared.
+	FallbackTitle string `json:"fallbackTitle,omitempty"`
 }
 
 // ContactNameChanges omits fields the user did not edit. An empty string

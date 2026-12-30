@@ -16,8 +16,10 @@ export interface IContactProfile extends IContactProfileNames {
   readonly title: string;
   readonly spaceID: string;
   readonly spaceTitle: string;
-  readonly isChild: boolean;
   readonly revision: number;
+  readonly fullName?: string;
+  readonly hasOtherName?: boolean;
+  readonly fallbackTitle?: string;
 }
 
 export interface ISaveContactProfileRequest extends IContactProfileRef {

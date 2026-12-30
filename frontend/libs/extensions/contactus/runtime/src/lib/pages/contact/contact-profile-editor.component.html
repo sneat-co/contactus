@@ -7,7 +7,7 @@
   <section aria-labelledby="contact-profile-review-title">
     <h2 #reviewTitle id="contact-profile-review-title" tabindex="-1">Review changes</h2>
     <ion-list>
-      @for (change of $changes(); track change.key) {
+      @for (change of $reviewRows(); track change.key) {
         <ion-item>
           <div class="ion-padding-vertical">
             <strong>{{ change.label }}</strong>
@@ -17,24 +17,30 @@
         </ion-item>
       }
     </ion-list>
-    @if ($error()) {
-      <p><ion-note color="danger" role="alert">{{ $error() }}</ion-note></p>
+    @let error = $error();
+    @if (error) {
+      <p><ion-note color="danger" role="alert">{{ error.message }}</ion-note></p>
     }
     <div class="actions">
       <ion-button fill="clear" [disabled]="$saving()" (click)="cancelled.emit()">Cancel</ion-button>
-      @if ($stale()) {
+      @if (error?.action === 'reload') {
         <ion-button (click)="loadProfile(true)">Reload contact</ion-button>
-      } @else {
+      } @else if (error?.action !== 'close') {
         <ion-button fill="outline" [disabled]="$saving()" (click)="$reviewing.set(false)">Back to edit</ion-button>
-        <ion-button [disabled]="$saving()" (click)="save()">
-          {{ $saving() ? 'Saving…' : 'Save changes' }}
-        </ion-button>
+        @if (error?.action !== 'edit') {
+          <ion-button [disabled]="$saving()" (click)="save()">
+            {{ $saving() ? 'Saving…' : 'Save changes' }}
+          </ion-button>
+        }
       }
     </div>
   </section>
 } @else if ($canEdit()) {
   <form (submit)="review($event)" aria-labelledby="contact-profile-edit-title">
     <h2 #editTitle id="contact-profile-edit-title" tabindex="-1">Edit contact</h2>
+    @if ($fullName(); as fullName) {
+      <p>Saved display name: {{ fullName }}</p>
+    }
     <ion-list>
       @for (field of nameFields; track field.key) {
         <ion-item>
@@ -47,15 +53,22 @@
         </ion-item>
       }
     </ion-list>
+    @if ($missingName() && $changes().length) {
+      <p><ion-note color="danger" role="alert">Keep at least one name.</ion-note></p>
+    }
     <div class="actions">
       <ion-button fill="clear" type="button" (click)="cancelled.emit()">Cancel</ion-button>
-      <ion-button type="submit" [disabled]="!$changes().length">Review changes</ion-button>
+      <ion-button type="submit" [disabled]="!$changes().length || $missingName()">Review changes</ion-button>
     </div>
   </form>
 } @else {
-  <ion-note color="danger" role="alert">{{ $error() }}</ion-note>
-  <div class="actions">
-    <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
-    <ion-button (click)="loadProfile()">Retry</ion-button>
-  </div>
+  @if ($error(); as error) {
+    <ion-note color="danger" role="alert">{{ error.message }}</ion-note>
+    <div class="actions">
+      <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
+      @if (error.action === 'retry') {
+        <ion-button (click)="loadProfile()">Retry</ion-button>
+      }
+    </div>
+  }
 }

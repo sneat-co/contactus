@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideIonicAngular } from '@ionic/angular';
 import { of, Subject, throwError } from 'rxjs';
 import { IContactProfile } from '../../services/contact-profile';
 import { ContactService } from '../../services/contact-service';
@@ -8,10 +9,9 @@ import { ContactProfileEditorComponent } from './contact-profile-editor.componen
 
 const profile: IContactProfile = {
   id: 'alice',
-  title: 'Alice Adams',
+  title: 'Alice (Al) Adams',
   spaceID: 'house_one',
   spaceTitle: 'Household',
-  isChild: false,
   firstName: 'Alice',
   lastName: 'Adams',
   nickname: 'Al',
@@ -19,20 +19,24 @@ const profile: IContactProfile = {
 };
 
 describe(ContactProfileEditorComponent.name, () => {
-  function setup() {
+  function setup(realControls = false) {
     const getContactProfile = vi.fn().mockReturnValue(of(profile));
     const saveContactProfile = vi.fn().mockReturnValue(of(profile));
     TestBed.configureTestingModule({
       imports: [ContactProfileEditorComponent],
       providers: [
         { provide: ContactService, useValue: { getContactProfile, saveContactProfile } },
+        ...(realControls ? [provideIonicAngular()] : []),
       ],
-    }).overrideComponent(ContactProfileEditorComponent, {
-      set: {
-        imports: [],
-        schemas: [CUSTOM_ELEMENTS_SCHEMA],
-      },
     });
+    if (!realControls) {
+      TestBed.overrideComponent(ContactProfileEditorComponent, {
+        set: {
+          imports: [],
+          schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        },
+      });
+    }
     const fixture = TestBed.createComponent(ContactProfileEditorComponent);
     fixture.componentRef.setInput('contactRef', {
       spaceID: profile.spaceID,
@@ -89,6 +93,9 @@ describe(ContactProfileEditorComponent.name, () => {
     expect(element.textContent).toContain('After: Baker');
     expect(element.textContent).toContain('Before: Al');
     expect(element.textContent).toContain('After: Empty');
+    expect(element.textContent).toContain('Display name');
+    expect(element.textContent).toContain('Before: Alice (Al) Adams');
+    expect(element.textContent).toContain('After: Alice Baker');
     expect(element.textContent).not.toContain('First name');
     expect(saveContactProfile).not.toHaveBeenCalled();
     click('Save changes');
@@ -101,6 +108,85 @@ describe(ContactProfileEditorComponent.name, () => {
       }],
     ]);
     expect(saved).toHaveBeenCalledWith(profile);
+  });
+
+  it('preserves an existing display name while editing its components with Ionic controls', async () => {
+    const { click, element, fixture, getContactProfile, review, saveContactProfile, setName } = setup(true);
+    getContactProfile.mockReturnValueOnce(of({
+      ...profile, firstName: '', lastName: '', nickname: '', fullName: 'Ada Lovelace', title: 'Ada Lovelace',
+    }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const input = element.querySelector<HTMLElement & { label: string }>('ion-input');
+    expect(input?.label).toBe('First name');
+    expect(element.textContent).toContain('Saved display name: Ada Lovelace');
+    setName(0, 'Ada');
+    review();
+    expect(element.textContent).toContain('After: Ada');
+    expect(element.textContent).not.toContain('Display name');
+    click('Save changes');
+    expect(saveContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { firstName: 'Ada' } }),
+    );
+  });
+
+  it('allows clearing editable fields only when another name will remain', () => {
+    const { element, fixture, getContactProfile, review, saveContactProfile, setName } = setup();
+    fixture.detectChanges();
+    setName(0, '');
+    setName(1, '');
+    setName(2, '');
+    review();
+    expect(element.textContent).toContain('Keep at least one name.');
+    expect(element.querySelector('form')).not.toBeNull();
+    expect(saveContactProfile).not.toHaveBeenCalled();
+
+    // Open a separate profile with a retained name (such as a middle name).
+    getContactProfile.mockReturnValueOnce(of({ ...profile, hasOtherName: true, fallbackTitle: 'Contact' }));
+    fixture.destroy();
+    const retained = TestBed.createComponent(ContactProfileEditorComponent);
+    retained.componentRef.setInput('contactRef', { spaceID: profile.spaceID, contactID: profile.id });
+    retained.detectChanges();
+    const retainedElement = retained.nativeElement as HTMLElement;
+    for (const input of retainedElement.querySelectorAll('ion-input')) {
+      input.dispatchEvent(new CustomEvent('ionInput', { detail: { value: '' } }));
+    }
+    retainedElement.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
+    retained.detectChanges();
+    expect(retainedElement.textContent).toContain('After: Contact');
+  });
+
+  it('ignores legacy padding when deciding whether a field was edited', () => {
+    const { click, fixture, getContactProfile, review, element, saveContactProfile, setName } = setup();
+    getContactProfile.mockReturnValueOnce(of({ ...profile, firstName: 'Alice ' }));
+    fixture.detectChanges();
+    review();
+    expect(element.querySelector('form')).not.toBeNull();
+    setName(0, 'Alice');
+    setName(1, 'Tester');
+    review();
+    expect(element.textContent).not.toContain('First name');
+    click('Save changes');
+    expect(saveContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { lastName: 'Tester' } }),
+    );
+  });
+
+  it.each([
+    [400, 'Check the names and review again.', true],
+    [401, 'You no longer have permission to edit this contact.', false],
+    [403, 'You no longer have permission to edit this contact.', false],
+    [404, 'This contact is no longer available.', false],
+  ])('does not present a repeat save for HTTP %i', (status, message, canEdit) => {
+    const { click, element, fixture, review, saveContactProfile, setName } = setup();
+    saveContactProfile.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })));
+    fixture.detectChanges();
+    setName(0, 'Alicia');
+    review();
+    click('Save changes');
+    expect(element.querySelector('[role=alert]')?.textContent).toContain(message);
+    const actions = Array.from(element.querySelectorAll('ion-button'), (button) => button.textContent?.trim());
+    expect(actions).toEqual(canEdit ? ['Cancel', 'Back to edit'] : ['Cancel']);
   });
 
   it('emits cancellation from review without writing', () => {
@@ -125,7 +211,7 @@ describe(ContactProfileEditorComponent.name, () => {
     expect(element.textContent).toContain('This contact changed while you were editing');
     expect(saved).not.toHaveBeenCalled();
 
-    getContactProfile.mockReturnValueOnce(of({ ...profile, firstName: 'Alix', revision: 4 }));
+    getContactProfile.mockReturnValueOnce(of({ ...profile, firstName: 'Alix', title: 'Alix (Al) Adams', revision: 4 }));
     click('Reload contact');
     expect(element.textContent).toContain('Edit contact');
     expect(saveContactProfile).toHaveBeenCalledTimes(1);

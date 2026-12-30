@@ -5,17 +5,19 @@
     </ion-buttons>
     <ion-title>
       <span class="contact-space-title">{{ $contactSpaceTitle() }}</span>
-      @if ($contact(); as contact) {
-        {{ $savedTitle() || (contact | personTitle) }}
-      } @else {
-        Contact
-      }
+      <span #contactTitle tabindex="-1">
+        @if ($contact(); as contact) {
+          {{ $pendingSave()?.title || $livePersonTitle() || (contact | personTitle) }}
+        } @else {
+          Contact
+        }
+      </span>
     </ion-title>
     <ion-buttons slot="end">
+      @if ($canEditContact()) {
+        <ion-button #editButton [hidden]="!!$activeEditor()" (click)="editContact()">Edit</ion-button>
+      }
       @if (!$activeEditor()) {
-        @if ($canEditContact()) {
-          <ion-button (click)="editContact()">Edit</ion-button>
-        }
         <ion-button
           title="Delete contact"
           color="medium"
@@ -30,6 +32,7 @@
 </ion-header>
 
 <ion-content>
+  <p class="ion-padding-horizontal save-status" role="status">{{ $pendingSave() ? 'Contact saved.' : '' }}</p>
   @if ($activeEditor(); as target) {
     <sneat-contact-profile-editor
       [contactRef]="target"
@@ -37,9 +40,6 @@
       (saved)="contactProfileSaved($event)"
     />
   } @else {
-    @if ($savedTitle()) {
-      <p class="ion-padding-horizontal" role="status">Contact saved.</p>
-    }
     <sneat-contact-details
       [$contact]="$contact()"
       [$space]="$space()"

@@ -44,18 +44,28 @@ func TestContactProfileKeepsRevisionAndRejectsStaleEdits(t *testing.T) {
 	request := profileRequest(roleGateOtherContactID)
 	contact := readRoleGateContact(t, db, request.ContactID)
 	contact.Data.Names = &person.NameFields{
-		FirstName: "Other", FullName: "Old profile", NickName: "O", MiddleName: "M",
+		FirstName: "Other", NickName: "O", MiddleName: "M",
 	}
 	contact.Data.Roles = append(contact.Data.Roles, const4contactus.SpaceMemberRoleChild)
 	putProfileRecord(t, db, contact.Record)
+	directory := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	require.NoError(t, db.Get(ctx, directory.Record))
+	// The same roles in a different order still describe the same contact.
+	directory.Data.Contacts[contact.ID].Roles = []string{
+		const4contactus.SpaceMemberRoleChild, const4contactus.SpaceMemberRoleMember,
+	}
+	putProfileRecord(t, db, directory.Record)
 
 	seen, err := GetContactProfile(ctx, request)
 	require.NoError(t, err)
-	require.Equal(t, "Old profile", seen.Title)
+	require.Equal(t, "Other (O)", seen.Title)
+	require.True(t, seen.HasOtherName)
+	require.Equal(t, "Contact", seen.FallbackTitle)
 	require.Equal(t, "O", seen.Nickname)
 	require.True(t, seen.IsChild)
 	require.Equal(t, []string{
 		dbo4spaceus.NewSpaceEntry(testSpaceID).Key.String(),
+		directory.Key.String(),
 		contact.Key.String(),
 	}, tracked.reads)
 
@@ -94,6 +104,35 @@ func TestContactProfileKeepsRevisionAndRejectsStaleEdits(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, edited.Revision+1, retried.Revision)
 	require.Equal(t, "Ada (Countess) Lovelace", retried.Title)
+}
+
+func TestContactProfilePreservesAStoredFullName(t *testing.T) {
+	base, db := newRoleGateFixture(t)
+	ctx := facade.NewContextWithUserID(base, roleGateMemberUserID)
+	request := profileRequest(roleGateOtherContactID)
+	contact := readRoleGateContact(t, db, request.ContactID)
+	contact.Data.Names = &person.NameFields{FullName: "Ada Lovelace"}
+	putProfileRecord(t, db, contact.Record)
+
+	seen, err := GetContactProfile(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, "Ada Lovelace", seen.FullName)
+	require.Empty(t, seen.FirstName)
+	saved, err := SaveContactProfile(ctx, dto4contactus.ContactProfileEdit{
+		ContactProfileRequest: request,
+		ExpectedRevision:      &seen.Revision,
+		Changes:               dto4contactus.ContactNameChanges{FirstName: profilePtr("Ada")},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Ada Lovelace", saved.Title)
+	require.Equal(t, "Ada Lovelace", saved.FullName)
+	require.Equal(t, "Ada", saved.FirstName)
+
+	actual := readRoleGateContact(t, db, request.ContactID)
+	require.Equal(t, "Ada Lovelace", actual.Data.Names.FullName)
+	directory := dal4contactus.NewContactusSpaceEntry(testSpaceID)
+	require.NoError(t, db.Get(ctx, directory.Record))
+	require.Equal(t, "Ada Lovelace", directory.Data.Contacts[contact.ID].Names.FullName)
 }
 
 func TestContactSearchReadsOnlyTheCurrentDirectory(t *testing.T) {
@@ -166,7 +205,7 @@ func TestContactProfileReadAndWriteRefusals(t *testing.T) {
 	_, err = GetContactProfile(outsider, request)
 	require.ErrorIs(t, err, facade.ErrForbidden)
 	_, err = GetContactProfile(ctx, profileRequest("missing"))
-	require.True(t, record.IsNotFound(err))
+	require.ErrorIs(t, err, facade.ErrNotFound)
 	_, err = SaveContactProfile(outsider, edit)
 	require.Error(t, err)
 	invalid := edit
@@ -198,7 +237,29 @@ func TestContactProfileReadAndWriteRefusals(t *testing.T) {
 	brief := directory.Data.Contacts[contact.ID]
 	delete(directory.Data.Contacts, contact.ID)
 	putProfileRecord(t, db, directory.Record)
+	_, err = GetContactProfile(ctx, request)
+	require.ErrorIs(t, err, facade.ErrNotFound)
 	_, err = SaveContactProfile(ctx, edit)
+	require.ErrorIs(t, err, facade.ErrNotFound)
+
+	// The keyed directory can exclude a person while their document is still active.
+	for _, roles := range [][]string{
+		{const4contactus.SpaceMemberRoleExcluded},
+		{const4contactus.SpaceMemberRoleChild},
+	} {
+		drifted := *brief
+		drifted.Roles = roles
+		directory.Data.Contacts[contact.ID] = &drifted
+		putProfileRecord(t, db, directory.Record)
+		_, err = GetContactProfile(ctx, request)
+		require.ErrorIs(t, err, facade.ErrNotFound)
+		_, err = SaveContactProfile(ctx, edit)
+		require.ErrorIs(t, err, facade.ErrNotFound)
+	}
+
+	directory.Data.Contacts["projection_only"] = brief
+	putProfileRecord(t, db, directory.Record)
+	_, err = GetContactProfile(ctx, profileRequest("projection_only"))
 	require.ErrorIs(t, err, facade.ErrNotFound)
 
 	// A stored titled person may lack a names projection. Start a name for
@@ -236,7 +297,15 @@ func TestContactProfileWriteFailures(t *testing.T) {
 	ctx := facade.NewContextWithUserID(facade.WithSneatDB(t.Context(), badContact), roleGateMemberUserID)
 	_, err := SaveContactProfile(ctx, edit)
 	require.ErrorContains(t, err, "read failed")
+	_, err = GetContactProfile(ctx, request)
+	require.ErrorContains(t, err, "read failed")
 
+	contact.Data.Names.LastName = "invalid trailing space "
+	putProfileRecord(t, db, contact.Record)
+	ctx = facade.NewContextWithUserID(base, roleGateMemberUserID)
+	_, err = SaveContactProfile(ctx, edit)
+	require.ErrorContains(t, err, "lastName")
+	contact.Data.Names.LastName = ""
 	contact.Data.Gender = "unknown-gender-value"
 	putProfileRecord(t, db, contact.Record)
 	ctx = facade.NewContextWithUserID(base, roleGateMemberUserID)
@@ -264,6 +333,8 @@ func TestContactProfileReadFailures(t *testing.T) {
 	badDirectory := &profileTrackingDB{DB: db, failKey: dal4contactus.NewContactusSpaceEntry(testSpaceID).Key.String()}
 	ctx = facade.NewContextWithUserID(facade.WithSneatDB(t.Context(), badDirectory), roleGateMemberUserID)
 	_, err = SearchContacts(ctx, request)
+	require.ErrorContains(t, err, "read failed")
+	_, err = GetContactProfile(ctx, profileRequest(roleGateOtherContactID))
 	require.ErrorContains(t, err, "read failed")
 
 	request.SpaceID = coretypes.SpaceID("missing")
