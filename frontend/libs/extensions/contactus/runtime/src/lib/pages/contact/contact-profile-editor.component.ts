@@ -32,11 +32,14 @@ import { profileDisplayName } from './profile-display-name';
 
 const nameFields = [
   { key: 'firstName', label: 'First name' },
+  { key: 'middleName', label: 'Middle name' },
   { key: 'lastName', label: 'Last name' },
   { key: 'nickname', label: 'Nickname' },
+  { key: 'fullName', label: 'Full name' },
 ] as const;
 
 type NameField = keyof IContactProfileNames;
+const maxNameLength = 50; // Match the existing Angular names form and web API.
 type ErrorAction = 'retry' | 'edit' | 'reload' | 'close';
 
 interface ProfileError {
@@ -114,33 +117,45 @@ export class ContactProfileEditorComponent implements OnInit {
   protected readonly $saving = signal(false);
   protected readonly $reviewing = signal(false);
   protected readonly $error = signal<ProfileError | undefined>(undefined);
-  protected readonly $fullName = computed(() => this.$profile()?.fullName?.trim());
-  protected readonly $hasLegacyPadding = computed(() => {
-    const profile = this.$profile();
-    return !!profile && [profile.firstName, profile.lastName, profile.fullName ?? '']
-      .some((value) => value !== value.trim());
-  });
   protected readonly nameFields = nameFields;
-  protected readonly $draft = signal<IContactProfileNames>({
+  protected readonly maxNameLength = maxNameLength;
+  protected readonly $draft = signal<Required<IContactProfileNames>>({
     firstName: '',
+    middleName: '',
     lastName: '',
     nickname: '',
+    fullName: '',
   });
   protected readonly $canEdit = computed(() => !!this.$profile());
   protected readonly $changes = computed(() => {
     const profile = this.$profile();
     const draft = this.$draft();
-    return profile
-      ? nameFields
-          .map(({ key, label }) => ({
-            key,
-            label,
-            before: profile[key].trim(),
-            after: draft[key].trim(),
-          }))
-          .filter(({ key, before, after }) => before !== after ||
-            (draft[key] !== profile[key] && after !== profile[key]))
-      : [];
+    if (!profile) {
+      return [];
+    }
+    return nameFields.flatMap(({ key, label }) => {
+      const stored = profile[key] ?? '';
+      const before = stored.trim();
+      const after = draft[key].trim();
+      const edited = before !== after || (draft[key] !== stored && after !== stored);
+      return edited ? [{ key, label, before, after }] : [];
+    });
+  });
+  protected readonly $nameTooLong = computed(() =>
+    this.$changes().find(({ after }) => after.length > maxNameLength)?.label,
+  );
+  protected readonly $hasLegacyPadding = computed(() => {
+    const profile = this.$profile();
+    return !!profile && nameFields.some(({ key }) => {
+      const stored = profile[key] ?? '';
+      return stored !== stored.trim() &&
+        (key !== 'nickname' || this.$changes().some((change) => change.key === 'nickname'));
+    });
+  });
+  protected readonly $preservedFullName = computed(() => {
+    const fullName = this.$profile()?.fullName?.trim();
+    return fullName && !this.$changes().some(({ key, after }) => key === 'fullName' && after !== fullName)
+      ? fullName : undefined;
   });
 
   protected readonly $reviewRows = computed(() => {
@@ -153,7 +168,8 @@ export class ContactProfileEditorComponent implements OnInit {
       ...profile,
       firstName: profile.firstName.trim(),
       lastName: profile.lastName.trim(),
-      fullName: this.$fullName(),
+      middleName: profile.middleName?.trim(),
+      fullName: profile.fullName?.trim(),
     };
     for (const { key, after } of changes) {
       names[key] = after;
@@ -165,7 +181,7 @@ export class ContactProfileEditorComponent implements OnInit {
   });
   protected readonly $missingName = computed(() => {
     const profile = this.$profile();
-    if (!profile || profile.fullName?.trim() || profile.hasOtherName) {
+    if (!profile || profile.hasRetainedName) {
       return false;
     }
     return !nameFields.some(({ key }) => this.$draft()[key].trim());
@@ -195,7 +211,7 @@ export class ContactProfileEditorComponent implements OnInit {
 
   protected review(event: Event): void {
     event.preventDefault();
-    if (this.$changes().length && !this.$missingName()) {
+    if (this.$changes().length && !this.$missingName() && !this.$nameTooLong()) {
       this.$error.set(undefined);
       this.$reviewing.set(true);
     }
@@ -215,8 +231,10 @@ export class ContactProfileEditorComponent implements OnInit {
         next: (profile) => {
           const draft = {
             firstName: profile.firstName,
+            middleName: profile.middleName ?? '',
             lastName: profile.lastName,
             nickname: profile.nickname,
+            fullName: profile.fullName ?? '',
           };
           for (const { key, after } of retained) {
             draft[key] = after;
@@ -237,7 +255,7 @@ export class ContactProfileEditorComponent implements OnInit {
     const profile = this.$profile();
     const changes = this.$changes();
     const action = this.$error()?.action;
-    if (!profile || !changes.length || this.$missingName() || this.$saving() ||
+    if (!profile || !changes.length || this.$missingName() || this.$nameTooLong() || this.$saving() ||
         (action && action !== 'retry')) {
       return;
     }

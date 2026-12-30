@@ -73,14 +73,55 @@ type ContactProfileEdit struct {
 	Changes          ContactNameChanges `json:"changes"`
 }
 
+// WebContactProfile adds names that only the reviewed web editor exposes.
+type WebContactProfile struct {
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	SpaceID         coretypes.SpaceID `json:"spaceID"`
+	SpaceTitle      string            `json:"spaceTitle"`
+	Revision        int               `json:"revision"`
+	FirstName       string            `json:"firstName"`
+	MiddleName      string            `json:"middleName,omitempty"`
+	LastName        string            `json:"lastName"`
+	Nickname        string            `json:"nickname"`
+	FullName        string            `json:"fullName,omitempty"`
+	HasRetainedName bool              `json:"hasRetainedName,omitempty"`
+	FallbackTitle   string            `json:"fallbackTitle,omitempty"`
+}
+
+type WebContactNameChanges struct {
+	ContactNameChanges
+	MiddleName *string `json:"middleName,omitempty"`
+	FullName   *string `json:"fullName,omitempty"`
+}
+
+type WebContactProfileEdit struct {
+	ContactProfileRequest
+	ExpectedRevision *int                  `json:"expectedRevision"`
+	Changes          WebContactNameChanges `json:"changes"`
+}
+
 func (r ContactProfileEdit) Validate() error {
-	if err := r.ContactProfileRequest.Validate(); err != nil {
+	return validateProfileEdit(r.ContactProfileRequest, r.ExpectedRevision, r.Changes.hasChanges())
+}
+
+func (r WebContactProfileEdit) Validate() error {
+	return validateProfileEdit(r.ContactProfileRequest, r.ExpectedRevision,
+		r.Changes.hasChanges() || r.Changes.MiddleName != nil || r.Changes.FullName != nil)
+}
+
+func (c ContactNameChanges) hasChanges() bool {
+	return c.FirstName != nil || c.LastName != nil || c.Nickname != nil
+}
+
+func validateProfileEdit(ref ContactProfileRequest, revision *int, hasChanges bool) error {
+	if err := ref.Validate(); err != nil {
 		return err
 	}
-	if r.ExpectedRevision == nil || *r.ExpectedRevision < 0 {
+	if revision == nil || *revision < 0 {
 		return validation.NewErrBadRequestFieldValue("expectedRevision", "the reviewed revision is required")
 	}
-	if r.Changes.FirstName == nil && r.Changes.LastName == nil && r.Changes.Nickname == nil {
+	if !hasChanges {
 		return validation.NewErrBadRequestFieldValue("changes", "at least one name change is required")
 	}
 	return nil

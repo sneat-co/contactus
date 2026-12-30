@@ -32,3 +32,24 @@ func TestContactProfileEditValidation(t *testing.T) {
 	ref.SpaceID = ""
 	require.Error(t, ref.Validate())
 }
+
+func TestWebContactProfileEditAcceptsExplicitClears(t *testing.T) {
+	revision := 3
+	empty := ""
+	edits := []WebContactNameChanges{
+		{FullName: &empty},
+		{MiddleName: &empty},
+	}
+	req := WebContactProfileEdit{
+		ContactProfileRequest: ContactProfileRequest{ContactRequest: ContactRequest{
+			SpaceRequest: dto4spaceus.SpaceRequest{SpaceID: "space1"},
+			ContactID:    "contact1",
+		}},
+		ExpectedRevision: &revision,
+	}
+	require.Error(t, req.Validate())
+	for _, changes := range edits {
+		req.Changes = changes
+		require.NoError(t, req.Validate())
+	}
+}

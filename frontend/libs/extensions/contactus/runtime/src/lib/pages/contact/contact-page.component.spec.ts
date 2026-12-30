@@ -187,6 +187,7 @@ class ContactDetailsStub {
   readonly $contact = input<unknown>();
   readonly $space = input<unknown>();
   readonly showNameEditor = input<boolean>();
+  readonly displayName = input<string>();
 }
 
 @Component({ selector: 'sneat-test-contact-budget', template: 'Budget for {{ contactRef().contactID }}' })
@@ -224,11 +225,14 @@ describe('ContactPageComponent editor integration', () => {
     fixture.detectChanges();
     const element = fixture.nativeElement as HTMLElement;
     const setSpace = (title: string, id = profile.spaceID) => page.$spaceRef.set({ id, brief: { title } });
-    const setContact = (id: string, firstName: string, v: number, spaceID = profile.spaceID) => {
+    const setContact = (
+      id: string, firstName: string, v: number, spaceID = profile.spaceID,
+      status = 'active', roles: readonly string[] = [],
+    ) => {
       page.$item.set({
         id,
         space: { id: spaceID },
-        dbo: { type: 'person', names: { firstName, lastName: 'Adams' }, v },
+        dbo: { type: 'person', status, roles, names: { firstName, lastName: 'Adams' }, v },
       });
       fixture.detectChanges();
     };
@@ -246,7 +250,7 @@ describe('ContactPageComponent editor integration', () => {
       fixture.detectChanges();
       expect(editor()).toBeDefined();
     };
-    return { fixture, element, editor, budget, openEditor, setContact, setSpace, getContactProfile, saveContactProfile };
+    return { fixture, element, editor, budget, openEditor, page, setContact, setSpace, getContactProfile, saveContactProfile };
   }
 
   it('loads only on Edit, cancels and restores focus, and has an optional budget section', async () => {
@@ -300,6 +304,41 @@ describe('ContactPageComponent editor integration', () => {
     expect(budget()?.contactRef()).toEqual({ spaceID: 'house_two', contactID: profile.id });
   });
 
+  it.each([
+    ['archived', []],
+    ['active', ['excluded']],
+    ['active', ['ex-member']],
+  ])('does not open either editor for a %s person with roles %j', (status, roles) => {
+    const { editor, element, fixture, getContactProfile, setContact } = setup();
+    setContact('alice', 'Alice', 3, profile.spaceID, status, roles);
+    expect(Array.from(element.querySelectorAll('ion-button'), (button) => button.textContent?.trim()))
+      .not.toContain('Edit');
+    expect(fixture.debugElement.query(By.directive(ContactDetailsStub)).componentInstance.showNameEditor()).toBe(false);
+    (fixture.componentInstance as unknown as { editContact(): void }).editContact();
+    fixture.detectChanges();
+    expect(editor()).toBeUndefined();
+    expect(getContactProfile).not.toHaveBeenCalled();
+  });
+
+  it('hides the old title, details, editor and budget while a changed route awaits its document', () => {
+    const { budget, element, fixture, page, setSpace } = setup(true);
+    const old = page.$item();
+    setSpace('Another household', 'house_two');
+    fixture.detectChanges();
+    expect(element.querySelector('ion-title')?.textContent).not.toContain('Alice Adams');
+    expect(fixture.debugElement.query(By.directive(ContactDetailsStub))).toBeNull();
+
+    // The base page carries over the previous data when creating its placeholder.
+    (fixture.componentInstance as unknown as { setItemContext(item: unknown): void }).setItemContext({
+      ...old, id: 'bob', space: { id: 'house_two' },
+    });
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.directive(ContactDetailsStub))).toBeNull();
+    expect(budget()).toBeUndefined();
+    expect(Array.from(element.querySelectorAll('ion-button'), (button) => button.textContent?.trim()))
+      .not.toContain('Edit');
+  });
+
   it('announces a save when the live document arrived before the save response', () => {
     const { editor, element, fixture, openEditor, setContact } = setup();
     const status = element.querySelector('[role=status]');
@@ -324,12 +363,17 @@ describe('ContactPageComponent editor integration', () => {
     expect(status?.textContent).toBe('Contact saved.');
     expect(title?.textContent).toContain('Alicia Adams');
 
+    openEditor();
+    editor()?.cancelled.emit();
+    fixture.detectChanges();
+    expect(title?.textContent).toContain('Alicia Adams');
+
     setContact('alice', 'Alicia', 4);
-    expect(status?.textContent).toBe('Contact saved.');
+    expect(status?.textContent).toBe('');
     expect(title?.textContent).toContain('Alicia Adams');
     setContact('alice', 'Alix', 5);
     expect(title?.textContent).toContain('Alix Adams');
-    expect(getContactProfile).toHaveBeenCalledTimes(1);
+    expect(getContactProfile).toHaveBeenCalledTimes(2);
 
     openEditor();
     editor()?.saved.emit({ ...profile, firstName: 'Pending', title: 'Pending Adams', revision: 6 });

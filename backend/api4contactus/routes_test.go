@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
@@ -202,7 +203,7 @@ func TestHttpContactProfileContract(t *testing.T) {
 
 	read := call("get_contact_profile", map[string]any{"spaceID": spaceID, "contactID": contactID})
 	require.Equal(t, http.StatusOK, read.Code, read.Body.String())
-	require.JSONEq(t, `{"id":"person1","title":"Ada","spaceID":"unittest","spaceTitle":"Test household","firstName":"Ada","lastName":"","nickname":"","revision":3}`, read.Body.String())
+	require.JSONEq(t, `{"id":"person1","title":"Ada","spaceID":"unittest","spaceTitle":"Test household","firstName":"Ada","lastName":"","nickname":"","revision":3,"fallbackTitle":"Contact"}`, read.Body.String())
 
 	body := map[string]any{
 		"spaceID": spaceID, "contactID": contactID, "expectedRevision": 2,
@@ -216,6 +217,10 @@ func TestHttpContactProfileContract(t *testing.T) {
 	body["changes"] = map[string]string{"firstName": ""}
 	invalid := call("save_contact_profile", body)
 	require.Equal(t, http.StatusBadRequest, invalid.Code, invalid.Body.String())
+	body["changes"] = map[string]string{"fullName": strings.Repeat("😀", 26)}
+	overLength := call("save_contact_profile", body)
+	require.Equal(t, http.StatusBadRequest, overLength.Code, overLength.Body.String())
+	require.Contains(t, overLength.Body.String(), "fullName")
 	body["contactID"] = "missing"
 	missing := call("save_contact_profile", body)
 	require.Equal(t, http.StatusNotFound, missing.Code, missing.Body.String())

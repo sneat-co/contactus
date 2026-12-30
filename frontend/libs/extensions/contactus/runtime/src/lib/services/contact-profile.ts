@@ -9,6 +9,8 @@ export interface IContactProfileNames {
   readonly firstName: string;
   readonly lastName: string;
   readonly nickname: string;
+  readonly middleName?: string;
+  readonly fullName?: string;
 }
 
 export interface IContactProfile extends IContactProfileNames {
@@ -17,8 +19,7 @@ export interface IContactProfile extends IContactProfileNames {
   readonly spaceID: string;
   readonly spaceTitle: string;
   readonly revision: number;
-  readonly fullName?: string;
-  readonly hasOtherName?: boolean;
+  readonly hasRetainedName?: boolean;
   readonly fallbackTitle?: string;
 }
 

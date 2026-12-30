@@ -20,7 +20,7 @@
         </ion-item>
       }
     </ion-list>
-    @if ($fullName(); as fullName) {
+    @if ($preservedFullName(); as fullName) {
       <p>The saved full name supplies the display name: {{ fullName }}.</p>
     }
     @if ($hasLegacyPadding()) {
@@ -47,9 +47,7 @@
 } @else if ($canEdit()) {
   <form (submit)="review($event)" aria-labelledby="contact-profile-edit-title">
     <h2 #editTitle id="contact-profile-edit-title" tabindex="-1">Edit contact</h2>
-    @if ($fullName(); as fullName) {
-      <p>The saved full name supplies the display name: {{ fullName }}.</p>
-    }
+    <p>Full name sets the display name. Clear it to use the other names.</p>
     <ion-list>
       @for (field of nameFields; track field.key) {
         <ion-item>
@@ -65,9 +63,12 @@
     @if ($missingName() && $changes().length) {
       <p><ion-note color="danger" role="alert">Keep at least one name.</ion-note></p>
     }
+    @if ($nameTooLong(); as field) {
+      <p><ion-note color="danger" role="alert">{{ field }} must be {{ maxNameLength }} characters or fewer.</ion-note></p>
+    }
     <div class="actions">
       <ion-button fill="clear" type="button" (click)="cancelled.emit()">Cancel</ion-button>
-      <ion-button type="submit" [disabled]="!$changes().length || $missingName()">Review changes</ion-button>
+      <ion-button type="submit" [disabled]="!$changes().length || $missingName() || !!$nameTooLong()">Review changes</ion-button>
     </div>
   </form>
 } @else {

@@ -2,21 +2,24 @@
 export function profileDisplayName({
   firstName = '',
   lastName = '',
+  middleName = '',
   nickname = '',
   fullName = '',
 }: {
   readonly firstName?: string;
   readonly lastName?: string;
+  readonly middleName?: string;
   readonly nickname?: string;
   readonly fullName?: string;
 }): string {
   if (fullName) {
     return fullName;
   }
-  if (!nickname || (!firstName && !lastName)) {
-    return [firstName, lastName].filter(Boolean).join(' ') || nickname;
+  const trailingNames = [middleName, lastName].filter(Boolean).join(' ');
+  if (!nickname || (!firstName && !trailingNames)) {
+    return [firstName, trailingNames].filter(Boolean).join(' ') || nickname;
   }
-  return lastName && !firstName
-    ? `${lastName} (${nickname})`
-    : [firstName, `(${nickname})`, lastName].filter(Boolean).join(' ');
+  return trailingNames && !firstName
+    ? `${trailingNames} (${nickname})`
+    : [firstName, `(${nickname})`, trailingNames].filter(Boolean).join(' ');
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
@@ -133,6 +134,102 @@ func TestContactProfilePreservesAStoredFullName(t *testing.T) {
 	directory := dal4contactus.NewContactusSpaceEntry(testSpaceID)
 	require.NoError(t, db.Get(ctx, directory.Record))
 	require.Equal(t, "Ada Lovelace", directory.Data.Contacts[contact.ID].Names.FullName)
+}
+
+func TestWebProfileReviewsFullAndMiddleNameWithoutChangingChatFields(t *testing.T) {
+	base, db := newRoleGateFixture(t)
+	ctx := facade.NewContextWithUserID(base, roleGateMemberUserID)
+	request := profileRequest(roleGateOtherContactID)
+	contact := readRoleGateContact(t, db, request.ContactID)
+	contact.Data.Names = &person.NameFields{
+		FirstName: "Ada", MiddleName: "Byron", LastName: "Lovelace", FullName: "Ada Byron Lovelace",
+		UserName: "private_handle",
+	}
+	putProfileRecord(t, db, contact.Record)
+
+	seen, err := GetWebContactProfile(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, "Ada Byron Lovelace", seen.Title)
+	require.Equal(t, "Byron", seen.MiddleName)
+	require.True(t, seen.HasRetainedName)
+
+	edit := dto4contactus.WebContactProfileEdit{
+		ContactProfileRequest: request,
+		ExpectedRevision:      &seen.Revision,
+		Changes: dto4contactus.WebContactNameChanges{
+			MiddleName: profilePtr("Augusta"),
+		},
+	}
+	saved, err := SaveWebContactProfile(ctx, edit)
+	require.NoError(t, err)
+	require.Equal(t, seen.Title, saved.Title)
+	require.Equal(t, "Augusta", saved.MiddleName)
+	edit.ExpectedRevision = &saved.Revision
+	edit.Changes = dto4contactus.WebContactNameChanges{FullName: profilePtr("Countess of Lovelace")}
+	saved, err = SaveWebContactProfile(ctx, edit)
+	require.NoError(t, err)
+	require.Equal(t, "Countess of Lovelace", saved.Title)
+	edit.ExpectedRevision = &saved.Revision
+	edit.Changes = dto4contactus.WebContactNameChanges{FullName: profilePtr("")}
+	saved, err = SaveWebContactProfile(ctx, edit)
+	require.NoError(t, err)
+	require.Equal(t, "Ada Augusta Lovelace", saved.Title)
+	require.Empty(t, saved.FullName)
+	chat, err := GetContactProfile(ctx, request)
+	require.NoError(t, err)
+	require.Equal(t, "Ada Lovelace", chat.Title)
+
+	edit.ExpectedRevision = &saved.Revision
+	edit.Changes = dto4contactus.WebContactNameChanges{
+		ContactNameChanges: dto4contactus.ContactNameChanges{FirstName: profilePtr(""), LastName: profilePtr("")},
+	}
+	saved, err = SaveWebContactProfile(ctx, edit)
+	require.NoError(t, err)
+	require.Equal(t, "Augusta", saved.Title)
+	actual := readRoleGateContact(t, db, request.ContactID)
+	require.Equal(t, &person.NameFields{MiddleName: "Augusta", UserName: "private_handle"}, actual.Data.Names)
+
+	edit.ExpectedRevision = &saved.Revision
+	edit.Changes = dto4contactus.WebContactNameChanges{MiddleName: profilePtr("")}
+	saved, err = SaveWebContactProfile(ctx, edit)
+	require.NoError(t, err)
+	require.Equal(t, "Contact", saved.Title)
+	require.Empty(t, saved.MiddleName)
+}
+
+func TestWebProfileNameLengthCountsUTF16Units(t *testing.T) {
+	base, db := newRoleGateFixture(t)
+	ctx := facade.NewContextWithUserID(base, roleGateMemberUserID)
+	request := profileRequest(roleGateOtherContactID)
+	contact := readRoleGateContact(t, db, request.ContactID)
+	contact.Data.Names.LastName = strings.Repeat("x", 51)
+	putProfileRecord(t, db, contact.Record)
+	seen, err := GetWebContactProfile(ctx, request)
+	require.NoError(t, err)
+	edit := dto4contactus.WebContactProfileEdit{
+		ContactProfileRequest: request, ExpectedRevision: &seen.Revision,
+	}
+	for _, field := range []struct {
+		key   string
+		value **string
+	}{
+		{"firstName", &edit.Changes.FirstName},
+		{"middleName", &edit.Changes.MiddleName},
+		{"lastName", &edit.Changes.LastName},
+		{"nickname", &edit.Changes.Nickname},
+		{"fullName", &edit.Changes.FullName},
+	} {
+		*field.value = profilePtr(strings.Repeat("😀", 26))
+		_, err := SaveWebContactProfile(ctx, edit)
+		require.ErrorContains(t, err, field.key)
+		*field.value = nil
+	}
+
+	edit.Changes.MiddleName = profilePtr(strings.Repeat("😀", 25))
+	saved, err := SaveWebContactProfile(ctx, edit)
+	require.NoError(t, err)
+	require.Equal(t, seen.LastName, saved.LastName)
+	require.Equal(t, *edit.Changes.MiddleName, saved.MiddleName)
 }
 
 func TestContactSearchReadsOnlyTheCurrentDirectory(t *testing.T) {

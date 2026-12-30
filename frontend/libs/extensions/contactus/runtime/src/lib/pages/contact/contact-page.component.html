@@ -6,8 +6,8 @@
     <ion-title>
       <span class="contact-space-title">{{ $contactSpaceTitle() }}</span>
       <span #contactTitle tabindex="-1">
-        @if ($contact(); as contact) {
-          {{ $pendingSave()?.title || $livePersonTitle() || (contact | personTitle) }}
+        @if ($matchingContact(); as contact) {
+          {{ $displayName() || (contact | personTitle) }}
         } @else {
           Contact
         }
@@ -17,7 +17,7 @@
       @if ($canEditContact()) {
         <ion-button #editButton [hidden]="!!$activeEditor()" (click)="editContact()">Edit</ion-button>
       }
-      @if (!$activeEditor()) {
+      @if (!$activeEditor() && $matchingContact()?.dbo) {
         <ion-button
           title="Delete contact"
           color="medium"
@@ -39,11 +39,12 @@
       (cancelled)="closeEditor()"
       (saved)="contactProfileSaved($event)"
     />
-  } @else {
+  } @else if ($matchingContact(); as contact) {
     <sneat-contact-details
-      [$contact]="$contact()"
+      [$contact]="contact"
       [$space]="$space()"
-      [showNameEditor]="!$canEditContact()"
+      [displayName]="$displayName()"
+      [showNameEditor]="!$isPerson()"
     />
     @if (budgetSection && $loadedContactRef(); as ref) {
       <ng-container *ngComponentOutlet="budgetSection; inputs: { contactRef: ref }" />

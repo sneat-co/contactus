@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record"
@@ -65,10 +66,20 @@ func SearchContacts(ctx facade.ContextWithUser, request dto4contactus.ContactSea
 }
 
 func GetContactProfile(ctx facade.ContextWithUser, request dto4contactus.ContactProfileRequest) (dto4contactus.ContactProfile, error) {
+	profile, err := getContactProfile(ctx, request)
+	return profile.ContactProfile, err
+}
+
+func GetWebContactProfile(ctx facade.ContextWithUser, request dto4contactus.ContactProfileRequest) (dto4contactus.WebContactProfile, error) {
+	profile, err := getContactProfile(ctx, request)
+	return profile.web(), err
+}
+
+func getContactProfile(ctx facade.ContextWithUser, request dto4contactus.ContactProfileRequest) (contactProfileSnapshot, error) {
 	if err := request.Validate(); err != nil {
-		return dto4contactus.ContactProfile{}, err
+		return contactProfileSnapshot{}, err
 	}
-	var result dto4contactus.ContactProfile
+	var result contactProfileSnapshot
 	err := readContactProfiles(ctx, request.SpaceID, func(ctx context.Context, tx dal.ReadSession, space dbo4spaceus.SpaceEntry) error {
 		directory := dal4contactus.NewContactusSpaceEntry(space.ID)
 		if err := tx.Get(ctx, directory.Record); err != nil {
@@ -89,16 +100,34 @@ func GetContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contact
 		return nil
 	})
 	if err != nil {
-		return dto4contactus.ContactProfile{}, profileLookupError(err)
+		return contactProfileSnapshot{}, profileLookupError(err)
 	}
 	return result, nil
 }
 
 func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.ContactProfileEdit) (dto4contactus.ContactProfile, error) {
+	profile, err := saveContactProfile(ctx, dto4contactus.WebContactProfileEdit{
+		ContactProfileRequest: request.ContactProfileRequest,
+		ExpectedRevision:      request.ExpectedRevision,
+		Changes:               dto4contactus.WebContactNameChanges{ContactNameChanges: request.Changes},
+	}, nil)
+	return profile.ContactProfile, err
+}
+
+func SaveWebContactProfile(ctx facade.ContextWithUser, request dto4contactus.WebContactProfileEdit) (dto4contactus.WebContactProfile, error) {
+	profile, err := saveContactProfile(ctx, request, validateWebContactNames)
+	return profile.web(), err
+}
+
+func saveContactProfile(
+	ctx facade.ContextWithUser,
+	request dto4contactus.WebContactProfileEdit,
+	validateNames func(dto4contactus.WebContactNameChanges) error,
+) (contactProfileSnapshot, error) {
 	if err := request.Validate(); err != nil {
-		return dto4contactus.ContactProfile{}, err
+		return contactProfileSnapshot{}, err
 	}
-	var result dto4contactus.ContactProfile
+	var result contactProfileSnapshot
 	err := dal4contactus.RunContactWorker(ctx, request.ContactRequest, func(ctx facade.ContextWithUser, tx dal.ReadwriteTransaction, params *dal4contactus.ContactWorkerParams) error {
 		if err := requireActiveProfileSpace(params.Space, ctx.User().GetUserID()); err != nil {
 			return err
@@ -113,6 +142,11 @@ func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contac
 		}
 		if contact.Data.Version != *request.ExpectedRevision {
 			return fmt.Errorf("%w: the contact changed. Reload it and review your changes again", facade.ErrConflict)
+		}
+		if validateNames != nil {
+			if err := validateNames(request.Changes); err != nil {
+				return err
+			}
 		}
 		names := person.NameFields{}
 		if contact.Data.Names != nil {
@@ -141,7 +175,7 @@ func SaveContactProfile(ctx facade.ContextWithUser, request dto4contactus.Contac
 		return nil
 	})
 	if err != nil {
-		return dto4contactus.ContactProfile{}, profileLookupError(err)
+		return contactProfileSnapshot{}, profileLookupError(err)
 	}
 	return result, nil
 }
@@ -224,7 +258,38 @@ func profileFallbackTitle(brief *briefs4contactus.ContactBrief) string {
 	return "Contact"
 }
 
-func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactEntry) dto4contactus.ContactProfile {
+type contactProfileSnapshot struct {
+	dto4contactus.ContactProfile
+	names         person.NameFields
+	fallbackTitle string
+}
+
+func (p contactProfileSnapshot) web() dto4contactus.WebContactProfile {
+	names := p.names
+	names.UserName = ""
+	names.ScreenName = ""
+	// The web displays the middle name as part of the composed name when
+	// the user leaves Full name empty. Search and chat keep their title format.
+	if names.MiddleName != "" {
+		if names.LastName != "" {
+			names.LastName = names.MiddleName + " " + names.LastName
+		} else {
+			names.LastName = names.MiddleName
+		}
+	}
+	title := names.GetFullName()
+	if title == "" {
+		title = p.fallbackTitle
+	}
+	return dto4contactus.WebContactProfile{
+		ID: p.ID, Title: title, SpaceID: p.SpaceID, SpaceTitle: p.SpaceTitle, Revision: p.Revision,
+		FirstName: p.FirstName, MiddleName: p.names.MiddleName, LastName: p.LastName,
+		Nickname: p.Nickname, FullName: p.FullName, FallbackTitle: p.fallbackTitle,
+		HasRetainedName: strings.TrimSpace(p.names.UserName) != "" || strings.TrimSpace(p.names.ScreenName) != "",
+	}
+}
+
+func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactEntry) contactProfileSnapshot {
 	result := dto4contactus.ContactProfile{
 		ContactSummary: contactSummary(contact.ID, &contact.Data.ContactBrief),
 		SpaceID:        space.ID,
@@ -241,15 +306,51 @@ func contactProfile(space dbo4spaceus.SpaceEntry, contact dal4contactus.ContactE
 			result.FallbackTitle = profileFallbackTitle(&contact.Data.ContactBrief)
 		}
 	}
-	return result
+	snapshot := contactProfileSnapshot{ContactProfile: result, fallbackTitle: profileFallbackTitle(&contact.Data.ContactBrief)}
+	if contact.Data.Names != nil {
+		snapshot.names = *contact.Data.Names
+	}
+	return snapshot
 }
 
-func applyProfileNameChanges(names *person.NameFields, changes dto4contactus.ContactNameChanges) {
+func validateWebContactNames(changes dto4contactus.WebContactNameChanges) error {
+	const maxNameLength = 50 // Match the Angular names form's UTF-16 length limit.
+	for _, field := range []struct {
+		key   string
+		value *string
+	}{
+		{"firstName", changes.FirstName},
+		{"middleName", changes.MiddleName},
+		{"lastName", changes.LastName},
+		{"nickname", changes.Nickname},
+		{"fullName", changes.FullName},
+	} {
+		if field.value == nil {
+			continue
+		}
+		length := 0
+		for _, char := range strings.TrimSpace(*field.value) {
+			length += utf16.RuneLen(char)
+			if length > maxNameLength {
+				return validation.NewErrBadRequestFieldValue(field.key, "use 50 or fewer characters")
+			}
+		}
+	}
+	return nil
+}
+
+func applyProfileNameChanges(names *person.NameFields, changes dto4contactus.WebContactNameChanges) {
 	if changes.FirstName != nil {
 		names.FirstName = *changes.FirstName
 	}
 	if changes.LastName != nil {
 		names.LastName = *changes.LastName
+	}
+	if changes.MiddleName != nil {
+		names.MiddleName = *changes.MiddleName
+	}
+	if changes.FullName != nil {
+		names.FullName = *changes.FullName
 	}
 	if changes.Nickname != nil {
 		names.NickName = strings.TrimSpace(*changes.Nickname)

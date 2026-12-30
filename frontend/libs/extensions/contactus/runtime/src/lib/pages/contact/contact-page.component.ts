@@ -29,11 +29,14 @@ import {
 import { SneatNavService } from '@sneat/core';
 import {
   IAddress,
+  IContactBrief,
+  IContactDbo,
   IContactRequest,
   IUpdateContactRequest,
 } from '@sneat/extension-contactus-contract';
 import { ContactService, ContactusServicesModule } from '../../services';
 import { SpaceServiceModule } from '@sneat/space-services';
+import { ISpaceItemNavContext } from '@sneat/space-models';
 import { ClassName } from '@sneat/ui';
 import { ContactBasePage } from '../contact-base-page';
 import {
@@ -106,25 +109,44 @@ export class ContactPageComponent extends ContactBasePage {
   protected readonly $contactSpaceTitle = computed(
     () => this.$space().dbo?.title || this.$space().brief?.title || 'Contacts',
   );
-  protected readonly $canEditContact = computed(
-    () => (this.$contact()?.dbo?.type ?? this.$contact()?.brief?.type) === 'person',
-  );
-  protected readonly $livePersonTitle = computed(() => {
-    const current = this.$contact();
+  protected readonly $matchingContact = computed(() => {
+    const ref = this.$contactRef();
+    const contact = this.$contact();
+    return ref && contact?.id === ref.contactID && contact.space.id === ref.spaceID &&
+      (contact.dbo || contact.brief) ? contact : undefined;
+  });
+  protected readonly $isPerson = computed(() => {
+    const contact = this.$matchingContact();
+    return (contact?.dbo?.type ?? contact?.brief?.type) === 'person';
+  });
+  protected readonly $canEditContact = computed(() => {
+    const contact = this.$matchingContact();
+    const dbo = contact?.dbo;
+    if (!this.$isPerson() || !dbo || !('status' in dbo) || dbo.status !== 'active') {
+      return false;
+    }
+    const roles = dbo.roles ?? [];
+    const briefRoles = contact.brief?.roles;
+    if (roles.includes('excluded') || roles.includes('ex-member')) {
+      return false;
+    }
+    return !briefRoles || (roles.length === briefRoles.length &&
+      roles.every((role) => briefRoles.includes(role)) &&
+      briefRoles.every((role) => roles.includes(role)));
+  });
+  private readonly $livePersonTitle = computed(() => {
+    const current = this.$matchingContact();
     const person = current?.dbo ?? current?.brief;
     if (person?.type !== 'person') {
       return undefined;
     }
     return profileDisplayName({ ...person.names, nickname: person.names?.nickName }) ||
-      person.title || person.shortTitle;
+      person.title || person.shortTitle || 'Contact';
   });
 
-  protected readonly $loadedContactRef = computed(() => {
-    const ref = this.$contactRef();
-    const contact = this.$contact();
-    return ref && contact?.dbo && contact.id === ref.contactID &&
-      contact.space.id === ref.spaceID ? ref : undefined;
-  });
+  protected readonly $loadedContactRef = computed(() =>
+    this.$matchingContact()?.dbo ? this.$contactRef() : undefined,
+  );
   private readonly $liveRevision = computed(() => {
     const dbo = this.$loadedContactRef() && this.$contact()?.dbo;
     if (!dbo) {
@@ -148,6 +170,8 @@ export class ContactPageComponent extends ContactBasePage {
     },
   });
 
+  protected readonly $displayName = computed(() => this.$pendingSave()?.title || this.$livePersonTitle());
+
   protected segment: 'contact' | 'members' | 'assets' = 'contact';
 
   constructor() {
@@ -155,9 +179,26 @@ export class ContactPageComponent extends ContactBasePage {
     this.defaultBackPage = 'contacts';
   }
 
+  protected override setItemContext(item?: ISpaceItemNavContext<IContactBrief, IContactDbo>): void {
+    const previous = this.$item();
+    if (item && previous &&
+        (item.id !== previous.id || item.space.id !== previous.space.id)) {
+      // The base page carries previous data into a route placeholder. Those
+      // brief and document objects are still scoped to the previous contact.
+      item = {
+        ...item,
+        brief: item.brief === previous.brief ? undefined : item.brief,
+        dbo: item.dbo === previous.dbo ? undefined : item.dbo,
+      };
+    }
+    super.setItemContext(item);
+  }
+
   protected editContact(): void {
+    if (!this.$canEditContact()) {
+      return;
+    }
     this.$activeEditor.set(this.$contactRef());
-    this.$pendingSave.set(undefined);
     this.$saveConfirmed.set(false);
   }
 
@@ -234,7 +275,7 @@ export class ContactPageComponent extends ContactBasePage {
   }
 
   protected deleteContact(): void {
-    const contact = this.$contact();
+    const contact = this.$matchingContact();
     if (!contact) {
       return;
     }

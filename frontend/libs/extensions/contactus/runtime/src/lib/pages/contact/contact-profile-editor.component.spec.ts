@@ -86,8 +86,8 @@ describe(ContactProfileEditorComponent.name, () => {
     expect(getContactProfile.mock.calls).toEqual([
       [{ spaceID: 'house_one', contactID: 'alice' }],
     ]);
-    setName(1, '  Baker  ');
-    setName(2, '');
+    setName(2, '  Baker  ');
+    setName(3, '');
     review();
     expect(element.textContent).toContain('Before: Adams');
     expect(element.textContent).toContain('After: Baker');
@@ -119,7 +119,7 @@ describe(ContactProfileEditorComponent.name, () => {
     await fixture.whenStable();
     const input = element.querySelector<HTMLElement & { label: string }>('ion-input');
     expect(input?.label).toBe('First name');
-    expect(element.textContent).toContain('The saved full name supplies the display name: Ada Lovelace.');
+    expect(element.textContent).toContain('Full name sets the display name. Clear it to use the other names.');
     setName(0, 'Ada');
     review();
     expect(element.textContent).toContain('After: Ada');
@@ -131,19 +131,73 @@ describe(ContactProfileEditorComponent.name, () => {
     );
   });
 
+  it('reviews a custom full name and then clearing a generated override', () => {
+    const { click, fixture, getContactProfile, review, element, saveContactProfile, setName } = setup();
+    getContactProfile.mockReturnValueOnce(of({
+      ...profile, middleName: 'June', fullName: 'Alice June Adams', title: 'Alice June Adams',
+    }));
+    fixture.detectChanges();
+    setName(4, 'A. J. Adams');
+    review();
+    expect(element.textContent).toContain('Before: Alice June Adams');
+    expect(element.textContent).toContain('After: A. J. Adams');
+    click('Back to edit');
+    setName(1, 'Jane');
+    setName(4, '');
+    review();
+    expect(element.textContent).toContain('After: Alice (Al) Jane Adams');
+    click('Save changes');
+    expect(saveContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { middleName: 'Jane', fullName: '' } }),
+    );
+  });
+
+  it('uses the 50-unit names limit for changed fields and leaves legacy values editable', () => {
+    const { click, fixture, getContactProfile, review, element, saveContactProfile, setName } = setup();
+    getContactProfile.mockReturnValueOnce(of({ ...profile, lastName: 'x'.repeat(51) }));
+    fixture.detectChanges();
+    setName(4, '😀'.repeat(26));
+    review();
+    expect(element.textContent).toContain('Full name must be 50 characters or fewer.');
+    expect(saveContactProfile).not.toHaveBeenCalled();
+    setName(4, '😀'.repeat(25));
+    review();
+    click('Save changes');
+    expect(saveContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { fullName: '😀'.repeat(25) } }),
+    );
+  });
+
+  it('explains trimming a padded nickname only when the nickname was edited', () => {
+    const { click, fixture, getContactProfile, review, element, saveContactProfile, setName } = setup();
+    getContactProfile.mockReturnValueOnce(of({ ...profile, nickname: 'Al ', title: 'Alice (Al ) Adams' }));
+    fixture.detectChanges();
+    setName(0, 'Alicia');
+    review();
+    expect(element.textContent).not.toContain('Saving removes extra spaces');
+    click('Back to edit');
+    setName(3, 'Al');
+    review();
+    expect(element.textContent).toContain('Saving removes extra spaces');
+    click('Save changes');
+    expect(saveContactProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ changes: { firstName: 'Alicia', nickname: 'Al' } }),
+    );
+  });
+
   it('allows clearing editable fields only when another name will remain', () => {
     const { element, fixture, getContactProfile, review, saveContactProfile, setName } = setup();
     fixture.detectChanges();
     setName(0, '');
-    setName(1, '');
     setName(2, '');
+    setName(3, '');
     review();
     expect(element.textContent).toContain('Keep at least one name.');
     expect(element.querySelector('form')).not.toBeNull();
     expect(saveContactProfile).not.toHaveBeenCalled();
 
     // Open a separate profile with a retained name (such as a middle name).
-    getContactProfile.mockReturnValueOnce(of({ ...profile, hasOtherName: true, fallbackTitle: 'Contact' }));
+    getContactProfile.mockReturnValueOnce(of({ ...profile, hasRetainedName: true, fallbackTitle: 'Contact' }));
     fixture.destroy();
     const retained = TestBed.createComponent(ContactProfileEditorComponent);
     retained.componentRef.setInput('contactRef', { spaceID: profile.spaceID, contactID: profile.id });
@@ -163,7 +217,7 @@ describe(ContactProfileEditorComponent.name, () => {
     fixture.detectChanges();
     review();
     expect(element.querySelector('form')).not.toBeNull();
-    setName(1, 'Tester');
+    setName(2, 'Tester');
     review();
     expect(element.textContent).not.toContain('First name');
     expect(element.textContent).toContain('Saving removes extra spaces');

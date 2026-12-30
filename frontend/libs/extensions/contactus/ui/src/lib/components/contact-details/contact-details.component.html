@@ -37,7 +37,8 @@
                 }
               </span>
               {{
-                (contact | contactTitle) ||
+                displayName() ||
+                  (contact | contactTitle) ||
                   contact?.brief?.shortTitle ||
                   (contact?.brief?.userID === currentUserId
                     ? 'Me'
