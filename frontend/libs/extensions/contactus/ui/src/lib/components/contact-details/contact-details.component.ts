@@ -47,7 +47,7 @@ import {
 import { WithSpaceInput } from '@sneat/space-services';
 import { ClassName } from '@sneat/ui';
 import { ContactNamesModalComponent } from '../../modals/contact-names-modal/contact-names-modal.component';
-import { ContactTitlePipe } from '../../pipes';
+import { getContactTitle } from '../../pipes';
 import { UserSpaceBriefProvider } from '../../providers/user-space-brief.provider';
 import { ContactCommChannelsComponent } from '../contact-comm-channels';
 import { ContactDobComponent } from '../contact-dob';
@@ -68,7 +68,6 @@ import { catchError, of, switchMap } from 'rxjs';
     ContactRolesInputComponent,
     ContactLocationsComponent,
     GenderFormComponent,
-    ContactTitlePipe,
     IonGrid,
     IonRow,
     IonCol,
@@ -101,6 +100,15 @@ import { catchError, of, switchMap } from 'rxjs';
 export class ContactDetailsComponent extends WithSpaceInput {
   private readonly userService = inject(SneatUserService);
   public readonly $contact = input.required<IContactContext>();
+  readonly showNameEditor = input(true);
+  readonly displayName = input<string>();
+  protected readonly $contactName = computed(() => {
+    const contact = this.$contact();
+    const name = this.displayName() ??
+      (contact && (getContactTitle(contact) || contact.brief?.shortTitle));
+    const userID = contact?.dbo?.userID ?? contact?.brief?.userID;
+    return name || (userID && userID === this.currentUserId ? 'Me' : '(no title)');
+  });
   protected readonly $contactID = computed(() => this.$contact()?.id);
   private readonly $linkedUserID = computed(
     () => this.$contact()?.brief?.userID,
