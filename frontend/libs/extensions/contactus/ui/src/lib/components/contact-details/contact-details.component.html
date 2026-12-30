@@ -52,15 +52,17 @@
               </ion-badge>
             }
           </ion-label>
-          <ion-buttons slot="end">
-            <ion-button
-              color="medium"
-              title="Edit names"
-              (click)="openEditNamesDialog()"
-            >
-              <ion-icon name="create" />
-            </ion-button>
-          </ion-buttons>
+          @if (showNameEditor()) {
+            <ion-buttons slot="end">
+              <ion-button
+                color="medium"
+                title="Edit names"
+                (click)="openEditNamesDialog()"
+              >
+                <ion-icon name="create" />
+              </ion-button>
+            </ion-buttons>
+          }
         </ion-item>
         @if ($contactAvatarTarget(); as avatarTarget) {
           <div class="ion-padding-horizontal ion-padding-bottom">

@@ -9,11 +9,20 @@ import (
 	"testing"
 
 	"github.com/dal-go/dalgo/dal"
+	"github.com/dal-go/record"
+	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/briefs4contactus"
+	"github.com/sneat-co/sneat-ext-contracts/contactus/contactusmodels/const4contactus"
 	"github.com/sneat-co/sneat-go-core/apicore"
 	"github.com/sneat-co/sneat-go-core/apicore/httpmock"
+	"github.com/sneat-co/sneat-go-core/coretypes"
 	"github.com/sneat-co/sneat-go-core/facade"
+	"github.com/sneat-co/sneat-go-core/models/dbmodels"
 	"github.com/sneat-co/sneat-go-core/sneatauth"
 	"github.com/sneat-co/sneat-go-core/sneatcoretesting"
+	"github.com/stretchr/testify/require"
+	"github.com/strongo/strongoapp/person"
 )
 
 func TestRegisterHttpRoutes(t *testing.T) {
@@ -27,6 +36,8 @@ func TestRegisterHttpRoutes(t *testing.T) {
 		"DELETE /v0/contactus/delete_contact",
 		"POST /v0/contactus/set_contacts_status",
 		"POST /v0/contactus/update_contact",
+		"POST /v0/contactus/get_contact_profile",
+		"POST /v0/contactus/save_contact_profile",
 		"POST /v0/contactus/archive_contact",
 		"POST /v0/contactus/create_member",
 		"POST /v0/contactus/remove_space_member",
@@ -90,6 +101,20 @@ func TestHttpHandlers(t *testing.T) {
 			body:    map[string]any{"spaceID": "unittest", "contactID": "c1", "gender": "male"},
 		},
 		{
+			name:    "httpGetContactProfile",
+			method:  http.MethodPost,
+			path:    "/v0/contactus/get_contact_profile",
+			handler: httpGetContactProfile,
+			body:    map[string]any{"spaceID": "unittest", "contactID": "c1"},
+		},
+		{
+			name:    "httpSaveContactProfile",
+			method:  http.MethodPost,
+			path:    "/v0/contactus/save_contact_profile",
+			handler: httpSaveContactProfile,
+			body:    map[string]any{"spaceID": "unittest", "contactID": "c1", "expectedRevision": 0, "changes": map[string]string{"firstName": "New"}},
+		},
+		{
 			name:    "httpPostArchiveContact",
 			method:  http.MethodPost,
 			path:    "/v0/contactus/archive_contact",
@@ -127,6 +152,80 @@ func TestHttpHandlers(t *testing.T) {
 			tc.handler(w, req)
 		})
 	}
+}
+
+func TestHttpContactProfileContract(t *testing.T) {
+	const spaceID = "unittest"
+	const contactID = "person1"
+	const userID = "user1"
+
+	memDB := sneatcoretesting.NewMemoryDB()
+	space := dbo4spaceus.NewSpaceEntry(spaceID)
+	space.Data.Type = coretypes.SpaceTypeGroup
+	space.Data.Title = "Test household"
+	space.Data.Status = dbmodels.StatusActive
+	space.Data.UserIDs = []string{userID}
+	brief := &briefs4contactus.ContactBrief{
+		Type:  briefs4contactus.ContactTypePerson,
+		Names: &person.NameFields{FirstName: "Ada"},
+	}
+	brief.Roles = []string{const4contactus.SpaceMemberRoleChild}
+	module := dal4contactus.NewContactusSpaceEntry(spaceID)
+	module.Data.AddContact(contactID, brief)
+	module.Data.UserIDs = []string{userID}
+	contact := dal4contactus.NewContactEntry(spaceID, contactID)
+	contact.Data.ContactBrief = *brief
+	contact.Data.Status = dbmodels.StatusActive
+	contact.Data.Version = 3
+
+	require.NoError(t, memDB.RunReadwriteTransaction(t.Context(), func(ctx context.Context, tx dal.ReadwriteTransaction) error {
+		return dal.WithoutValidation(tx).InsertMulti(ctx, []record.Record{space.Record, module.Record, contact.Record})
+	}))
+	caller := userID
+	previousAuth := apicore.GetAuthTokenFromHttpRequest
+	t.Cleanup(func() { apicore.GetAuthTokenFromHttpRequest = previousAuth })
+	apicore.GetAuthTokenFromHttpRequest = func(*http.Request, bool) (*sneatauth.Token, error) {
+		return &sneatauth.Token{UID: caller}, nil
+	}
+
+	mux := http.NewServeMux()
+	RegisterHttpRoutes(func(method, path string, handler http.HandlerFunc) {
+		mux.HandleFunc(method+" "+path, handler)
+	})
+	call := func(path string, body map[string]any) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httpmock.NewPostJSONRequest(http.MethodPost, "/v0/contactus/"+path, body)
+		r.Host = "localhost"
+		mux.ServeHTTP(w, r.WithContext(facade.WithSneatDB(r.Context(), memDB)))
+		return w
+	}
+
+	read := call("get_contact_profile", map[string]any{"spaceID": spaceID, "contactID": contactID})
+	require.Equal(t, http.StatusOK, read.Code, read.Body.String())
+	require.JSONEq(t, `{"id":"person1","title":"Ada","spaceID":"unittest","spaceTitle":"Test household","firstName":"Ada","lastName":"","nickname":"","revision":3}`, read.Body.String())
+
+	body := map[string]any{
+		"spaceID": spaceID, "contactID": contactID, "expectedRevision": 2,
+		"changes": map[string]string{"firstName": "New"},
+	}
+	stale := call("save_contact_profile", body)
+	require.Equal(t, http.StatusConflict, stale.Code, stale.Body.String())
+	require.Contains(t, stale.Body.String(), "the contact changed")
+
+	body["expectedRevision"] = 3
+	body["changes"] = map[string]string{"firstName": ""}
+	invalid := call("save_contact_profile", body)
+	require.Equal(t, http.StatusBadRequest, invalid.Code, invalid.Body.String())
+	body["contactID"] = "missing"
+	missing := call("save_contact_profile", body)
+	require.Equal(t, http.StatusNotFound, missing.Code, missing.Body.String())
+
+	caller = "outsider"
+	body["contactID"] = contactID
+	forbidden := call("get_contact_profile", map[string]any{"spaceID": spaceID, "contactID": contactID})
+	require.Equal(t, http.StatusForbidden, forbidden.Code, forbidden.Body.String())
+	unauthorized := call("save_contact_profile", body)
+	require.Equal(t, http.StatusUnauthorized, unauthorized.Code, unauthorized.Body.String())
 }
 
 func TestHttpPostRemoveSpaceMember(t *testing.T) {

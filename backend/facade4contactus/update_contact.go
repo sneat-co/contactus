@@ -89,6 +89,15 @@ func updateContactTxWorker(
 		return err
 	}
 
+	return updateLoadedContact(ctx, tx, request, params)
+}
+
+func updateLoadedContact(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	request dto4contactus.UpdateContactRequest,
+	params *dal4contactus.ContactWorkerParams,
+) (err error) {
 	contact := params.Contact
 
 	if err = contact.Data.Validate(); err != nil {
@@ -112,7 +121,7 @@ func updateContactTxWorker(
 			contact.Data.Names = request.Names
 			params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("names", request.Names))
 		}
-		if contactBrief != nil && *contactBrief.Names != names {
+		if contactBrief != nil && (contactBrief.Names == nil || *contactBrief.Names != names) {
 			contactBrief.Names = &names
 			updateContactBriefField("names", contact.Data.Names)
 		}
