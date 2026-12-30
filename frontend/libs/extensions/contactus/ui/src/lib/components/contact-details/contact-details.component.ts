@@ -101,6 +101,8 @@ import { catchError, of, switchMap } from 'rxjs';
 export class ContactDetailsComponent extends WithSpaceInput {
   private readonly userService = inject(SneatUserService);
   public readonly $contact = input.required<IContactContext>();
+  readonly showNameEditor = input(true);
+  readonly displayName = input<string>();
   protected readonly $contactID = computed(() => this.$contact()?.id);
   private readonly $linkedUserID = computed(
     () => this.$contact()?.brief?.userID,
