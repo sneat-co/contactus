@@ -28,6 +28,12 @@ import { ModuleSpaceItemService } from '@sneat/space-services';
 import { ContactusSpaceService } from './contactus-space.service';
 import { map, Observable, tap, throwError } from 'rxjs';
 
+import {
+  IContactProfile,
+  IContactProfileRef,
+  ISaveContactProfileRequest,
+} from './contact-profile';
+
 @Injectable()
 export class ContactService extends ModuleSpaceItemService<
   IContactBrief,
@@ -59,6 +65,16 @@ export class ContactService extends ModuleSpaceItemService<
   public updateContact(request: IUpdateContactRequest): Observable<void> {
     validateUpdateContactRequest(request);
     return this.sneatApiService.post('contactus/update_contact', request);
+  }
+
+  public getContactProfile(ref: IContactProfileRef): Observable<IContactProfile> {
+    return this.sneatApiService.post('contactus/get_contact_profile', ref);
+  }
+
+  public saveContactProfile(
+    request: ISaveContactProfileRequest,
+  ): Observable<IContactProfile> {
+    return this.sneatApiService.post('contactus/save_contact_profile', request);
   }
 
   public addContactCommChannel(

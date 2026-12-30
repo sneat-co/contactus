@@ -115,6 +115,18 @@ describe('ContactDetailsComponent', () => {
     expect(c().$contactWithBriefAndOptionalDbo()).toBeTruthy();
   });
 
+  it('falls back to Me when the routed profile has only a platform handle', () => {
+    const service = TestBed.inject(SneatUserService) as { currentUserID?: string };
+    service.currentUserID = 'linked-user';
+    fixture.componentRef.setInput('displayName', '');
+    setContact({
+      id: 'my-contact',
+      space: { id: 's1' },
+      dbo: { type: 'person', userID: 'linked-user', names: { userName: 'private_handle' } },
+    });
+    expect(c().$contactName()).toBe('Me');
+  });
+
   it('uses a linked user avatar dynamically and keeps a space override first', async () => {
     setContact({
       id: 'c1',
