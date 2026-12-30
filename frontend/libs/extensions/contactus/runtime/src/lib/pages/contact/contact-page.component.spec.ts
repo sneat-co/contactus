@@ -189,6 +189,7 @@ class ContactDetailsStub {
   readonly $space = input<unknown>();
   readonly showNameEditor = input<boolean>();
   readonly displayName = input<string>();
+  tab = 'peers';
 }
 
 @Component({ selector: 'sneat-test-contact-budget', template: 'Budget for {{ contactRef().contactID }}' })
@@ -202,10 +203,12 @@ describe('ContactPageComponent editor integration', () => {
     spaceID: 'house_one', spaceTitle: 'Household', revision: 3,
   };
 
-  function setup(withBudget = false, routed = false) {
+  function setup(withBudget = false, routed = false, initiallyPopulated = false) {
     const getContactProfile = vi.fn(() => of(profile));
     const saveContactProfile = vi.fn();
-    const routeParams = new BehaviorSubject(convertToParamMap({}));
+    const routeParams = new BehaviorSubject(convertToParamMap(initiallyPopulated
+      ? { spaceType: 'group', spaceID: profile.spaceID, contactID: profile.id }
+      : {}));
     const contactDocuments = new Map<string, Subject<unknown>>();
     const contactBriefs = new Map<string, Subject<unknown[]>>();
     const watchContactById = vi.fn((space: { id: string }, id: string) => {
@@ -351,6 +354,105 @@ describe('ContactPageComponent editor integration', () => {
     fixture.detectChanges();
     expect(editor()).toBeUndefined();
     expect(getContactProfile).not.toHaveBeenCalled();
+  });
+
+  it('reports loading and a missing document on an initially populated route', () => {
+    const { budget, element, fixture, contactDocuments, contactBriefs, watchContactById } = setup(true, true, true);
+    expect(element.textContent).toContain('Loading contact…');
+    expect(watchContactById).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: profile.spaceID }), profile.id,
+    );
+
+    const document = contactDocuments.get('house_one/alice');
+    document?.next({ id: 'alice', space: { id: 'house_one' }, brief: null, dbo: null });
+    contactBriefs.get('house_one')?.next([
+      { id: 'alice', brief: { type: 'person', names: { firstName: 'Old directory name' } } },
+    ]);
+    fixture.detectChanges();
+    expect(element.querySelector('[role=alert]')?.textContent).toContain('This contact is no longer available.');
+    expect(element.textContent).not.toContain('Old directory name');
+    expect(budget()).toBeUndefined();
+    expect(document?.observed).toBe(true);
+  });
+
+  it('clears seeded details and closes an open editor when the live read is denied', () => {
+    const previousState = history.state;
+    const dbo = { type: 'person', status: 'active', names: { firstName: 'Seeded Name' }, v: 3 };
+    try {
+      history.replaceState({ contact: { id: 'alice', space: { id: 'house_one' }, dbo } }, '');
+      const { budget, editor, element, fixture, contactDocuments, openEditor } = setup(true, true, true);
+      expect(element.textContent).toContain('Seeded Name');
+      expect(budget()).toBeDefined();
+      openEditor();
+
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      try {
+        contactDocuments.get('house_one/alice')?.error({ code: 'permission-denied' });
+        fixture.detectChanges();
+        const feedback = element.querySelector('[role=alert]');
+        expect(feedback?.textContent).toContain('You do not have access to this contact.');
+        expect(focus.mock.instances).toContain(feedback);
+        expect(element.textContent).not.toContain('Seeded Name');
+        expect(element.querySelector('sneat-contact-details')).toBeNull();
+        expect(editor()).toBeUndefined();
+        expect(budget()).toBeUndefined();
+      } finally {
+        focus.mockRestore();
+      }
+    } finally {
+      history.replaceState(previousState, '');
+    }
+  });
+
+  it('offers an explicit retry after a transient watch failure', () => {
+    const { element, fixture, contactDocuments, watchContactById } = setup(false, true, true);
+    contactDocuments.get('house_one/alice')?.error({ code: 'unavailable' });
+    fixture.detectChanges();
+    expect(element.querySelector('[role=alert]')?.textContent).toContain('This contact could not be loaded.');
+    expect(watchContactById).toHaveBeenCalledTimes(1);
+
+    const retry = Array.from(element.querySelectorAll('ion-button')).find((button) => button.textContent?.trim() === 'Retry');
+    expect(retry).toBeDefined();
+    retry?.click();
+    retry?.click();
+    fixture.detectChanges();
+    expect(watchContactById).toHaveBeenCalledTimes(2);
+    expect(element.textContent).toContain('Loading contact…');
+    contactDocuments.get('house_one/alice')?.next({
+      id: 'alice', space: { id: 'house_one' },
+      dbo: { type: 'person', status: 'active', names: { firstName: 'Alice' }, v: 3 },
+    });
+    fixture.detectChanges();
+    expect(element.querySelector('[role=alert]')).toBeNull();
+    expect(element.textContent).toContain('Contact details');
+  });
+
+  it('keeps the selected details tab through Edit, Cancel and Save for the same key', () => {
+    const { editor, element, fixture, openEditor, setContact } = setup();
+    const details = () => fixture.debugElement.query(By.directive(ContactDetailsStub)).componentInstance as ContactDetailsStub;
+    const original = details();
+    original.tab = 'locations';
+
+    openEditor();
+    const view = element.querySelector<HTMLElement>('.contact-details-view');
+    expect(view?.hidden).toBe(true);
+    expect(view?.inert).toBe(true);
+    expect(details()).toBe(original);
+    editor()?.cancelled.emit();
+    fixture.detectChanges();
+    expect(view?.hidden).toBe(false);
+    expect(view?.inert).toBe(false);
+    expect(details().tab).toBe('locations');
+
+    openEditor();
+    editor()?.saved.emit({ ...profile, revision: 4 });
+    fixture.detectChanges();
+    expect(details()).toBe(original);
+    expect(details().tab).toBe('locations');
+
+    setContact('bob', 'Bob', 3);
+    expect(details()).not.toBe(original);
+    expect(details().tab).toBe('peers');
   });
 
   it('starts a new watch and drops all former Space data when a reused route keeps the same contact ID', () => {

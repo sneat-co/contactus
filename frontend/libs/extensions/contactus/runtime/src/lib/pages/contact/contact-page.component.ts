@@ -1,6 +1,6 @@
 import { NgComponentOutlet } from '@angular/common';
 import { ParamMap } from '@angular/router';
-import { catchError, distinctUntilChanged, EMPTY, filter, map, Observable, switchMap } from 'rxjs';
+import { catchError, defer, distinctUntilChanged, EMPTY, filter, map, Observable, startWith, Subject, switchMap } from 'rxjs';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -10,6 +10,7 @@ import {
   inject,
   Injector,
   linkedSignal,
+  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -49,6 +50,8 @@ import {
 import { ContactProfileEditorComponent } from './contact-profile-editor.component';
 import { profileDisplayName } from './profile-display-name';
 
+type ContactReadIssue = 'loading' | 'missing' | 'denied' | 'failed';
+
 @Component({
   selector: 'sneat-contact-page',
   templateUrl: './contact-page.component.html',
@@ -71,7 +74,8 @@ import { profileDisplayName } from './profile-display-name';
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
-    ion-button[hidden] {
+    ion-button[hidden],
+    .contact-details-view[hidden] {
       display: none;
     }
     .save-status {
@@ -97,6 +101,9 @@ export class ContactPageComponent extends ContactBasePage {
     'editButton', { read: ElementRef },
   );
   private readonly contactTitle = viewChild<ElementRef<HTMLSpanElement>>('contactTitle');
+  private readonly readFeedback = viewChild<ElementRef<HTMLParagraphElement>>('readFeedback');
+  private readonly retryContactRead = new Subject<void>();
+  protected readonly $contactReadIssue = signal<ContactReadIssue | undefined>(undefined);
 
   protected readonly budgetSection = inject(CONTACT_BUDGET_SECTION, {
     optional: true,
@@ -116,6 +123,11 @@ export class ContactPageComponent extends ContactBasePage {
     const contact = this.$contact();
     return ref && contact?.id === ref.contactID && contact.space.id === ref.spaceID &&
       (contact.dbo || contact.brief) ? contact : undefined;
+  });
+  protected readonly $detailViews = computed(() => {
+    const ref = this.$contactRef();
+    const contact = this.$matchingContact();
+    return ref && contact ? [{ ref, contact }] : [];
   });
   protected readonly $isPerson = computed(() => {
     const contact = this.$matchingContact();
@@ -206,25 +218,73 @@ export class ContactPageComponent extends ContactBasePage {
       switchMap(({ spaceID, contactID }) => {
         if (!spaceID || !contactID) {
           this.setItemContext(undefined);
+          this.$contactReadIssue.set('missing');
           return EMPTY;
         }
 
-        const routeSpace = this.$space();
-        const space = routeSpace.id === spaceID ? routeSpace : { id: spaceID };
-        const current = this.$item();
-        if (current.id !== contactID || current.space.id !== spaceID) {
-          this.setItemContext({ id: contactID, space });
-        }
-        return this.contactsService.watchContactById(space, contactID).pipe(
-          filter((contact) => contact.id === contactID && contact.space.id === spaceID),
-          catchError((error: unknown) => {
-            this.errorLogger.logError(error, 'failed to watch contact');
-            return EMPTY;
+        return this.retryContactRead.pipe(
+          startWith(undefined),
+          switchMap(() => {
+            const routeSpace = this.$space();
+            const space = routeSpace.id === spaceID ? routeSpace : { id: spaceID };
+            const current = this.$item();
+            if (current.id !== contactID || current.space.id !== spaceID) {
+              this.setItemContext({ id: contactID, space });
+            }
+            this.$contactReadIssue.set('loading');
+            return defer(() => this.contactsService.watchContactById(space, contactID)).pipe(
+              filter((contact) => contact.id === contactID && contact.space.id === spaceID),
+              catchError((error: unknown) => {
+                const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+                if (code === 'permission-denied') {
+                  this.clearContactRead('denied');
+                } else if (code === 'not-found') {
+                  this.clearContactRead('missing');
+                } else {
+                  this.errorLogger.logError(error, 'failed to watch contact');
+                  this.clearContactRead('failed');
+                }
+                return EMPTY;
+              }),
+            );
           }),
         );
       }),
       this.takeUntilDestroyed(),
-    ).subscribe((contact) => this.setItemContext(contact));
+    ).subscribe((contact) => {
+      if (contact.dbo) {
+        this.setItemContext(contact);
+        this.$contactReadIssue.set(undefined);
+      } else {
+        this.clearContactRead('missing');
+      }
+    });
+  }
+
+  private clearContactRead(issue: Exclude<ContactReadIssue, 'loading'>): void {
+    const wasEditing = !!this.$activeEditor();
+    this.setItemContext(undefined);
+    this.$activeEditor.set(undefined);
+    this.$pendingSave.set(undefined);
+    this.$saveConfirmed.set(false);
+    this.$contactReadIssue.set(issue);
+    if (wasEditing) {
+      this.focusReadFeedback();
+    }
+  }
+
+  protected retryRead(): void {
+    if (this.$contactReadIssue() !== 'failed') {
+      return;
+    }
+    this.retryContactRead.next();
+    this.focusReadFeedback();
+  }
+
+  private focusReadFeedback(): void {
+    afterNextRender(() => {
+      (this.readFeedback()?.nativeElement ?? this.contactTitle()?.nativeElement)?.focus();
+    }, { injector: this.injector });
   }
 
   protected editContact(): void {

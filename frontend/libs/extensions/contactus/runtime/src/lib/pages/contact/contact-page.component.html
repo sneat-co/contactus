@@ -39,15 +39,37 @@
       (cancelled)="closeEditor()"
       (saved)="contactProfileSaved($event)"
     />
-  } @else if ($matchingContact(); as contact) {
-    <sneat-contact-details
-      [$contact]="contact"
-      [$space]="$space()"
-      [displayName]="$detailsDisplayName()"
-      [showNameEditor]="!$isPerson()"
-    />
-    @if (budgetSection && $loadedContactRef(); as ref) {
-      <ng-container *ngComponentOutlet="budgetSection; inputs: { contactRef: ref }" />
+  } @else {
+    @switch ($contactReadIssue()) {
+      @case ('loading') {
+        <p #readFeedback class="ion-padding-horizontal" tabindex="-1" role="status">Loading contact…</p>
+      }
+      @case ('missing') {
+        <p #readFeedback class="ion-padding-horizontal" tabindex="-1" role="alert">This contact is no longer available.</p>
+      }
+      @case ('denied') {
+        <p #readFeedback class="ion-padding-horizontal" tabindex="-1" role="alert">You do not have access to this contact.</p>
+      }
+      @case ('failed') {
+        <div class="ion-padding-horizontal">
+          <p #readFeedback tabindex="-1" role="alert">This contact could not be loaded.</p>
+          <ion-button (click)="retryRead()">Retry</ion-button>
+        </div>
+      }
     }
+  }
+
+  @for (view of $detailViews(); track view.ref) {
+    <div class="contact-details-view" [hidden]="!!$activeEditor()" [inert]="!!$activeEditor()">
+      <sneat-contact-details
+        [$contact]="view.contact"
+        [$space]="$space()"
+        [displayName]="$detailsDisplayName()"
+        [showNameEditor]="!$isPerson()"
+      />
+    </div>
+  }
+  @if (!$activeEditor() && budgetSection && $loadedContactRef(); as ref) {
+    <ng-container *ngComponentOutlet="budgetSection; inputs: { contactRef: ref }" />
   }
 </ion-content>

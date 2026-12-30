@@ -102,13 +102,11 @@ function requestError(error: unknown, operation: 'load' | 'save', retry: 'retry'
       gap: .25rem;
       margin-block-start: 1rem;
     }
-    .review-actions {
-      flex-wrap: nowrap;
-    }
     .review-actions ion-button {
       --padding-start: .55rem;
       --padding-end: .55rem;
       min-inline-size: 44px;
+      max-inline-size: 100%;
       min-block-size: 44px;
       margin: 0;
     }
