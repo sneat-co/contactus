@@ -9,3 +9,4 @@ export * from './member-group.service';
 export * from './invite.service';
 export * from './contactus-nav.service';
 export { ContactRoleService } from './contact-role.service';
+export * from './contact-profile';

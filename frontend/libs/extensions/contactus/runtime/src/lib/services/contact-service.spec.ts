@@ -1,5 +1,8 @@
+import { HttpClient, HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { SneatApiService } from '@sneat/api';
+import { SneatApiAuthTokenBridge, SneatApiBaseUrl, SneatApiService } from '@sneat/api';
+import { SneatUrlOperationBlocker } from '@sneat/core';
 import { provideSneatFirebase } from '@sneat/app';
 import { SneatUserService } from '@sneat/auth-core';
 import { of } from 'rxjs';
@@ -45,6 +48,37 @@ describe('ContactService', () => {
 
   it('should be created', () => {
     expect(TestBed.inject(ContactService)).toBeTruthy();
+  });
+
+  it('passes a stale profile conflict through the authenticated HTTP client', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: SneatApiBaseUrl, useValue: '/v0/' },
+        { provide: SneatApiAuthTokenBridge, useValue: { resolvedToken: () => of('test-token') } },
+        { provide: SneatUrlOperationBlocker, useValue: { isBlocked: () => false } },
+      ],
+    });
+    TestBed.overrideProvider(SneatApiService, { useFactory: () => new SneatApiService(
+      TestBed.inject(HttpClient),
+      TestBed.inject(SneatApiAuthTokenBridge),
+      TestBed.inject(SneatApiBaseUrl),
+      TestBed.inject(SneatUrlOperationBlocker),
+    ) });
+    const http = TestBed.inject(HttpTestingController);
+    const service = TestBed.inject(ContactService);
+    const request = {
+      spaceID: 'space1', contactID: 'person1', expectedRevision: 2, changes: { firstName: 'Test' },
+    };
+    const response = firstValueFrom(service.saveContactProfile(request));
+    const post = http.expectOne({ method: 'POST', url: '/v0/contactus/save_contact_profile' });
+    expect(post.request.body).toEqual(request);
+    post.flush({ error: { message: 'the contact changed' } }, { status: 409, statusText: 'Conflict' });
+
+    await expect(response).rejects.toBeInstanceOf(HttpErrorResponse);
+    await expect(response).rejects.toMatchObject({ status: 409 });
+    http.verify();
   });
 
   describe('createContact', () => {

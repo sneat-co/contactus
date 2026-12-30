@@ -4,25 +4,49 @@
       <ion-back-button [defaultHref]="$defaultBackUrl()" />
     </ion-buttons>
     <ion-title>
-      @if ($contact(); as contact) {
-        {{ contact | personTitle }}
-      } @else {
-        Contact
-      }
+      <span class="contact-space-title">{{ $contactSpaceTitle() }}</span>
+      <span #contactTitle tabindex="-1">
+        @if ($contact(); as contact) {
+          {{ $pendingSave()?.title || $livePersonTitle() || (contact | personTitle) }}
+        } @else {
+          Contact
+        }
+      </span>
     </ion-title>
     <ion-buttons slot="end">
-      <ion-button
-        title="Delete contact"
-        color="medium"
-        (click)="deleteContact()"
-      >
-        <ion-icon name="trash" slot="start" />
-      </ion-button>
-      <ion-menu-button />
+      @if ($canEditContact()) {
+        <ion-button #editButton [hidden]="!!$activeEditor()" (click)="editContact()">Edit</ion-button>
+      }
+      @if (!$activeEditor()) {
+        <ion-button
+          title="Delete contact"
+          color="medium"
+          (click)="deleteContact()"
+        >
+          <ion-icon name="trash" slot="start" />
+        </ion-button>
+        <ion-menu-button />
+      }
     </ion-buttons>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
-  <sneat-contact-details [$contact]="$contact()" [$space]="$space()" />
+  <p class="ion-padding-horizontal save-status" role="status">{{ $saveConfirmed() ? 'Contact saved.' : '' }}</p>
+  @if ($activeEditor(); as target) {
+    <sneat-contact-profile-editor
+      [contactRef]="target"
+      (cancelled)="closeEditor()"
+      (saved)="contactProfileSaved($event)"
+    />
+  } @else {
+    <sneat-contact-details
+      [$contact]="$contact()"
+      [$space]="$space()"
+      [showNameEditor]="!$canEditContact()"
+    />
+    @if (budgetSection && $loadedContactRef(); as ref) {
+      <ng-container *ngComponentOutlet="budgetSection; inputs: { contactRef: ref }" />
+    }
+  }
 </ion-content>

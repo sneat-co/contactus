@@ -1,4 +1,8 @@
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, input } from '@angular/core';
+import { By } from '@angular/platform-browser';
+import { provideIonicAngular } from '@ionic/angular';
+import { ContactDetailsComponent } from '@sneat/extension-contactus-ui';
+import { SpaceService, SpaceServiceModule } from '@sneat/space-services';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { ContactPageComponent } from './contact-page.component';
@@ -6,9 +10,12 @@ import { provideContactusMocks } from '../../testing/test-utils';
 import {
   ContactService,
   ContactusSpaceService,
+  ContactusServicesModule,
 } from '../../services';
 import { SneatNavService } from '@sneat/core';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
+import { CONTACT_BUDGET_SECTION, IContactProfile, IContactProfileRef } from '../../services/contact-profile';
+import { ContactProfileEditorComponent } from './contact-profile-editor.component';
 
 interface ITestable {
   saveAddress(e: unknown): void;
@@ -172,5 +179,167 @@ describe('CommuneContactPage', () => {
       testable.onSpaceIdChanged();
       expect(testable.$item().brief).toEqual(brief);
     });
+  });
+});
+
+@Component({ selector: 'sneat-contact-details', template: 'Contact details' })
+class ContactDetailsStub {
+  readonly $contact = input<unknown>();
+  readonly $space = input<unknown>();
+  readonly showNameEditor = input<boolean>();
+}
+
+@Component({ selector: 'sneat-test-contact-budget', template: 'Budget for {{ contactRef().contactID }}' })
+class ContactBudgetStub {
+  readonly contactRef = input.required<IContactProfileRef>();
+}
+
+describe('ContactPageComponent editor integration', () => {
+  const profile: IContactProfile = {
+    id: 'alice', title: 'Alice Adams', firstName: 'Alice', lastName: 'Adams', nickname: '',
+    spaceID: 'house_one', spaceTitle: 'Household', revision: 3,
+  };
+
+  function setup(withBudget = false) {
+    const getContactProfile = vi.fn(() => of(profile));
+    const saveContactProfile = vi.fn();
+    const watchContactById = vi.fn(() => of({}));
+    TestBed.configureTestingModule({
+      imports: [ContactPageComponent],
+      providers: [
+        provideContactusMocks(),
+        provideIonicAngular(),
+        { provide: SpaceService, useValue: { watchSpace: () => NEVER } },
+        { provide: ContactService, useValue: { getContactProfile, saveContactProfile, watchContactById } },
+        { provide: SneatNavService, useValue: { goBack: vi.fn() } },
+        ...(withBudget ? [{ provide: CONTACT_BUDGET_SECTION, useValue: ContactBudgetStub }] : []),
+      ],
+    }).overrideComponent(ContactPageComponent, {
+      remove: { imports: [ContactDetailsComponent, ContactusServicesModule, SpaceServiceModule] },
+      add: { imports: [ContactDetailsStub] },
+    });
+
+    const fixture = TestBed.createComponent(ContactPageComponent);
+    const page = fixture.componentInstance as unknown as ITestable;
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const setSpace = (title: string, id = profile.spaceID) => page.$spaceRef.set({ id, brief: { title } });
+    const setContact = (id: string, firstName: string, v: number, spaceID = profile.spaceID) => {
+      page.$item.set({
+        id,
+        space: { id: spaceID },
+        dbo: { type: 'person', names: { firstName, lastName: 'Adams' }, v },
+      });
+      fixture.detectChanges();
+    };
+    setSpace(profile.spaceTitle);
+    setContact('alice', 'Alice', 3);
+
+    const editor = () =>
+      fixture.debugElement.query(By.directive(ContactProfileEditorComponent))?.componentInstance as ContactProfileEditorComponent | undefined;
+    const budget = () =>
+      fixture.debugElement.query(By.directive(ContactBudgetStub))?.componentInstance as ContactBudgetStub | undefined;
+    const openEditor = () => {
+      const edit = Array.from(element.querySelectorAll('ion-button')).find((button) => button.textContent?.trim() === 'Edit');
+      expect(edit).toBeDefined();
+      (edit as HTMLElement).click();
+      fixture.detectChanges();
+      expect(editor()).toBeDefined();
+    };
+    return { fixture, element, editor, budget, openEditor, setContact, setSpace, getContactProfile, saveContactProfile };
+  }
+
+  it('loads only on Edit, cancels and restores focus, and has an optional budget section', async () => {
+    const { budget, editor, element, fixture, getContactProfile, openEditor, saveContactProfile } = setup();
+    expect(budget()).toBeUndefined();
+    expect(getContactProfile).not.toHaveBeenCalled();
+    const status = element.querySelector('[role=status]');
+    openEditor();
+    expect(getContactProfile).toHaveBeenCalledExactlyOnceWith({ spaceID: profile.spaceID, contactID: profile.id });
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    editor()?.cancelled.emit();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(editor()).toBeUndefined();
+    expect(saveContactProfile).not.toHaveBeenCalled();
+    expect(element.querySelector('[role=status]')).toBe(status);
+    expect(focus.mock.instances.some((target) =>
+      target.matches('button, ion-title [tabindex="-1"]'),
+    )).toBe(true);
+    focus.mockRestore();
+  });
+
+  it('keeps the budget reference stable across Space updates and resets the editor on a contact change', () => {
+    const { budget, editor, fixture, getContactProfile, openEditor, setContact, setSpace } = setup(true);
+    const firstRef = budget()?.contactRef();
+    expect(firstRef).toEqual({ spaceID: profile.spaceID, contactID: profile.id });
+    setSpace('Updated household');
+    fixture.detectChanges();
+    expect(budget()?.contactRef()).toBe(firstRef);
+    openEditor();
+    expect(budget()).toBeUndefined();
+    setSpace('Household');
+    fixture.detectChanges();
+    expect(getContactProfile).toHaveBeenCalledTimes(1);
+
+    setContact('bob', 'Bob', 3);
+    expect(editor()).toBeUndefined();
+    expect(budget()?.contactRef().contactID).toBe('bob');
+    setContact('alice', 'Alice', 3);
+    expect(editor()).toBeUndefined();
+    expect(getContactProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the matching document before exposing a budget reference after a Space switch', () => {
+    const { budget, fixture, setContact, setSpace } = setup(true);
+    expect(budget()?.contactRef()).toEqual({ spaceID: profile.spaceID, contactID: profile.id });
+    setSpace('Another household', 'house_two');
+    fixture.detectChanges();
+    expect(budget()).toBeUndefined();
+    setContact('alice', 'Alice', 2, 'house_two');
+    expect(budget()?.contactRef()).toEqual({ spaceID: 'house_two', contactID: profile.id });
+  });
+
+  it('announces a save when the live document arrived before the save response', () => {
+    const { editor, element, fixture, openEditor, setContact } = setup();
+    const status = element.querySelector('[role=status]');
+    openEditor();
+    setContact('alice', 'Alix', 5);
+    editor()?.saved.emit({ ...profile, firstName: 'Alicia', title: 'Alicia Adams', revision: 4 });
+    fixture.detectChanges();
+    expect(element.querySelector('ion-title')?.textContent).toContain('Alix Adams');
+    expect(status?.textContent).toBe('Contact saved.');
+    openEditor();
+    expect(status?.textContent).toBe('');
+  });
+
+  it('shows the saved title only while the live document catches up', () => {
+    const { editor, element, fixture, getContactProfile, openEditor, setContact } = setup(true);
+    const status = element.querySelector('[role=status]');
+    const title = element.querySelector('ion-title');
+    openEditor();
+    editor()?.saved.emit({ ...profile, firstName: 'Alicia', title: 'Alicia Adams', revision: 4 });
+    fixture.detectChanges();
+    expect(editor()).toBeUndefined();
+    expect(status?.textContent).toBe('Contact saved.');
+    expect(title?.textContent).toContain('Alicia Adams');
+
+    setContact('alice', 'Alicia', 4);
+    expect(status?.textContent).toBe('Contact saved.');
+    expect(title?.textContent).toContain('Alicia Adams');
+    setContact('alice', 'Alix', 5);
+    expect(title?.textContent).toContain('Alix Adams');
+    expect(getContactProfile).toHaveBeenCalledTimes(1);
+
+    openEditor();
+    editor()?.saved.emit({ ...profile, firstName: 'Pending', title: 'Pending Adams', revision: 6 });
+    fixture.detectChanges();
+    expect(status?.textContent).toBe('Contact saved.');
+    setContact('bob', 'Bob', 3);
+    expect(status?.textContent).toBe('');
+    expect(title?.textContent).toContain('Bob Adams');
+    setContact('alice', 'Alix', 5);
+    expect(status?.textContent).toBe('');
+    expect(title?.textContent).toContain('Alix Adams');
   });
 });

@@ -8,6 +8,7 @@ import (
 	"github.com/dal-go/dalgo/dal"
 	"github.com/dal-go/record/update"
 	"github.com/sneat-co/contactus/backend/dal4contactus"
+	"github.com/sneat-co/contactus/backend/dbo4contactus"
 	"github.com/sneat-co/contactus/backend/dto4contactus"
 	"github.com/sneat-co/sneat-core-modules/invitus/facade4invitus"
 	"github.com/sneat-co/sneat-core-modules/spaceus/dbo4spaceus"
@@ -89,11 +90,26 @@ func updateContactTxWorker(
 		return err
 	}
 
-	contact := params.Contact
+	if err = validateContactBeforeUpdate(params.Contact.Data); err != nil {
+		return err
+	}
+	return updateLoadedContact(ctx, tx, request, params)
+}
 
-	if err = contact.Data.Validate(); err != nil {
+func validateContactBeforeUpdate(contact *dbo4contactus.ContactDbo) error {
+	if err := contact.Validate(); err != nil {
 		return fmt.Errorf("contact DBO is not valid after loading from DB: %w", err)
 	}
+	return nil
+}
+
+func updateLoadedContact(
+	ctx context.Context,
+	tx dal.ReadwriteTransaction,
+	request dto4contactus.UpdateContactRequest,
+	params *dal4contactus.ContactWorkerParams,
+) (err error) {
+	contact := params.Contact
 
 	contactBrief := params.SpaceModuleEntry.Data.GetContactBriefByContactID(request.ContactID)
 
@@ -112,7 +128,7 @@ func updateContactTxWorker(
 			contact.Data.Names = request.Names
 			params.ContactUpdates = append(params.ContactUpdates, update.ByFieldName("names", request.Names))
 		}
-		if contactBrief != nil && *contactBrief.Names != names {
+		if contactBrief != nil && (contactBrief.Names == nil || *contactBrief.Names != names) {
 			contactBrief.Names = &names
 			updateContactBriefField("names", contact.Data.Names)
 		}
