@@ -1,0 +1,93 @@
+@if ($loading()) {
+  <section aria-labelledby="contact-profile-loading-title">
+    <h2 #loadingTitle id="contact-profile-loading-title" tabindex="-1">Loading contact details</h2>
+    <ion-spinner aria-hidden="true" />
+    <div class="actions">
+      <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
+    </div>
+  </section>
+} @else if ($reviewing()) {
+  <section aria-labelledby="contact-profile-review-title">
+    <h2 #reviewTitle id="contact-profile-review-title" tabindex="-1">Review changes</h2>
+    <ion-list>
+      @for (change of $reviewRows(); track change.key) {
+        <ion-item>
+          <div class="ion-padding-vertical">
+            <strong>{{ change.label }}</strong>
+            <span class="changed-value">Before: {{ change.before || 'Empty' }}</span>
+            <span class="changed-value">After: {{ change.after || 'Empty' }}</span>
+          </div>
+        </ion-item>
+      }
+    </ion-list>
+    @if ($preservedFullName(); as fullName) {
+      <p>The saved full name supplies the display name: {{ fullName }}.</p>
+    }
+    @if ($hasLegacyPadding()) {
+      <p>Saving removes extra spaces at the start and end of name fields.</p>
+    }
+    @let error = $error();
+    @if (error) {
+      <p #requestError tabindex="-1" role="alert"><ion-note color="danger">{{ error.message }}</ion-note></p>
+    }
+    <div class="actions review-actions">
+      <ion-button fill="clear" [disabled]="$saving()" (click)="cancelled.emit()">Cancel</ion-button>
+      @if (error?.action === 'reload') {
+        <ion-button (click)="loadProfile(true)">Reload contact</ion-button>
+      } @else if (error?.action !== 'close') {
+        <ion-button fill="outline" [disabled]="$saving()" (click)="$reviewing.set(false)">Back to edit</ion-button>
+        @if (error?.action !== 'edit') {
+          <ion-button
+            [attr.aria-label]="$saving() ? 'Saving changes' : 'Save changes'"
+            [disabled]="$saving()"
+            (click)="save()"
+          >
+            @if ($saving()) {
+              Saving…
+            } @else {
+              <span class="full-save-label">Save changes</span>
+              <span class="short-save-label">Save</span>
+            }
+          </ion-button>
+        }
+      }
+    </div>
+  </section>
+} @else if ($canEdit()) {
+  <form (submit)="review($event)" aria-labelledby="contact-profile-edit-title">
+    <h2 #editTitle id="contact-profile-edit-title" tabindex="-1">Edit contact</h2>
+    <p>Full name sets the display name. Clear it to use the other names.</p>
+    <ion-list>
+      @for (field of nameFields; track field.key) {
+        <ion-item>
+          <ion-input
+            [label]="field.label"
+            labelPlacement="stacked"
+            [value]="$draft()[field.key]"
+            (ionInput)="setDraftField(field.key, $event.detail.value || '')"
+          />
+        </ion-item>
+      }
+    </ion-list>
+    @if ($missingName() && $changes().length) {
+      <p><ion-note color="danger" role="alert">Keep at least one name.</ion-note></p>
+    }
+    @if ($nameTooLong(); as field) {
+      <p><ion-note color="danger" role="alert">{{ field }} must be {{ maxNameLength }} characters or fewer.</ion-note></p>
+    }
+    <div class="actions">
+      <ion-button fill="clear" type="button" (click)="cancelled.emit()">Cancel</ion-button>
+      <ion-button type="submit" [disabled]="!$changes().length || $missingName() || !!$nameTooLong()">Review changes</ion-button>
+    </div>
+  </form>
+} @else {
+  @if ($error(); as error) {
+    <p #requestError tabindex="-1" role="alert"><ion-note color="danger">{{ error.message }}</ion-note></p>
+    <div class="actions">
+      <ion-button fill="clear" (click)="cancelled.emit()">Cancel</ion-button>
+      @if (error.action === 'retry') {
+        <ion-button (click)="loadProfile()">Retry</ion-button>
+      }
+    </div>
+  }
+}

@@ -36,14 +36,8 @@
                   }
                 }
               </span>
-              {{
-                (contact | contactTitle) ||
-                  contact?.brief?.shortTitle ||
-                  (contact?.brief?.userID === currentUserId
-                    ? 'Me'
-                    : '(no title)')
-              }}
             }
+            {{ $contactName() }}
             @if ($relatedToUserAsBadgeText(); as text) {
               <ion-badge color="light" class="ion-margin-start">
                 <ion-text color="medium" style="font-weight: normal"
@@ -52,15 +46,17 @@
               </ion-badge>
             }
           </ion-label>
-          <ion-buttons slot="end">
-            <ion-button
-              color="medium"
-              title="Edit names"
-              (click)="openEditNamesDialog()"
-            >
-              <ion-icon name="create" />
-            </ion-button>
-          </ion-buttons>
+          @if (showNameEditor()) {
+            <ion-buttons slot="end">
+              <ion-button
+                color="medium"
+                title="Edit names"
+                (click)="openEditNamesDialog()"
+              >
+                <ion-icon name="create" />
+              </ion-button>
+            </ion-buttons>
+          }
         </ion-item>
         @if ($contactAvatarTarget(); as avatarTarget) {
           <div class="ion-padding-horizontal ion-padding-bottom">
