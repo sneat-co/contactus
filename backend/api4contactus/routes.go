@@ -12,6 +12,8 @@ func RegisterHttpRoutes(handle extension.HTTPHandleFunc) {
 	handle(http.MethodDelete, "/v0/contactus/delete_contact", httpDeleteContact)
 	handle(http.MethodPost, "/v0/contactus/set_contacts_status", httpSetContactStatus)
 	handle(http.MethodPost, "/v0/contactus/update_contact", httpUpdateContact)
+	handle(http.MethodPost, "/v0/contactus/get_contact_profile", httpGetContactProfile)
+	handle(http.MethodPost, "/v0/contactus/save_contact_profile", httpSaveContactProfile)
 	handle(http.MethodPost, "/v0/contactus/archive_contact", httpPostArchiveContact)
 	handle(http.MethodPost, "/v0/contactus/create_member", httpPostCreateMember)
 	handle(http.MethodPost, "/v0/contactus/remove_space_member", httpPostRemoveSpaceMember)
